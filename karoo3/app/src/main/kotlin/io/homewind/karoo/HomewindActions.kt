@@ -4,6 +4,7 @@ import io.homewind.karoo.core.FanMode
 import io.homewind.karoo.core.HrStep
 import io.homewind.karoo.core.Link
 import io.homewind.karoo.core.ModeCycle
+import io.homewind.karoo.core.NetError
 import io.homewind.karoo.core.StateParser
 import io.homewind.karoo.net.HomewindHttp
 import kotlinx.coroutines.CoroutineScope
@@ -50,7 +51,7 @@ object HomewindActions {
                 // At the limit: not an error; the key turns inactive.
                 HomewindRuntime.applyLocal { it.copy(limit = limit) }
             } ?: HomewindRuntime.alert("Homewind", "Busy, try again")
-            else -> HomewindRuntime.alert("Homewind", "Change failed")
+            else -> failed(r)
         }
         HomewindRuntime.refreshSoon()
     }
@@ -89,7 +90,7 @@ object HomewindActions {
                 if (set != null) HomewindRuntime.applyLocal { it.copy(mode = set, effective = set) }
             }
             r.first == 409 -> HomewindRuntime.alert("Homewind", "Busy, try again")
-            else -> HomewindRuntime.alert("Homewind", "Change failed")
+            else -> failed(r)
         }
         HomewindRuntime.refreshSoon() // mode vs. effective comes with the next state
     }
@@ -132,15 +133,28 @@ object HomewindActions {
             // Nobody holds the connection (no field on screen, no ride): open it for this action.
             // release() keeps it a few seconds, so quick repeated presses reuse it.
             HomewindRuntime.acquire(context, KEY)
-            val ok = withTimeoutOrNull(CONNECT_TIMEOUT_MS) { HomewindRuntime.field.first { it.link == Link.CONNECTED && it.fresh } } != null
+            // Ends early when Homewind answers 503 (fan setup, update): no point in waiting then.
+            val state = withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
+                HomewindRuntime.field.first { (it.link == Link.CONNECTED && it.fresh) || it.link == Link.BUSY }
+            }
             HomewindRuntime.release(KEY)
-            if (!ok) {
-                HomewindRuntime.alert("Homewind", "Not connected")
+            if (state == null || state.link == Link.BUSY) {
+                HomewindRuntime.alert("Homewind", if (state == null) "Not connected" else busyText(state.error))
                 return null
             }
         }
         return host
     }
+
+    /** Alert text for a busy Homewind: names the fan setup mode (Homewind 3.0), else asks to retry. */
+    private fun busyText(error: String?): String =
+        if (error == NetError.FAN_SETUP.text) "Fan setup running" else "Busy, try again"
+
+    /** Alert for a failed POST; a 503 names fan setup or maintenance. */
+    private fun failed(r: Pair<Int, String>?) = HomewindRuntime.alert(
+        "Homewind",
+        if (r?.first == 503) busyText(NetError.busy(r.second).text) else "Change failed",
+    )
 
     private fun isLive(): Boolean = HomewindRuntime.field.value.let { it.link == Link.CONNECTED && it.fresh }
 }
