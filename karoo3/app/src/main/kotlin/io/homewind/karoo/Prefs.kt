@@ -12,7 +12,7 @@ object Prefs {
     fun host(context: Context): String? =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_HOST, null)?.takeIf { HostAddress.isValid(it) }
 
-    /** mDNS service name of the found device (e.g. "homewind-1a2b3c4d"), for display and re-search. */
+    /** Host name the device reports (`hostname=` in system/info, e.g. "homewind-1a2b3c4d"), else the mDNS service name the search found. */
     fun name(context: Context): String? =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_NAME, null)
 

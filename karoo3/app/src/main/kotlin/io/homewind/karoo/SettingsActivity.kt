@@ -17,6 +17,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import io.homewind.karoo.core.HostAddress
+import io.homewind.karoo.core.SystemInfo
 import io.homewind.karoo.net.HomewindHttp
 import kotlin.concurrent.thread
 
@@ -51,27 +52,27 @@ class SettingsActivity : Activity() {
         val pad = dp(16)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
+            setPadding(pad, dp(8), pad, pad)
             setBackgroundColor(Color.BLACK)
         }
-        root.addView(text("Homewind", 24f, bold = true))
+        root.addView(text("Homewind", 20f, bold = true))
 
         // Status card.
-        cardTitle = text("", 20f, bold = true)
+        cardTitle = text("", 18f, bold = true)
         cardDetail = text("", 14f)
-        qrLabel = text("Scan to open the Homewind settings on your phone:", 14f, bold = true, color = Color.BLACK).apply { setPadding(0, dp(10), 0, 0) }
+        qrLabel = text("Scan to open Homewind on your phone:", 13f, bold = true, color = Color.BLACK).apply { setPadding(0, dp(6), 0, 0) }
         qr = ImageView(this)
         card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(10))
+            setPadding(dp(12), dp(6), dp(12), dp(8))
             addView(cardTitle)
             addView(cardDetail)
             // Connected: the QR code to the Homewind web UI sits right here, as the way on to the settings.
             addView(qrLabel)
-            addView(qr, LinearLayout.LayoutParams(dp(180), dp(180)).apply { topMargin = dp(6); bottomMargin = dp(4); gravity = Gravity.CENTER_HORIZONTAL })
+            addView(qr, LinearLayout.LayoutParams(dp(QR_DP), dp(QR_DP)).apply { topMargin = dp(4); bottomMargin = dp(4); gravity = Gravity.CENTER_HORIZONTAL })
             setOnClickListener { Prefs.host(this@SettingsActivity)?.let { testAndSave(it, Prefs.name(this@SettingsActivity)) } }
         }
-        root.addView(card, block(top = 8))
+        root.addView(card, block(top = 4))
 
         // 1: search.
         root.addView(heading("Find Homewind"))
@@ -115,12 +116,14 @@ class SettingsActivity : Activity() {
 
     private enum class State { NONE, CHECKING, OK, FAIL }
 
-    private fun showCard(state: State, host: String = "", info: String = "") {
+    private fun showCard(state: State, host: String = "", info: String = "", device: SystemInfo? = null) {
         val name = Prefs.name(this)?.let { "$it · " } ?: ""
+        // Host name as the device reports it (Homewind 2.2 and later), then the IP address.
+        val address = listOfNotNull(device?.mdnsName ?: Prefs.name(this), host).distinct().joinToString("\n")
         val (color, title, detail) = when (state) {
             State.NONE -> Triple(CONTROL, "Not set up", "Tap Search, or type Homewind's address below.")
             State.CHECKING -> Triple(CONTROL, "Checking…", host)
-            State.OK -> Triple(GREEN, "\u2713 Connected", "$name$host\n$info\nSaved. Next: add a Homewind field to a ride profile.")
+            State.OK -> Triple(GREEN, "Connected to ${device?.label ?: "Homewind"}", address)
             State.FAIL -> Triple(ORANGE, "No answer", "$name$host is saved but does not answer.\n$info\nCheck that Homewind is on and on the same Wi-Fi network. Tap here to check again.")
         }
         val onColor = if (state == State.OK || state == State.FAIL) Color.BLACK else Color.WHITE
@@ -132,7 +135,7 @@ class SettingsActivity : Activity() {
         val showQr = state == State.OK
         qrLabel.visibility = if (showQr) View.VISIBLE else View.GONE
         qr.visibility = qrLabel.visibility
-        if (showQr) qr.setImageBitmap(Qr.bitmap(Qr.webUiUrl(host), dp(180)))
+        if (showQr) qr.setImageBitmap(Qr.bitmap(Qr.webUiUrl(host), dp(QR_DP)))
     }
 
     private fun search() {
@@ -196,20 +199,21 @@ class SettingsActivity : Activity() {
                 testing = false
                 if (isDestroyed) return@runOnUiThread
                 if (info != null) {
-                    val newName = name ?: results[host] ?: Prefs.name(this).takeIf { saved == host }
+                    // Name for the saved entry: what the device reports, else the name the search found.
+                    val newName = info.hostname ?: name ?: results[host] ?: Prefs.name(this).takeIf { saved == host }
                     // Only a changed address restarts the connection; a re-check must not reset running fields.
                     if (host != saved || newName != Prefs.name(this)) Prefs.save(this, host, newName)
                     if (host != saved) HomewindRuntime.reconnect()
-                    showCard(State.OK, host, info)
+                    showCard(State.OK, host, device = info)
                     hostField.setText(host)
                 } else if (host == saved) {
                     showCard(State.FAIL, host, error.orEmpty())
                 } else {
                     // A new address that does not answer is not saved; the card goes back to the saved one.
                     message.text = "Not saved: no answer from $host.\n$error" + (saved?.let { "\nStill saved: $it" } ?: "")
-                    if (saved == null) showCard(State.NONE) else showCard(State.FAIL.takeIf { lastSavedFailed } ?: State.OK, saved, lastInfo)
+                    if (saved == null) showCard(State.NONE) else showCard(State.FAIL.takeIf { lastSavedFailed } ?: State.OK, saved, lastInfo, lastDevice)
                 }
-                if (info != null || host == saved) { lastSavedFailed = info == null; lastInfo = info ?: error.orEmpty() }
+                if (info != null || host == saved) { lastSavedFailed = info == null; lastInfo = error.orEmpty(); lastDevice = info }
                 if (results.isNotEmpty()) showResults()
             }
         }
@@ -217,6 +221,7 @@ class SettingsActivity : Activity() {
 
     private var lastSavedFailed = false
     private var lastInfo = ""
+    private var lastDevice: SystemInfo? = null
 
     /**
      * Opens the same connection the data fields use and shows what arrives, or why
@@ -308,6 +313,9 @@ class SettingsActivity : Activity() {
 
     companion object {
         private const val LIVE_TEST = "settings-live-test"
+
+        /** QR code in the Connected card: small enough that the whole card fits the Karoo 3 screen without scrolling. */
+        private const val QR_DP = 160
 
         // Homewind colours, as in the fields.
         private const val GREEN = 0xFF06BB60.toInt()

@@ -2,7 +2,7 @@
 
 Karoo 3 extension for [Homewind](https://homewind.io), the open-source fan controller for indoor cyclists: it turns the Xiaomi fan you already own into a training fan that follows your heart rate or power. The extension shows Homewind's fan state in Karoo data fields and changes fan speed and fan mode from the Karoo, from SRAM AXS bonus buttons or Wireless Blips.
 
-**Status: 1.1.19.** Uses Homewind **2.2**'s state API (`GET /api/v1/state`, no WebSocket slot); works with Homewind 2.0 and 2.1 over the WebSocket.
+**Status: 1.1.20.** Uses Homewind **2.2**'s state API (`GET /api/v1/state`, no WebSocket slot); works with Homewind 2.0 and 2.1 over the WebSocket.
 
 Karoo 3 only. Karoo and Homewind must be in the same Wi-Fi. Install, requirements and FAQ for riders: [main README](../README.md#homewind-for-karoo-3).
 
@@ -85,7 +85,7 @@ Which buttons can carry Karoo actions: bonus buttons on SRAM RED AXS and Force A
 1. Install the APK on the Karoo: share the APK link from the [latest release](https://github.com/mLihs/Homewind-Bike-Computer/releases/latest) to the Hammerhead Companion app (or build it yourself, see "Build and install").
 2. Open **Homewind** in the Karoo's app list.
 3. **Search** finds Homewind with mDNS (`homewind-xxxxxxxx`). Tap the entry: it is tested and saved in one step. If nothing is found (some routers block multicast), type the IP address and tap **Test and save**. The Homewind web UI or the router shows the address; a fixed IP in the router helps.
-4. The card at the top shows where things stand: grey *Not set up* or *Checking…*, green *Connected* (saved, with the next step), orange *No answer* (saved but not reachable; tap to check again). A new address that does not answer is not saved. Opening the screen checks the saved address.
+4. The card at the top shows where things stand: grey *Not set up* or *Checking…*, green *Connected to Homewind <version>* with the mDNS host name (`homewind-xxxxxxxx.local`, as the device reports it) and the IP address, orange *No answer* (saved but not reachable; tap to check again). A new address that does not answer is not saved. Opening the screen checks the saved address.
 5. When connected, the green card also shows a QR code to the Homewind web UI (scan it with a phone to change settings).
 6. Optional: **Diagnosis → Live test** (bottom of the setup screen) opens the same connection as the data fields for 12 s and shows the interface (state API or WebSocket), what arrives (mode, fan %, HR range, fans) or the error.
 7. Add a Homewind field to a ride profile and/or map the bonus actions.

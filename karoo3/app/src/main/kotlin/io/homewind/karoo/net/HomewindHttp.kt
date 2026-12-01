@@ -3,6 +3,7 @@ package io.homewind.karoo.net
 import android.net.Network
 import android.util.Log
 import io.homewind.karoo.core.NetError
+import io.homewind.karoo.core.SystemInfo
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -61,11 +62,11 @@ object HomewindHttp {
     }
 
     /**
-     * Setup screen: GET /api/v1/system/info. Returns (info, null) or (null, error text). Blocking.
+     * Setup screen: GET /api/v1/system/info. Returns (device info, null) or (null, error text). Blocking.
      * EHOSTUNREACH is retried up to 3 times after 1 s, as in the connection loop: the first
      * attempt often fails until the Karoo has resolved Homewind's address (ARP).
      */
-    fun testConnection(host: String): Pair<String?, String?> {
+    fun testConnection(host: String): Pair<SystemInfo?, String?> {
         var result = testOnce(host)
         repeat(3) {
             if (result.second == null || !result.third) return result.first to result.second
@@ -76,16 +77,13 @@ object HomewindHttp {
     }
 
     /** (info, error, host unreachable). */
-    private fun testOnce(host: String): Triple<String?, String?, Boolean> {
+    private fun testOnce(host: String): Triple<SystemInfo?, String?, Boolean> {
         return try {
             val request = Request.Builder().url("http://$host/api/v1/system/info").get().build()
             client.newCall(request).execute().use { r ->
                 if (r.code == 503) return Triple(null, NetError.busy(r.body?.string().orEmpty()).text, false)
                 if (!r.isSuccessful) return Triple(null, "HTTP ${r.code} ${r.body?.string().orEmpty().take(60)}".trim(), false)
-                val body = r.body?.string().orEmpty()
-                val name = Regex("^name=(.*)$", RegexOption.MULTILINE).find(body)?.groupValues?.get(1)
-                val version = Regex("^version=(.*)$", RegexOption.MULTILINE).find(body)?.groupValues?.get(1)
-                Triple(listOfNotNull(name, version).joinToString(" ").ifEmpty { "OK" }, null, false)
+                Triple(SystemInfo.parse(r.body?.string().orEmpty()), null, false)
             }
         } catch (e: Exception) {
             val error = logFailure(e, null, host, "setup-test")
