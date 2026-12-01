@@ -41,12 +41,12 @@ object HomewindHttp {
                 append(java.net.URLEncoder.encode(v, "UTF-8"))
             }
         }
-        val request = Request.Builder()
-            .url(url)
-            .header("X-Homewind", "1")
-            .post(ByteArray(0).toRequestBody())
-            .build()
         return try {
+            val request = Request.Builder()
+                .url(url)
+                .header("X-Homewind", "1")
+                .post(ByteArray(0).toRequestBody())
+                .build()
             client.newCall(request).execute().use { it.code to (it.body?.string() ?: "") }
         } catch (e: Exception) {
             logFailure(e, null, host, "post $path")
@@ -77,8 +77,8 @@ object HomewindHttp {
 
     /** (info, error, host unreachable). */
     private fun testOnce(host: String): Triple<String?, String?, Boolean> {
-        val request = Request.Builder().url("http://$host/api/v1/system/info").get().build()
         return try {
+            val request = Request.Builder().url("http://$host/api/v1/system/info").get().build()
             client.newCall(request).execute().use { r ->
                 if (r.code == 503) return Triple(null, NetError.busy(r.body?.string().orEmpty()).text, false)
                 if (!r.isSuccessful) return Triple(null, "HTTP ${r.code} ${r.body?.string().orEmpty().take(60)}".trim(), false)

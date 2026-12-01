@@ -8,7 +8,7 @@ The apps here bring Homewind to the bike computer: see your wind as data fields 
 
 | Folder | Device | Status |
 | --- | --- | --- |
-| [`karoo3/`](karoo3/) | Hammerhead Karoo 3 (karoo-ext extension) | 1.1.13, Homewind 2.2 state API (2.0/2.1 over WebSocket) |
+| [`karoo3/`](karoo3/) | Hammerhead Karoo 3 (karoo-ext extension) | 1.1.14, Homewind 2.2 state API (2.0/2.1 over WebSocket) |
 
 Planned: Garmin (Connect IQ).
 
@@ -64,7 +64,9 @@ GitHub Actions builds and tests the Karoo APK on every push to `main` that touch
 
 **Release:** raise `versionName` and `versionCode` in `karoo3/app/build.gradle.kts` and push. `versionCode` = major × 10000 + minor × 100 + patch (0.4.2 → 402); the workflow stops if they do not match. If there is no tag `karoo3-v<versionName>` yet, the workflow creates it and a GitHub release with `homewind-karoo3-v<version>.apk`. Pushes without a new version only build.
 
-**Signing:** with the repository secrets below the release APK is signed with a fixed key, so new versions install over old ones. Without them the workflow ships the debug build; its key changes per build, so an update needs an uninstall first.
+**Signing:** with the repository secrets below the release APK is signed with a fixed key, so new versions install over old ones. Signing happens only for pushes to `main`; pull requests and other branches build the debug APK as an artifact. Without the secrets nothing is released.
+
+**Hardening:** actions are pinned to commit hashes, karoo-ext is checked against its reviewed commit, the workflow is read-only by default, and the release runs in its own job that has write access but never sees the signing key.
 
 | Secret | Content |
 | --- | --- |

@@ -1,6 +1,7 @@
 package io.homewind.karoo
 
 import android.content.Context
+import io.homewind.karoo.core.HostAddress
 
 /** Stored Homewind address: IP or host name, optionally with ":port". */
 object Prefs {
@@ -9,7 +10,7 @@ object Prefs {
     private const val KEY_NAME = "name"
 
     fun host(context: Context): String? =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_HOST, null)?.takeIf { it.isNotBlank() }
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_HOST, null)?.takeIf { HostAddress.isValid(it) }
 
     /** mDNS service name of the found device (e.g. "homewind-1a2b3c4d"), for display and re-search. */
     fun name(context: Context): String? =
@@ -23,9 +24,5 @@ object Prefs {
     }
 
     /** Accepts "192.168.1.20", "http://192.168.1.20/" or "homewind-x.local:80". */
-    fun normalize(input: String): String =
-        input.trim()
-            .removePrefix("http://")
-            .removePrefix("https://")
-            .trimEnd('/')
+    fun normalize(input: String): String = HostAddress.normalize(input)
 }

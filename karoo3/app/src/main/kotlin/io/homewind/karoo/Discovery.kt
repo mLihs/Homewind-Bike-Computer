@@ -7,6 +7,7 @@ import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import io.homewind.karoo.core.HostAddress
 
 /**
  * Finds Homewind on the local network with mDNS / DNS-SD.
@@ -63,6 +64,7 @@ class Discovery(context: Context, private val onFound: (name: String, host: Stri
                 val ip = serviceInfo.host?.hostAddress ?: return
                 val port = serviceInfo.port
                 val host = if (port == 80 || port <= 0) ip else "$ip:$port"
+                if (!HostAddress.isValid(host)) return // IPv6 answer: Homewind is IPv4 only
                 main.post { if (listener != null) onFound(serviceInfo.serviceName, host) }
             }
         })

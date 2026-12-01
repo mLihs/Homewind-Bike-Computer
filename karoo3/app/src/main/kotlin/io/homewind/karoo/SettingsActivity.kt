@@ -13,6 +13,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import io.homewind.karoo.core.HostAddress
 import io.homewind.karoo.net.HomewindHttp
 import kotlin.concurrent.thread
 
@@ -124,6 +125,10 @@ class SettingsActivity : Activity() {
         val host = Prefs.normalize(hostField.text.toString())
         if (host.isEmpty()) {
             status.text = "Enter an address."
+            return
+        }
+        if (!HostAddress.isValid(host)) {
+            status.text = "Not a valid address. Enter the IP, e.g. 192.168.1.20."
             return
         }
         status.text = "Testing $host…"
