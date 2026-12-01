@@ -59,11 +59,16 @@ class SettingsActivity : Activity() {
         // Status card.
         cardTitle = text("", 20f, bold = true)
         cardDetail = text("", 14f)
+        qrLabel = text("Scan to open the Homewind settings on your phone:", 14f, bold = true, color = Color.BLACK).apply { setPadding(0, dp(10), 0, 0) }
+        qr = ImageView(this)
         card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(8), dp(12), dp(10))
             addView(cardTitle)
             addView(cardDetail)
+            // Connected: the QR code to the Homewind web UI sits right here, as the way on to the settings.
+            addView(qrLabel)
+            addView(qr, LinearLayout.LayoutParams(dp(180), dp(180)).apply { topMargin = dp(6); bottomMargin = dp(4); gravity = Gravity.CENTER_HORIZONTAL })
             setOnClickListener { Prefs.host(this@SettingsActivity)?.let { testAndSave(it, Prefs.name(this@SettingsActivity)) } }
         }
         root.addView(card, block(top = 8))
@@ -92,13 +97,6 @@ class SettingsActivity : Activity() {
         root.addView(button("Test and save", primary = false) { testAndSave(Prefs.normalize(hostField.text.toString()), null) }, block(top = 8))
         message = text("", 14f, color = ORANGE)
         root.addView(message)
-
-        // QR code to the Homewind web UI, for changing settings on a phone.
-        qrLabel = heading("Scan to open Homewind settings on your phone")
-        root.addView(qrLabel)
-        qr = ImageView(this)
-        root.addView(qr, LinearLayout.LayoutParams(dp(200), dp(200)).apply { topMargin = dp(8); gravity = Gravity.CENTER_HORIZONTAL })
-        showQr()
 
         // Diagnosis: live view of the same connection the data fields use.
         root.addView(heading("Diagnosis"))
@@ -131,14 +129,10 @@ class SettingsActivity : Activity() {
         cardTitle.setTextColor(onColor)
         cardDetail.text = detail
         cardDetail.setTextColor(onColor)
-    }
-
-    private fun showQr() {
-        val host = Prefs.host(this)
-        val visible = if (host == null) View.GONE else View.VISIBLE
-        qrLabel.visibility = visible
-        qr.visibility = visible
-        if (host != null) qr.setImageBitmap(Qr.bitmap(Qr.webUiUrl(host), dp(200)))
+        val showQr = state == State.OK
+        qrLabel.visibility = if (showQr) View.VISIBLE else View.GONE
+        qr.visibility = qrLabel.visibility
+        if (showQr) qr.setImageBitmap(Qr.bitmap(Qr.webUiUrl(host), dp(180)))
     }
 
     private fun search() {
@@ -208,7 +202,6 @@ class SettingsActivity : Activity() {
                     if (host != saved) HomewindRuntime.reconnect()
                     showCard(State.OK, host, info)
                     hostField.setText(host)
-                    showQr()
                 } else if (host == saved) {
                     showCard(State.FAIL, host, error.orEmpty())
                 } else {
