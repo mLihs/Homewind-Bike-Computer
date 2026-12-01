@@ -207,7 +207,8 @@ object HomewindRuntime {
                 }
                 Link.BUSY -> {
                     setLink(Link.BUSY)
-                    delay(10_000) // update, maintenance or fan setup: present, only busy
+                    // Update, maintenance or fan setup: present, only busy. A button press asks again at once.
+                    withTimeoutOrNull(10_000) { pollNow.receive() }
                 }
                 else -> {
                     if (!WifiWatcher.up.value) continue // handled at the top of the loop
@@ -275,7 +276,7 @@ object HomewindRuntime {
         return Outcome(Link.IDLE, opened, null)
     }
 
-    /** Next poll at once (after an action); no effect on the WebSocket path. */
+    /** Next poll at once (after an action, or a button press while busy); no effect on a live WebSocket. */
     fun refreshSoon() {
         pollNow.trySend(Unit)
     }

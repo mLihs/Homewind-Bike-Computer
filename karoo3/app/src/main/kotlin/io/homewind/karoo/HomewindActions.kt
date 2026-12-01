@@ -133,6 +133,12 @@ object HomewindActions {
             // Nobody holds the connection (no field on screen, no ride): open it for this action.
             // release() keeps it a few seconds, so quick repeated presses reuse it.
             HomewindRuntime.acquire(context, KEY)
+            // Busy from an earlier attempt (the loop asks only every 10 s then): ask again now and
+            // wait for that attempt to start, so the answer below is a fresh one.
+            if (HomewindRuntime.field.value.link == Link.BUSY) {
+                HomewindRuntime.refreshSoon()
+                withTimeoutOrNull(1_500) { HomewindRuntime.field.first { it.link != Link.BUSY } }
+            }
             // Ends early when Homewind answers 503 (fan setup, update): no point in waiting then.
             val state = withTimeoutOrNull(CONNECT_TIMEOUT_MS) {
                 HomewindRuntime.field.first { (it.link == Link.CONNECTED && it.fresh) || it.link == Link.BUSY }
