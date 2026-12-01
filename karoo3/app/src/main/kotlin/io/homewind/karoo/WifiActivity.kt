@@ -35,7 +35,7 @@ class WifiActivity : Activity() {
                 setBackgroundColor(Color.BLACK)
                 gravity = Gravity.CENTER
                 setPadding(32, 32, 32, 32)
-                setOnClickListener { finish() }
+                setOnClickListener { finishAndRemoveTask() }
             },
         )
     }

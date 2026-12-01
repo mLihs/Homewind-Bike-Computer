@@ -22,7 +22,7 @@ class QrActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setBackgroundColor(Color.BLACK)
-            setOnClickListener { finish() }
+            setOnClickListener { finishAndRemoveTask() }
         }
         val title = TextView(this).apply {
             text = if (host != null) "Scan to open Homewind" else "Homewind is not set up"

@@ -2,12 +2,15 @@ package io.homewind.karoo
 
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
-import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -18,134 +21,209 @@ import io.homewind.karoo.net.HomewindHttp
 import kotlin.concurrent.thread
 
 /**
- * Setup on the Karoo: search Homewind with mDNS or type its IP address, test,
- * save. Plain views, no extra UI libraries.
+ * Setup on the Karoo: search Homewind with mDNS or type its IP address, test, save.
+ * Plain views, no extra UI libraries.
+ *
+ * The card at the top always says where things stand (not set up, checking, connected,
+ * saved but no answer) and what to do next; colours as in the fields: green = good,
+ * orange = needs attention. A found Homewind is tested and saved with one tap.
  */
 class SettingsActivity : Activity() {
+    private lateinit var scroll: ScrollView
     private lateinit var hostField: EditText
-    private lateinit var status: TextView
+    private lateinit var card: LinearLayout
+    private lateinit var cardTitle: TextView
+    private lateinit var cardDetail: TextView
+    private lateinit var message: TextView
     private lateinit var diag: TextView
     private lateinit var found: LinearLayout
+    private lateinit var qrLabel: TextView
     private lateinit var qr: ImageView
     private var discovery: Discovery? = null
-    private var foundName: String? = null
+    private val results = LinkedHashMap<String, String>() // host → name, in the order found
     private var liveTestRunning = false
+    private var testing = false
     private var searchTimeout: Runnable? = null
     private var liveTick: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pad = dp(16)
-
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
+            setBackgroundColor(Color.BLACK)
         }
         root.addView(text("Homewind", 24f, bold = true))
-        root.addView(text("Karoo and Homewind must be in the same Wi-Fi.", 14f))
 
-        root.addView(button("Search Homewind") { search() })
+        // Status card.
+        cardTitle = text("", 20f, bold = true)
+        cardDetail = text("", 14f)
+        card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(10))
+            addView(cardTitle)
+            addView(cardDetail)
+            setOnClickListener { Prefs.host(this@SettingsActivity)?.let { testAndSave(it, Prefs.name(this@SettingsActivity)) } }
+        }
+        root.addView(card, block(top = 8))
+
+        // 1: search.
+        root.addView(heading("Find Homewind"))
+        root.addView(text("Karoo and Homewind must be on the same Wi-Fi network.", 13f, color = MUTED))
+        root.addView(button("Search", primary = true) { search() }, block(top = 6))
         found = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(found)
 
-        root.addView(text("Address (IP)", 14f, bold = true).apply { setPadding(0, dp(16), 0, 0) })
+        // 2: type the address.
+        root.addView(heading("Or type the address"))
         hostField = EditText(this).apply {
             hint = "192.168.1.20"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine()
+            textSize = 18f
+            setTextColor(Color.WHITE)
+            setHintTextColor(MUTED)
+            background = rounded(CONTROL)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             setText(Prefs.host(this@SettingsActivity).orEmpty())
         }
-        root.addView(hostField, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-
-        root.addView(button("Test and save") { testAndSave() })
-        status = text(statusLine(), 14f)
-        root.addView(status)
+        root.addView(hostField, block(top = 6))
+        root.addView(button("Test and save", primary = false) { testAndSave(Prefs.normalize(hostField.text.toString()), null) }, block(top = 8))
+        message = text("", 14f, color = ORANGE)
+        root.addView(message)
 
         // QR code to the Homewind web UI, for changing settings on a phone.
+        qrLabel = heading("Scan to open Homewind settings on your phone")
+        root.addView(qrLabel)
         qr = ImageView(this)
-        root.addView(qr, LinearLayout.LayoutParams(dp(200), dp(200)).apply { topMargin = dp(12); gravity = Gravity.CENTER_HORIZONTAL })
+        root.addView(qr, LinearLayout.LayoutParams(dp(200), dp(200)).apply { topMargin = dp(8); gravity = Gravity.CENTER_HORIZONTAL })
         showQr()
 
         // Diagnosis: live view of the same connection the data fields use.
-        root.addView(text("Diagnosis", 14f, bold = true).apply { setPadding(0, dp(24), 0, 0) })
-        root.addView(text("Shows interface, mode, fan speed, HR range and fans for 12 s, or why the connection fails.", 12f))
-        root.addView(button("Live test (12 s)") { liveTest() })
+        root.addView(heading("Diagnosis"))
+        root.addView(text("Shows interface, mode, fan speed, HR range and fans for 12 s, or why the connection fails.", 13f, color = MUTED))
+        root.addView(button("Live test (12 s)", primary = false) { liveTest() }, block(top = 6))
         diag = text("", 14f)
         root.addView(diag)
 
-        setContentView(ScrollView(this).apply { addView(root) })
+        scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(root) }
+        setContentView(scroll)
+
+        // Saved address: check it right away, so the card says whether it works.
+        val saved = Prefs.host(this)
+        if (saved == null) showCard(State.NONE) else testAndSave(saved, Prefs.name(this))
+    }
+
+    private enum class State { NONE, CHECKING, OK, FAIL }
+
+    private fun showCard(state: State, host: String = "", info: String = "") {
+        val name = Prefs.name(this)?.let { "$it · " } ?: ""
+        val (color, title, detail) = when (state) {
+            State.NONE -> Triple(CONTROL, "Not set up", "Tap Search, or type Homewind's address below.")
+            State.CHECKING -> Triple(CONTROL, "Checking…", host)
+            State.OK -> Triple(GREEN, "\u2713 Connected", "$name$host\n$info\nSaved. Next: add a Homewind field to a ride profile.")
+            State.FAIL -> Triple(ORANGE, "No answer", "$name$host is saved but does not answer.\n$info\nCheck that Homewind is on and on the same Wi-Fi network. Tap here to check again.")
+        }
+        val onColor = if (state == State.OK || state == State.FAIL) Color.BLACK else Color.WHITE
+        card.background = rounded(color)
+        cardTitle.text = title
+        cardTitle.setTextColor(onColor)
+        cardDetail.text = detail
+        cardDetail.setTextColor(onColor)
     }
 
     private fun showQr() {
         val host = Prefs.host(this)
-        if (host == null) {
-            qr.visibility = android.view.View.GONE
-        } else {
-            qr.visibility = android.view.View.VISIBLE
-            qr.setImageBitmap(Qr.bitmap(Qr.webUiUrl(host), dp(200)))
-        }
-    }
-
-    private fun statusLine(): String {
-        val host = Prefs.host(this) ?: return "Not set up."
-        val name = Prefs.name(this)
-        return "Saved: $host" + (name?.let { " ($it)" } ?: "")
+        val visible = if (host == null) View.GONE else View.VISIBLE
+        qrLabel.visibility = visible
+        qr.visibility = visible
+        if (host != null) qr.setImageBitmap(Qr.bitmap(Qr.webUiUrl(host), dp(200)))
     }
 
     private fun search() {
+        results.clear()
         found.removeAllViews()
-        val searching = text("Searching…", 14f)
+        val searching = text("Searching…", 14f, color = MUTED)
         found.addView(searching)
-        var any = false
         discovery?.stop()
         discovery = Discovery(this) { name, host ->
-            if (!any) {
-                any = true
-                found.removeView(searching)
-            }
-            found.addView(button("$name  ·  $host") {
-                hostField.setText(host)
-                foundName = name
-            })
+            results[host] = name
+            showResults()
         }.also { it.start() }
         // Nothing found: the router may block multicast; the IP field stays the fallback.
         searchTimeout?.let { found.removeCallbacks(it) } // a second search restarts the 8 s
         val timeout = Runnable {
             discovery?.stop()
-            if (!any) {
-                found.removeView(searching)
-                found.addView(text("Nothing found. Enter the IP address (Homewind web UI or your router shows it).", 14f))
+            if (results.isEmpty()) {
+                found.removeAllViews()
+                found.addView(text("Nothing found. Type the address below; the Homewind web UI or your router shows it.", 14f, color = ORANGE))
             }
         }
         searchTimeout = timeout
         found.postDelayed(timeout, 8_000)
     }
 
-    private fun testAndSave() {
-        val host = Prefs.normalize(hostField.text.toString())
-        if (host.isEmpty()) {
-            status.text = "Enter an address."
-            return
+    /** One entry per found Homewind: name, address, and whether it is the saved one. A tap tests and saves it. */
+    private fun showResults() {
+        found.removeAllViews()
+        val saved = Prefs.host(this)
+        results.forEach { (host, name) ->
+            val isSaved = host == saved
+            val entry = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = rounded(CONTROL)
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                addView(text(name, 16f, bold = true))
+                addView(text(host, 14f, color = MUTED))
+                addView(text(if (isSaved) "\u2713 Saved" else "Tap to use this Homewind", 14f, bold = true, color = if (isSaved) GREEN else PINK))
+                setOnClickListener { testAndSave(host, name) }
+            }
+            found.addView(entry, block(top = 8))
         }
-        if (!HostAddress.isValid(host)) {
-            status.text = "Not a valid address. Enter the IP, e.g. 192.168.1.20."
-            return
-        }
-        status.text = "Testing $host…"
+    }
+
+    /** Tests [input]; saves it when Homewind answers. The saved address stays when a new one fails. */
+    private fun testAndSave(input: String, name: String?) {
+        if (testing) { message.text = "Still checking, one moment…"; return }
+        val host = Prefs.normalize(input)
+        message.text = ""
+        if (host.isEmpty()) { message.text = "Enter an address."; return }
+        if (!HostAddress.isValid(host)) { message.text = "Not a valid address. Enter the IP, e.g. 192.168.1.20."; return }
+        val saved = Prefs.host(this)
+        testing = true
+        showCard(State.CHECKING, host)
+        // The result shows in the card at the top: bring it into view and close the keyboard.
+        getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(hostField.windowToken, 0)
+        scroll.smoothScrollTo(0, 0)
         thread {
             val (info, error) = HomewindHttp.testConnection(host)
             runOnUiThread {
+                testing = false
+                if (isDestroyed) return@runOnUiThread
                 if (info != null) {
-                    Prefs.save(this, host, foundName ?: Prefs.name(this).takeIf { Prefs.host(this) == host })
-                    HomewindRuntime.reconnect()
-                    status.text = "Saved: $host · $info"
+                    val newName = name ?: results[host] ?: Prefs.name(this).takeIf { saved == host }
+                    // Only a changed address restarts the connection; a re-check must not reset running fields.
+                    if (host != saved || newName != Prefs.name(this)) Prefs.save(this, host, newName)
+                    if (host != saved) HomewindRuntime.reconnect()
+                    showCard(State.OK, host, info)
+                    hostField.setText(host)
                     showQr()
+                } else if (host == saved) {
+                    showCard(State.FAIL, host, error.orEmpty())
                 } else {
-                    status.text = "No answer from $host.\n$error\nCheck the address and that the Karoo's Wi-Fi is on."
+                    // A new address that does not answer is not saved; the card goes back to the saved one.
+                    message.text = "Not saved: no answer from $host.\n$error" + (saved?.let { "\nStill saved: $it" } ?: "")
+                    if (saved == null) showCard(State.NONE) else showCard(State.FAIL.takeIf { lastSavedFailed } ?: State.OK, saved, lastInfo)
                 }
+                if (info != null || host == saved) { lastSavedFailed = info == null; lastInfo = info ?: error.orEmpty() }
+                if (results.isNotEmpty()) showResults()
             }
         }
     }
+
+    private var lastSavedFailed = false
+    private var lastInfo = ""
 
     /**
      * Opens the same connection the data fields use and shows what arrives, or why
@@ -205,24 +283,44 @@ class SettingsActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun text(value: String, size: Float, bold: Boolean = false) = TextView(this).apply {
+    private fun text(value: String, size: Float, bold: Boolean = false, color: Int = Color.WHITE) = TextView(this).apply {
         text = value
         textSize = size
-        setTextColor(Color.WHITE)
-        if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
-        setPadding(0, dp(4), 0, dp(4))
+        setTextColor(color)
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+        setPadding(0, dp(3), 0, dp(3))
     }
 
-    private fun button(label: String, onClick: () -> Unit) = Button(this).apply {
+    private fun heading(value: String) = text(value, 16f, bold = true).apply { setPadding(0, dp(22), 0, dp(2)) }
+
+    /** Primary = the next step (pink), secondary = dark. Own drawing, so it does not take the Karoo's grey theme. */
+    private fun button(label: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
         text = label
-        isAllCaps = false
-        gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        textSize = 17f
+        setTextColor(Color.WHITE)
+        setTypeface(typeface, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        background = rounded(if (primary) PINK else CONTROL)
+        minHeight = dp(48)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        isClickable = true
         setOnClickListener { onClick() }
     }
+
+    private fun rounded(color: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(8).toFloat() }
+
+    private fun block(top: Int) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(top) }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     companion object {
         private const val LIVE_TEST = "settings-live-test"
+
+        // Homewind colours, as in the fields.
+        private const val GREEN = 0xFF06BB60.toInt()
+        private const val ORANGE = 0xFFFC9300.toInt()
+        private const val PINK = 0xFFF00F66.toInt()
+        private const val CONTROL = 0xFF1E1E2A.toInt()
+        private const val MUTED = 0xB3FFFFFF.toInt()
     }
 }

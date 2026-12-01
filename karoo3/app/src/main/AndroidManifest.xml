@@ -23,6 +23,7 @@
         <activity
             android:name=".SettingsActivity"
             android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar"
             android:label="@string/app_name">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -30,9 +31,14 @@
             </intent-filter>
         </activity>
 
+        <!-- QR code and Wi-Fi helper open from the ride screen: own task, so closing them returns to the ride
+             and not to the setup screen. -->
         <activity
             android:name=".QrActivity"
             android:exported="false"
+            android:taskAffinity="io.homewind.karoo.overlay"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
             android:excludeFromRecents="true"
             android:label="@string/app_name"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
@@ -40,9 +46,12 @@
         <activity
             android:name=".WifiActivity"
             android:exported="false"
+            android:taskAffinity="io.homewind.karoo.overlay"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
             android:excludeFromRecents="true"
             android:label="@string/app_name"
-            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
             android:name=".HomewindExtension"
