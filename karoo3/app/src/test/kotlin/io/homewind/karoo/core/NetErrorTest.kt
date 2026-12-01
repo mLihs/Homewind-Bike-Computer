@@ -35,6 +35,12 @@ class NetErrorTest {
         assertEquals(NetError.BUSY, NetError.classify(listOf("Expected HTTP 101 response but was '503 Service Unavailable'"), wifiUp = true, httpStatus = 503))
     }
 
+    @Test fun fanSetup() {
+        assertEquals(NetError.FAN_SETUP, NetError.busy("{\"ok\":false,\"error\":\"fan_setup\"}"))
+        assertEquals(NetError.BUSY, NetError.busy("{\"ok\":false,\"error\":\"maintenance\"}"))
+        assertEquals(NetError.BUSY, NetError.busy(""))
+    }
+
     @Test fun unknown() {
         assertEquals(NetError.OTHER, NetError.classify(listOf(okhttp), wifiUp = true))
     }

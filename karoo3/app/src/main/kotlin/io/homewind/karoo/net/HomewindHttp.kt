@@ -80,7 +80,7 @@ object HomewindHttp {
         val request = Request.Builder().url("http://$host/api/v1/system/info").get().build()
         return try {
             client.newCall(request).execute().use { r ->
-                if (r.code == 503) return Triple(null, NetError.BUSY.text, false)
+                if (r.code == 503) return Triple(null, NetError.busy(r.body?.string().orEmpty()).text, false)
                 if (!r.isSuccessful) return Triple(null, "HTTP ${r.code} ${r.body?.string().orEmpty().take(60)}".trim(), false)
                 val body = r.body?.string().orEmpty()
                 val name = Regex("^name=(.*)$", RegexOption.MULTILINE).find(body)?.groupValues?.get(1)

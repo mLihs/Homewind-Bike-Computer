@@ -13,10 +13,14 @@ enum class NetError(val text: String) {
     REFUSED("Connection refused (ECONNREFUSED) – IP may belong to another device"),
     TIMEOUT("Homewind not answering (timeout)"),
     BUSY("Homewind busy (update or maintenance)"),
+    FAN_SETUP("Fan setup running – fans and sensors off"),
     OTHER("Connection failed");
 
     companion object {
         private val ERRNO = Regex("\\b(ENETUNREACH|EHOSTUNREACH|ECONNREFUSED|ETIMEDOUT|ECONNRESET|EHOSTDOWN|ENONET)\\b")
+
+        /** A 503 answer: Homewind 3.0 names its fan setup mode in the body. */
+        fun busy(body: String): NetError = if (body.contains("\"error\":\"fan_setup\"")) FAN_SETUP else BUSY
 
         /** The errno name found in [messages], if any (for the log). */
         fun errno(messages: List<String>): String? = messages.firstNotNullOfOrNull { ERRNO.find(it)?.value }

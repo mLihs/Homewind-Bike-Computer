@@ -207,7 +207,7 @@ object HomewindRuntime {
                 }
                 Link.BUSY -> {
                     setLink(Link.BUSY)
-                    delay(10_000) // update or maintenance: present, only busy
+                    delay(10_000) // update, maintenance or fan setup: present, only busy
                 }
                 else -> {
                     if (!WifiWatcher.up.value) continue // handled at the top of the loop
@@ -258,7 +258,7 @@ object HomewindRuntime {
                         _field.update { it.copy(api = Api.WEBSOCKET) }
                         return Outcome(Link.CONNECTING, false, null)
                     }
-                    code == 503 -> { setError(NetError.BUSY.text); Outcome(Link.BUSY, opened, NetError.BUSY) }
+                    code == 503 -> NetError.busy(body).let { setError(it.text); Outcome(Link.BUSY, opened, it) }
                     else -> { setError("HTTP $code ${body.take(40)}".trim()); Outcome(Link.UNREACHABLE, opened, NetError.OTHER) }
                 }
             } catch (e: Exception) {

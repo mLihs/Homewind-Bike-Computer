@@ -129,6 +129,7 @@ The first successful step updates `lastIp` (and `deviceId` when present).
 | `ECONNREFUSED` | "Connection refused (ECONNREFUSED) – IP may belong to another device" |
 | timeout | "Homewind not answering (timeout)" |
 | 503 | "Homewind busy (update or maintenance)" |
+| 503 with `"error":"fan_setup"` | "Fan setup running – fans and sensors off" (Homewind 3.0 fan setup mode; only `system/info` answers, the device restarts into normal mode at the end) |
 | 200, wrong `device_id` | "Another device at this IP" |
 
 ## Android and future versions
