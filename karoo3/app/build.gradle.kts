@@ -11,11 +11,15 @@ android {
     defaultConfig {
         applicationId = "io.homewind.karoo"
         minSdk = 31 // Karoo 3: Android 12
-        targetSdk = 34
+        // 28 on purpose: only apps targeting Android 9 or lower may turn Wi-Fi on themselves
+        // (WifiManager.setWifiEnabled). The Karoo turns Wi-Fi off at ride start; a tap on a
+        // "Wi-Fi off" field turns it back on without the system panel. Sideloaded only, so the
+        // Play Store's target level rule does not apply.
+        targetSdk = 28
         // versionCode = major * 10000 + minor * 100 + patch (CI checks it). The Karoo
         // compares it with latestVersionCode in manifest.json to offer updates.
-        versionCode = 10118
-        versionName = "1.1.18"
+        versionCode = 10119
+        versionName = "1.1.19"
     }
 
     // Release signing from environment (GitHub secrets in CI). Without it the release
@@ -48,6 +52,10 @@ android {
     sourceSets {
         getByName("main").java.srcDir("src/main/kotlin")
         getByName("test").java.srcDir("src/test/kotlin")
+    }
+
+    lint {
+        disable += "ExpiredTargetSdkVersion" // see targetSdk above
     }
 
     buildFeatures {
