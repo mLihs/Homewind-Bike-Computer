@@ -189,7 +189,7 @@ object HomewindRuntime {
                 awaitCancellation() // reconnect() restarts the loop after a save
             }
             if (!WifiWatcher.up.value) {
-                setError("Tap to turn Wi-Fi on")
+                setError(WIFI_TAP)
                 setLink(Link.WIFI_OFF)
                 WifiWatcher.up.first { it } // wait for Wi-Fi, then connect at once
                 backoffMs = 3_000L
@@ -275,6 +275,21 @@ object HomewindRuntime {
         }
         return Outcome(Link.IDLE, opened, null)
     }
+
+    /**
+     * Feedback for the tap on a "Wi-Fi off" field: the fields say that Wi-Fi is being turned on.
+     * Back to the tap hint after 15 s if no Wi-Fi network came up (none in range, airplane mode).
+     */
+    fun wifiTurningOn() {
+        _field.update { if (it.link == Link.WIFI_OFF) it.copy(error = WIFI_TURNING_ON) else it }
+        scope.launch {
+            delay(15_000)
+            _field.update { if (it.link == Link.WIFI_OFF && it.error == WIFI_TURNING_ON) it.copy(error = WIFI_TAP) else it }
+        }
+    }
+
+    private const val WIFI_TAP = "Tap to turn Wi-Fi on"
+    private const val WIFI_TURNING_ON = "Turning Wi-Fi on…"
 
     /** Next poll at once (after an action, or a button press while busy); no effect on a live WebSocket. */
     fun refreshSoon() {

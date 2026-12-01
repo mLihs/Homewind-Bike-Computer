@@ -102,7 +102,14 @@ internal fun LinkBlock(state: HomewindRuntime.FieldState) {
             style = bold(18),
             maxLines = 1,
         )
-        if (state.link in DETAIL_LINKS) {
+        if (state.link == Link.WIFI_OFF) {
+            // The whole field is a button here: say so, and say what happens after the tap.
+            Text(
+                state.error ?: "Tap to turn Wi-Fi on",
+                style = TextStyle(color = ColorProvider(GREEN), fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                maxLines = 2,
+            )
+        } else if (state.link in DETAIL_LINKS) {
             state.error?.let {
                 Text(it, style = TextStyle(color = ColorProvider(MUTED), fontSize = 9.sp, textAlign = TextAlign.Center), maxLines = 2)
             }

@@ -19,6 +19,7 @@ class WifiActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (turnWifiOn()) {
+            HomewindRuntime.wifiTurningOn() // the field shows "Turning Wi-Fi on…"
             finish()
             return
         }

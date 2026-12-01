@@ -65,10 +65,14 @@ class SettingsActivity : Activity() {
         card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(6), dp(12), dp(8))
-            addView(cardTitle)
-            addView(cardDetail)
+            gravity = Gravity.CENTER_HORIZONTAL
+            cardTitle.gravity = Gravity.CENTER
+            cardDetail.gravity = Gravity.CENTER
+            qrLabel.gravity = Gravity.CENTER
+            addView(cardTitle, block(top = 0))
+            addView(cardDetail, block(top = 0))
             // Connected: the QR code to the Homewind web UI sits right here, as the way on to the settings.
-            addView(qrLabel)
+            addView(qrLabel, block(top = 0))
             addView(qr, LinearLayout.LayoutParams(dp(QR_DP), dp(QR_DP)).apply { topMargin = dp(4); bottomMargin = dp(4); gravity = Gravity.CENTER_HORIZONTAL })
             setOnClickListener { Prefs.host(this@SettingsActivity)?.let { testAndSave(it, Prefs.name(this@SettingsActivity)) } }
         }
@@ -135,7 +139,7 @@ class SettingsActivity : Activity() {
         val showQr = state == State.OK
         qrLabel.visibility = if (showQr) View.VISIBLE else View.GONE
         qr.visibility = qrLabel.visibility
-        if (showQr) qr.setImageBitmap(Qr.bitmap(Qr.webUiUrl(host), dp(QR_DP)))
+        if (showQr) qr.setImageBitmap(Qr.bitmap(Qr.webUiUrl(host), dp(QR_DP), light = 0)) // black on the green card
     }
 
     private fun search() {
