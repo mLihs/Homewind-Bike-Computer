@@ -1,10 +1,8 @@
 package io.homewind.karoo.fields
 
 import android.content.Context
-import android.content.Intent
-import android.provider.Settings
 import androidx.glance.action.clickable
-import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.action.actionStartActivity
 import android.os.RemoteException
 import android.util.Log
 import androidx.compose.runtime.Composable
@@ -18,6 +16,7 @@ import io.hammerhead.karooext.internal.ViewEmitter
 import io.hammerhead.karooext.models.UpdateGraphicConfig
 import io.hammerhead.karooext.models.ViewConfig
 import io.homewind.karoo.HomewindRuntime
+import io.homewind.karoo.WifiActivity
 import io.homewind.karoo.core.Demo
 import io.homewind.karoo.core.Link
 import io.homewind.karoo.ui.BACKGROUND
@@ -104,9 +103,9 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
     ): Boolean {
         return try {
             val result = glance.compose(context, DpSize.Unspecified) {
-                // Wi-Fi off (the Karoo turns it off at ride start): a tap opens Android's Wi-Fi panel.
+                // Wi-Fi off (the Karoo turns it off at ride start): a tap opens [WifiActivity], the same way the Apps field opens the QR code.
                 val base = GlanceModifier.fillMaxSize()
-                Rounded(BACKGROUND, if (state.link == Link.WIFI_OFF) base.clickable(actionStartActivity(WIFI_PANEL)) else base) {
+                Rounded(BACKGROUND, if (state.link == Link.WIFI_OFF) base.clickable(actionStartActivity<WifiActivity>()) else base) {
                     if (state.link != Link.CONNECTED) LinkBlock(state) else Content(config, state)
                 }
             }
@@ -126,7 +125,6 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
 
     companion object {
         private const val TAG = "HomewindField"
-        private val WIFI_PANEL = Intent(Settings.Panel.ACTION_WIFI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         const val MIN_RENDER_MS = 1_000L
     }
 }
