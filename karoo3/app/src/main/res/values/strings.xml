@@ -33,4 +33,6 @@
     <string name="action_plus">Homewind +</string>
     <string name="action_minus">Homewind −</string>
     <string name="action_mode">Homewind mode</string>
+    <string name="action_shift_up">Shift Up</string>
+    <string name="action_shift_down">Shift Down</string>
 </resources>

@@ -15,10 +15,13 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import io.homewind.karoo.core.HostAddress
 import io.homewind.karoo.core.SystemInfo
 import io.homewind.karoo.net.HomewindHttp
+import io.homewind.karoo.shift.ShiftRuntime
+import io.homewind.karoo.shift.ShiftState
 import kotlin.concurrent.thread
 
 /**
@@ -46,6 +49,8 @@ class SettingsActivity : Activity() {
     private var testing = false
     private var searchTimeout: Runnable? = null
     private var liveTick: Runnable? = null
+    private lateinit var shiftStatus: TextView
+    private var shiftTick: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,6 +114,31 @@ class SettingsActivity : Activity() {
         root.addView(button("Live test (12 s)", primary = false) { liveTest() }, block(top = 6))
         diag = text("", 14f)
         root.addView(diag)
+
+        // Virtual Shifting (direct OBC mode): works without a Homewind; its own switch.
+        root.addView(heading("Virtual Shifting"))
+        root.addView(
+            Switch(this).apply {
+                text = "Virtual Shifting (direct)"
+                textSize = 17f
+                setTextColor(Color.WHITE)
+                minHeight = dp(48)
+                isChecked = Prefs.virtualShifting(this@SettingsActivity).value
+                setOnCheckedChangeListener { _, on -> Prefs.setVirtualShifting(this@SettingsActivity, on) }
+            },
+            block(top = 4),
+        )
+        root.addView(
+            text(
+                "For MyWhoosh and other OpenBikeControl apps. Enable OpenBikeControl in the app and accept Homewind Karoo. " +
+                    "Works with AXS bonus buttons and Blips, not with the plain shift paddles.",
+                13f,
+                color = MUTED,
+            ),
+        )
+        root.addView(text("In a ride: open the ride app, turn Wi-Fi on, then connect in the app.", 13f, color = MUTED))
+        shiftStatus = text("", 14f, bold = true)
+        root.addView(shiftStatus)
 
         scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(root) }
         setContentView(scroll)
@@ -275,6 +305,42 @@ class SettingsActivity : Activity() {
             append("\nHR range: ").append(if (hw.hrMin != null) "${hw.hrMin}–${hw.hrMax}" else "–")
             append("\nFans: ").append(if (hw.fansKnown) hw.fans.joinToString(" ") { it.name.lowercase() } else "–")
         }
+    }
+
+    // The settings screen keeps direct mode running while it is open (switch on), so the app can connect here.
+    override fun onStart() {
+        super.onStart()
+        ShiftRuntime.attach(this)
+        ShiftRuntime.acquire(ShiftRuntime.SETTINGS)
+        val tick = object : Runnable {
+            override fun run() {
+                showShiftStatus()
+                shiftStatus.postDelayed(this, 1_000)
+            }
+        }
+        shiftTick = tick
+        shiftStatus.post(tick)
+    }
+
+    override fun onStop() {
+        shiftTick?.let { shiftStatus.removeCallbacks(it) }
+        shiftTick = null
+        ShiftRuntime.release(ShiftRuntime.SETTINGS)
+        super.onStop()
+    }
+
+    private fun showShiftStatus() {
+        val s = ShiftRuntime.state.value
+        val port = ShiftRuntime.port()
+        val (label, color) = when (s.kind) {
+            ShiftState.Kind.OFF -> "Off" to MUTED
+            ShiftState.Kind.NO_WIFI -> "Wi-Fi off" to ORANGE
+            ShiftState.Kind.WAITING -> "Waiting for the app (Homewind Karoo" + (if (port > 0) ", port $port" else "") + ")" to Color.WHITE
+            ShiftState.Kind.APP -> "Connected: ${s.text}" to GREEN
+            ShiftState.Kind.LOST -> "Connection lost: reconnect in the app" to ORANGE
+        }
+        shiftStatus.text = label
+        shiftStatus.setTextColor(color)
     }
 
     override fun onDestroy() {

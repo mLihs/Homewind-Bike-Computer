@@ -2,8 +2,12 @@ package io.homewind.karoo
 
 import android.content.Context
 import io.homewind.karoo.core.HostAddress
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.UUID
 
-/** Stored Homewind address: IP or host name, optionally with ":port". */
+/** Stored Homewind address: IP or host name, optionally with ":port"; Virtual Shifting settings. */
 object Prefs {
     private const val FILE = "homewind"
     private const val KEY_HOST = "host"
@@ -25,4 +29,47 @@ object Prefs {
 
     /** Accepts "192.168.1.20", "http://192.168.1.20/" or "homewind-x.local:80". */
     fun normalize(input: String): String = HostAddress.normalize(input)
+
+    // ---- Virtual Shifting (direct OBC mode); independent of the Homewind address --------------
+
+    private const val KEY_SHIFTING = "virtual_shifting"
+    private const val KEY_SHIFT_LOG = "shift_log_file"
+    private const val KEY_OBC_ID = "obc_id"
+
+    private var shifting: MutableStateFlow<Boolean>? = null
+    private var shiftLog: MutableStateFlow<Boolean>? = null
+
+    /** Switch "Virtual Shifting (direct)", default off; process-wide, so the running service reacts. */
+    fun virtualShifting(context: Context): StateFlow<Boolean> = shiftingFlow(context).asStateFlow()
+
+    fun setVirtualShifting(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_SHIFTING, on).apply()
+        shiftingFlow(context).value = on
+    }
+
+    /** Debug switch: shift log also to a file in the app's external files dir. */
+    fun shiftLogToFile(context: Context): StateFlow<Boolean> = shiftLogFlow(context).asStateFlow()
+
+    fun setShiftLogToFile(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_SHIFT_LOG, on).apply()
+        shiftLogFlow(context).value = on
+    }
+
+    @Synchronized
+    private fun shiftingFlow(context: Context): MutableStateFlow<Boolean> =
+        shifting ?: MutableStateFlow(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_SHIFTING, false)).also { shifting = it }
+
+    @Synchronized
+    private fun shiftLogFlow(context: Context): MutableStateFlow<Boolean> =
+        shiftLog ?: MutableStateFlow(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_SHIFT_LOG, false)).also { shiftLog = it }
+
+    /** OBC device id (mDNS TXT `id`): random, made once per install, then stable. */
+    @Synchronized
+    fun obcDeviceId(context: Context): String {
+        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        prefs.getString(KEY_OBC_ID, null)?.let { return it }
+        val id = UUID.randomUUID().toString().replace("-", "").take(12)
+        prefs.edit().putString(KEY_OBC_ID, id).apply()
+        return id
+    }
 }
