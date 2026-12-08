@@ -1,0 +1,213 @@
+// Written from the OpenBikeControl specification (MIT) and Homewind captures; contains no third-party implementation code.
+package io.homewind.karoo.shift
+
+import android.content.Context
+import android.os.RemoteException
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
+import androidx.glance.action.Action
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionStartActivity
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
+import androidx.glance.appwidget.GlanceRemoteViews
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.fillMaxHeight
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.padding
+import androidx.glance.layout.size
+import androidx.glance.layout.width
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import io.hammerhead.karooext.extension.DataTypeImpl
+import io.hammerhead.karooext.internal.ViewEmitter
+import io.hammerhead.karooext.models.UpdateGraphicConfig
+import io.hammerhead.karooext.models.ViewConfig
+import io.homewind.karoo.R
+import io.homewind.karoo.WifiActivity
+import io.homewind.karoo.fields.HomewindGraphicField
+import io.homewind.karoo.ui.BACKGROUND
+import io.homewind.karoo.ui.CONTROL
+import io.homewind.karoo.ui.CONTROL_RADIUS
+import io.homewind.karoo.ui.GREEN
+import io.homewind.karoo.ui.KEY_INACTIVE
+import io.homewind.karoo.ui.ORANGE
+import io.homewind.karoo.ui.Rounded
+import io.homewind.karoo.ui.bold
+import io.homewind.karoo.ui.small
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+/**
+ * "Virtual Shifting": state text (Off, Wi-Fi off, No App, app name, Reconnect) and the keys
+ * "−" (Shift Down) and "+" (Shift Up). No gear counter: OBC returns no gear number.
+ *
+ * Its own [DataTypeImpl], not [HomewindGraphicField]: that one holds a Homewind connection and
+ * shows "Set up"/"Offline" without one, which is wrong in direct mode. Same look (colours,
+ * [Rounded], keys) and the same render throttle ([HomewindGraphicField.MIN_RENDER_MS]).
+ */
+@OptIn(ExperimentalGlanceRemoteViewsApi::class)
+class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
+    private val glance = GlanceRemoteViews()
+
+    override fun startView(context: Context, config: ViewConfig, emitter: ViewEmitter) {
+        runCatching { emitter.onNext(UpdateGraphicConfig(showHeader = false)) }
+        val key = "view:$typeId:${UUID.randomUUID()}"
+        if (!config.preview) {
+            ShiftRuntime.attach(context)
+            ShiftRuntime.acquire(key) // the open field keeps direct mode running (switch on)
+        }
+        // Shift scope (supervised, own handler); drawing off the shift thread.
+        val job = ShiftRuntime.scope.launch(Dispatchers.Default) {
+            if (config.preview) {
+                // Field picker: example state, no server.
+                render(context, config, emitter, ShiftState.app("MyWhoosh"))
+                return@launch
+            }
+            ShiftRuntime.state
+                .conflate()
+                .collect { state ->
+                    if (!render(context, config, emitter, state)) throw CancellationException("host gone")
+                    delay(HomewindGraphicField.MIN_RENDER_MS)
+                }
+        }
+        if (!config.preview) job.invokeOnCompletion { ShiftRuntime.release(key) }
+        emitter.setCancellable { job.cancel() }
+    }
+
+    /** Draws [state]; false when the Karoo is gone and the view should stop. */
+    private suspend fun render(context: Context, config: ViewConfig, emitter: ViewEmitter, state: ShiftState): Boolean {
+        return try {
+            val result = glance.compose(context, DpSize.Unspecified) { Content(config, state) }
+            emitter.updateView(result.remoteViews)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RemoteException) {
+            ShiftLog.d("host gone, stopping $typeId: $e")
+            false
+        } catch (e: Exception) {
+            ShiftLog.e("render failed for $typeId", e)
+            true
+        }
+    }
+
+    @Composable
+    private fun Content(config: ViewConfig, state: ShiftState) {
+        val widthDp = config.viewSize.first / LocalContext.current.resources.displayMetrics.density
+        val active = state.kind == ShiftState.Kind.APP
+        val down = actionRunCallback<ShiftDownAction>()
+        val up = actionRunCallback<ShiftUpAction>()
+        Rounded(BACKGROUND, GlanceModifier.fillMaxSize()) {
+            if (widthDp >= WIDE_DP) {
+                // Wide: − | state | +
+                Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    ShiftKey(R.drawable.ic_minus, down, GlanceModifier.width(56.dp).fillMaxHeight(), active)
+                    StateLabel(state, GlanceModifier.defaultWeight().fillMaxHeight())
+                    ShiftKey(R.drawable.ic_plus, up, GlanceModifier.width(56.dp).fillMaxHeight(), active)
+                }
+            } else {
+                // Narrow: state on top, the two keys below.
+                Column(modifier = GlanceModifier.fillMaxSize()) {
+                    StateLabel(state, GlanceModifier.fillMaxWidth())
+                    Row(modifier = GlanceModifier.defaultWeight().fillMaxWidth()) {
+                        ShiftKey(R.drawable.ic_minus, down, GlanceModifier.defaultWeight().fillMaxHeight(), active)
+                        ShiftKey(R.drawable.ic_plus, up, GlanceModifier.defaultWeight().fillMaxHeight(), active)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun StateLabel(state: ShiftState, modifier: GlanceModifier) {
+        // Wi-Fi off: a tap on the text opens WifiActivity (turns Wi-Fi on), as on the other fields.
+        val tappable = if (state.kind == ShiftState.Kind.NO_WIFI) modifier.clickable(actionStartActivity<WifiActivity>()) else modifier
+        Column(
+            modifier = tappable.padding(horizontal = 2.dp, vertical = 2.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(TITLE, style = small(), maxLines = 1)
+            val color = when (state.kind) {
+                ShiftState.Kind.APP -> GREEN
+                ShiftState.Kind.LOST -> ORANGE
+                else -> Color.White
+            }
+            Text(state.text, style = bold(18).copy(color = ColorProvider(color)), maxLines = 1)
+            if (state.kind == ShiftState.Kind.NO_WIFI) {
+                Text(
+                    "Tap to turn Wi-Fi on",
+                    style = TextStyle(color = ColorProvider(GREEN), fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+
+    /**
+     * Shift key. Without an app it looks disabled (icon at about 25 %) but still takes the tap,
+     * which then shows "No app connected" like a bonus action.
+     */
+    @Composable
+    private fun ShiftKey(icon: Int, action: Action, modifier: GlanceModifier, active: Boolean) {
+        Box(modifier = modifier.padding(2.dp)) {
+            Rounded(CONTROL, GlanceModifier.fillMaxSize().clickable(action), CONTROL_RADIUS) {
+                Image(
+                    provider = ImageProvider(icon),
+                    contentDescription = null,
+                    modifier = GlanceModifier.size(24.dp),
+                    colorFilter = ColorFilter.tint(ColorProvider(if (active) Color.White else KEY_INACTIVE)),
+                )
+            }
+        }
+    }
+
+    companion object {
+        const val TYPE_ID = "homewind-shift"
+        private const val TITLE = "Virtual Shifting"
+
+        /** From this cell width (dp) the keys sit left and right of the state. */
+        private const val WIDE_DP = 240f
+    }
+}
+
+/**
+ * Field keys. Own callbacks, not the fan fields' TapAction (that one attaches the Homewind
+ * runtime); they only queue, like the bonus actions.
+ */
+class ShiftUpAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        ShiftRuntime.attach(context)
+        ShiftRuntime.enqueue(ShiftDir.UP)
+    }
+}
+
+class ShiftDownAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        ShiftRuntime.attach(context)
+        ShiftRuntime.enqueue(ShiftDir.DOWN)
+    }
+}

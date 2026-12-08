@@ -76,6 +76,7 @@ object ShiftRuntime {
             if (appContext != null) return
             appContext = ctx
         }
+        ShiftLog.init(ctx)
         WifiWatcher.start(ctx)
         scope.launch {
             combine(Prefs.virtualShifting(ctx), demand) { on, needed -> on && needed }

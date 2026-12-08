@@ -27,6 +27,9 @@
     <DataType typeId="homewind-graph" displayName="@string/field_graph" description="@string/field_graph_description" graphical="true" icon="@drawable/ic_homewind" />
     <DataType typeId="homewind-graph-zones" displayName="@string/field_graph_zones" description="@string/field_graph_zones_description" graphical="true" icon="@drawable/ic_homewind" />
 
+    <!-- Virtual Shifting (direct OBC mode; works without Homewind) -->
+    <DataType typeId="homewind-shift" displayName="@string/field_shift" description="@string/field_shift_description" graphical="true" icon="@drawable/ic_shift" />
+
     <BonusAction actionId="plus" displayName="@string/action_plus" />
     <BonusAction actionId="minus" displayName="@string/action_minus" />
     <BonusAction actionId="mode" displayName="@string/action_mode" />
