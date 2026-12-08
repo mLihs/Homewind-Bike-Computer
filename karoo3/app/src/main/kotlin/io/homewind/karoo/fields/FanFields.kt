@@ -150,6 +150,7 @@ class FanSpeedField(extension: String, private val context: Context) : DataTypeI
     override fun startStream(emitter: Emitter<StreamState>) {
         val key = "stream:${UUID.randomUUID()}"
         HomewindRuntime.acquire(context, key)
+        holdShift(context, key)
         val job = FieldScope.launch {
             HomewindRuntime.field
                 .map { s -> if (s.link == Link.CONNECTED && s.hw.hasFanControl) s.hw.shownPct else null }
@@ -164,7 +165,10 @@ class FanSpeedField(extension: String, private val context: Context) : DataTypeI
                     }.onFailure { throw kotlinx.coroutines.CancellationException("host gone") }
                 }
         }
-        job.invokeOnCompletion { HomewindRuntime.release(key) }
+        job.invokeOnCompletion {
+            HomewindRuntime.release(key)
+            releaseShift(key)
+        }
         emitter.setCancellable { job.cancel() }
     }
 }

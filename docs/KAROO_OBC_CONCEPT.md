@@ -131,6 +131,9 @@ later be moved to its own app.
 The KarooExtension service is bound by the Karoo system and lives beyond rides. The server runs only
 while **switch on AND Wi-Fi up AND (ride recording or paused, OR the Shift field / settings screen is
 open)**. Stop in `onDestroy` and when any condition ends. (Maintainer decision 2026-12-08.)
+Any visible Homewind field keeps the server running (switch on), not only the Shift field, and a
+connected app keeps it running without any other user; when the last need ends, it stops after a
+10 s grace. (Maintainer decision 2026-12-08.)
 
 ## Ride start and Wi-Fi
 
