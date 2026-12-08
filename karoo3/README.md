@@ -2,11 +2,21 @@
 
 Karoo 3 extension for [Homewind](https://homewind.io), the open-source fan controller for indoor cyclists: it turns the Xiaomi fan you already own into a training fan that follows your heart rate or power. The extension shows Homewind's fan state in Karoo data fields and changes fan speed and fan mode from the Karoo, from SRAM AXS bonus buttons or Wireless Blips.
 
-**Status: 1.1.21.** Uses Homewind **2.2**'s state API (`GET /api/v1/state`, no WebSocket slot); works with Homewind 2.0 and 2.1 over the WebSocket.
+**Status: 1.2.0.** Uses Homewind **2.2**'s state API (`GET /api/v1/state`, no WebSocket slot); works with Homewind 2.0 and 2.1 over the WebSocket.
 
 Karoo 3 only. Karoo and Homewind must be in the same Wi-Fi. Install, requirements and FAQ for riders: [main README](../README.md#homewind-for-karoo-3).
 
 **Wi-Fi in the ride app:** the Karoo turns Wi-Fi off when you open the ride app. Turn it on there in the Quick Settings (swipe down); it then stays on while recording (tested 2026-11-21). The field shows *Wi-Fi off* until it is on and connects within seconds after.
+
+## Virtual Shifting (direct)
+
+New in 1.2.0, works without a Homewind. The Karoo itself announces an OpenBikeControl controller on the Wi-Fi, so MyWhoosh and other OpenBikeControl apps shift gears from AXS bonus buttons, Blips or the "Virtual Shifting" field (+/−). Plain shift paddles cannot trigger it.
+
+1. Settings: turn on **Virtual Shifting (direct)** (default off).
+2. Open the ride app, turn Wi-Fi on, then in MyWhoosh enable OpenBikeControl and accept **Homewind Karoo**.
+3. Map **Shift Up** / **Shift Down** to bonus buttons, or put the **Virtual Shifting** field on a page.
+
+MyWhoosh holds one controller at a time and does not reconnect by itself: after a Wi-Fi drop the field shows *Reconnect*; connect again in MyWhoosh's setup. Details: [`docs/KAROO_OBC_CONCEPT.md`](../docs/KAROO_OBC_CONCEPT.md).
 
 ## Data fields
 
