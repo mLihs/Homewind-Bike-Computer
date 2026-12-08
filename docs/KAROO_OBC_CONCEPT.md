@@ -154,8 +154,16 @@ The field shows `Wi-Fi off` (tap opens WifiActivity), and an alert comes on `now
   `HomewindGraphicField`: that base class acquires a Homewind connection (`FieldLifecycle.kt` ~68)
   and shows Homewind's "Set up"/"Offline" block when Homewind is not connected (~109), which is
   wrong in direct mode. Reuse only `Card`, `Rounded`, the colours and the render throttle
-  (`MIN_RENDER_MS`); same look as the other fields; value = state text, no counter
-  (OBC delivers no gear number).
+  (`MIN_RENDER_MS`); same look as the other fields.
+  - **Content: state text plus two tap keys "+" (Shift Up) and "−" (Shift Down)**, like the
+    existing Keys field (`KeysField`, `FanFields.kt` ~116); no counter (OBC delivers no gear
+    number). Maintainer decision 2026-12-08.
+  - Own `ActionCallback`s `ShiftUpAction` / `ShiftDownAction` that only enqueue into
+    `ShiftController` — not the existing `TapAction` base (`TapActions.kt`), which calls
+    `HomewindRuntime.attach` and would pull in a Homewind connection.
+  - Keys disabled look (no tap effect) while the state is not `app`; a tap then shows the
+    "No app connected" alert like a bonus action.
+  - Same behaviour as the AXS bonus actions `shift_up` / `shift_down` (one path, one queue).
 - Alerts with their own InRideAlert id `homewind-shift` (fan alerts use `homewind`):
   - once on `app` → `lost`: "Shifting lost — reconnect in your app" (rate-limited if it flaps),
   - on `nowifi` while recording,
@@ -189,8 +197,10 @@ ACCESS_WIFI_STATE, CHANGE_WIFI_MULTICAST_STATE exist); no foreground service nee
 - Own "Virtual Shifting" field (not `HomewindGraphicField`).
 - OBC server only around rides and while the field/settings are open.
 - No restriction to known Wi-Fi networks; peer filter: local network only.
-- Defaults from the concept unless the maintainer changes them: **2 client slots**, **no shift
-  counter** in the field (OBC returns no gear number).
+- Field shows state plus "+"/"−" tap keys, no counter (OBC returns no gear number).
+- Default unless the maintainer changes it: **2 client slots** (the OBC server on the Karoo accepts
+  at most two app connections at once, so MyWhoosh can reconnect immediately while an old, dead
+  connection is not yet cleaned up by the watchdog).
 
 ## Report format
 
