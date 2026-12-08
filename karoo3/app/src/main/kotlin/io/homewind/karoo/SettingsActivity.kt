@@ -139,6 +139,17 @@ class SettingsActivity : Activity() {
         root.addView(text("In a ride: open the ride app, turn Wi-Fi on, then connect in the app.", 13f, color = MUTED))
         shiftStatus = text("", 14f, bold = true)
         root.addView(shiftStatus)
+        root.addView(
+            Switch(this).apply {
+                text = "Shift log to file (diagnosis)"
+                textSize = 14f
+                setTextColor(MUTED)
+                minHeight = dp(48)
+                isChecked = Prefs.shiftLogToFile(this@SettingsActivity).value
+                setOnCheckedChangeListener { _, on -> Prefs.setShiftLogToFile(this@SettingsActivity, on) }
+            },
+            block(top = 4),
+        )
 
         scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(root) }
         setContentView(scroll)
