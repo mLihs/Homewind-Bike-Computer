@@ -1,20 +1,20 @@
 # Step 1 — Karoo 3 as OpenBikeControl controller (direct mode)
 
 For: a fresh Claude Opus agent working in `mLihs/Homewind-Bike-Computer` (`karoo3/`).
-Status: concept, 2026-12-08. Part of the 3-step plan in `claude/VIRTUAL_SHIFTING_CONCEPT.md`
-(Homewind project on claude.ai, not in this repo):
+Status: concept rev 2, 2026-12-08 (independent review incorporated). Part of the 3-step plan in
+`claude/VIRTUAL_SHIFTING_CONCEPT.md` (Homewind project on claude.ai, not in this repo):
 **1. OBC → Karoo (this file)** · 2. OBC → Homewind (Karoo shifts through Homewind) · 3. Zwift Click → Homewind.
-Base: Karoo app 1.1.21 (`1a3486b`), OpenBikeControl protocol `2cfc96d`.
+Base: Karoo app 1.1.21 (`1a3486b`), OpenBikeControl protocol `2cfc96d`. Branch: `feature/obc-direct`.
 
 ## Goal
 
 The Homewind Karoo app gets a **direct mode for virtual shifting**: the Karoo itself announces an
 OpenBikeControl (OBC) controller on the local network. MyWhoosh (and other OBC apps) connect to it,
-and the AXS buttons shift gears via two new bonus actions. Homewind firmware is not involved.
+and the AXS bonus buttons shift gears. Homewind firmware is not involved.
 
-This direct mode stays as a feature after step 2 (for Karoo users without a Homewind Touch).
-In step 2 the app gets an automatic choice between "direct" and "via Homewind"; build step 1 so
-that the shift target can be swapped later (one small interface, see Architecture).
+The direct mode stays after step 2 (for Karoo users without a Homewind Touch). In step 2 the app
+chooses automatically between "direct" and "via Homewind"; build step 1 so the shift target can be
+swapped (see Architecture).
 
 Out of scope: Homewind firmware, Karoo → Homewind shifting, Zwift, steering, direct gear set,
 hold-to-repeat.
@@ -34,91 +34,145 @@ hold-to-repeat.
 - Before handover a separate reviewer agent (the only one allowed to read BikeControl) compares the
   new code with BikeControl's OBC files and reports only "no match" or locations.
 
-## Protocol facts (verified with MyWhoosh 5.7.0, 2026-12-07/08, Mac mock device)
+## Protocol facts (verified with MyWhoosh 5.7.0, 2026-12-07/08, Mac mock device on port 8686)
 
 - mDNS service `_openbikecontrol._tcp`, TXT: `version=1`, `id=<unique, stable per install>`,
   `name=Homewind Karoo`, `service-uuids=d273f680-d548-419d-b9d1-fa0472345229`,
   `manufacturer=Homewind`, `model=Karoo 3`. Instance name `Homewind Karoo`.
-  MyWhoosh resolves the device by hostname: keep the announced host unique per device.
-- TCP port **36867** (OBC default); if busy, bind another and announce the bound port.
+- **Port:** any port works, mDNS announces it (MyWhoosh was tested on 8686). Use one fixed port
+  with `reuseAddress = true`, so a restart does not fail on TIME_WAIT. Value: see open point 1.
 - MyWhoosh connects as TCP client. It finds the device by itself; the user enables OpenBikeControl
   in MyWhoosh and accepts the device.
-- **MyWhoosh holds only one OBC controller** (the one started last wins). One client slot; a new
-  connection replaces the old one.
-- **No automatic reconnect** after the server restarts: the user reconnects in MyWhoosh's setup
-  (also possible mid-ride).
+- **MyWhoosh holds only one OBC controller** (the one started last wins).
+- **No automatic reconnect** after the server restarts or the connection drops: the user reconnects
+  in MyWhoosh's setup (also possible mid-ride).
 - Device → app:
   - status `02 FF 01` on connect and every 30 s,
   - shift up `01 01 01` (press) then `01 01 00` (release); down `01 02 01` / `01 02 00`.
   - **MyWhoosh shifts on the press**; the release triggers nothing but must be sent (spec).
-  - Send the release 100 ms after the press, as its own write (constant; may become 0 if test `d`
-    shows press+release in one TCP segment works).
+  - Release 100 ms after the press, as its own write (constant; may become 0 if test `d` shows
+    press+release in one TCP segment works).
   - 5 shifts ~120 ms apart all arrive.
-- App → device (parse as a stream; messages may be split or combined):
-  - `0x04` app info: version, len + app id, len + app version, count + button ids (≤ 324 B).
-    MyWhoosh sends `mywhoosh`, `5.7.0`, buttons `01 02 03 10–19 40`.
-  - `0x00`, 1 byte, every 4 s (keep-alive, not in the spec): skip silently.
+- App → device (stream; messages may be split or combined):
+  - `0x04` app info: version, len + app id, len + app version, count + button ids. Read all
+    lengths from the bytes (declared values can exceed 32; worst case ~770 B).
+    MyWhoosh sends `mywhoosh`, `5.7.0`, buttons `01 02 03 10–19 40`. `0x04` is optional in the
+    spec: without it, show "App".
+  - `0x00`, 1 byte, every 4 s (MyWhoosh keep-alive, not in the spec): skip, count only.
   - `0x03` haptic, 4 bytes: skip.
-  - unknown type: drop the rest of the chunk, keep the connection.
+  - Unknown type: drop the rest of the chunk **and** any buffered partial message, keep the
+    connection. Buffer cap ~1 KB, then close.
 
 ## Architecture (in `karoo3/`)
 
-- New package `io.homewind.karoo.shift`:
-  - `ObcFrames` (pure Kotlin): encode press/release/status, streaming parser for app → device.
-    Unit tests in `app/src/test` (split chunks, combined messages, max lengths, `0x00`, unknown type).
-  - `ObcServer`: `ServerSocket` on a background thread/coroutine, `TCP_NODELAY`, one client,
-    status timer, clean close. NSD registration via `NsdManager` (take a Wi-Fi multicast lock only
-    if registration needs it on the Karoo).
-  - `ShiftTarget` interface (`shift(dir)`, `state: StateFlow<ShiftState>`); `DirectObcTarget`
-    implements it with `ObcServer`. Step 2 adds `HomewindTarget`.
-  - `ShiftController`: queue (max 4), drops shifts older than 1.5 s, one shift at a time.
-- `extension_info.xml`: bonus actions `shift_up`, `shift_down` (display names "Shift Up",
-  "Shift Down"); `HomewindExtension.onBonusAction` routes them to `ShiftController`.
-- Server lifetime: runs while the switch is on and the extension service runs; stops when the
-  switch is turned off.
-- `SettingsActivity`: switch **"Virtual Shifting (direct)"**, default off, stored in `Prefs`;
-  one help line: "For MyWhoosh and other OpenBikeControl apps. In the app, enable OpenBikeControl
-  and accept Homewind Karoo."
+New package `io.homewind.karoo.shift`:
+
+- `ObcFrames` (pure Kotlin): encode press/release/status; streaming parser. Unit tests.
+- `ObcServer`: `ServerSocket` (fixed port, `reuseAddress`), client sockets with `TCP_NODELAY`
+  and a read timeout. **All socket I/O on one dedicated dispatcher/actor** (never on the binder
+  thread of `onBonusAction` or the main thread), so status, press and release writes never
+  interleave.
+  - **Up to 3 clients**, every frame goes to all (spec: multiple connections). State `app` if any
+    client sent `0x04` (or any client is connected → "App").
+  - **RX watchdog:** once a `0x00` keep-alive was seen from a client, no RX for ~12 s → close it
+    (half-open connections after Wi-Fi drops or when MyWhoosh switches controller).
+  - Close all clients when `WifiWatcher.up` goes false.
+  - Accept only site-local / link-local peers; rate-limit accepts (e.g. max 5 per 10 s).
+  - If a client goes away between press and release, do not send the release to a new client.
+- `NsdAnnouncer` behind an interface (so `ObcServer` is testable on the JVM with loopback sockets):
+  - new `RegistrationListener` per registration; unregister before re-registering;
+  - log the name returned in `onServiceRegistered` (Android may rename to "Homewind Karoo (2)");
+  - the app cannot choose the mDNS hostname on Android 12 (`setHost` is ignored); verify on the
+    Mac with `dns-sd -B _openbikecontrol._tcp` and `dns-sd -L "Homewind Karoo" _openbikecontrol._tcp`;
+  - hold a Wi-Fi multicast lock while the server runs (permission exists; pattern in
+    `Discovery.kt`); no re-registration needed after a Wi-Fi change (wildcard socket stays valid).
+- `ShiftTarget` (swap point for step 2):
+  ```kotlin
+  interface ShiftTarget {
+      val state: StateFlow<ShiftState>
+      fun start()
+      fun stop()
+      suspend fun shift(dir: ShiftDir): ShiftResult   // Sent, NoApp, Off, Failed
+  }
+  ```
+  `DirectObcTarget` implements it with `ObcServer` + `NsdAnnouncer`; the 100 ms press→release
+  sequence lives here (OBC-specific). Step 2 adds `HomewindTarget`; `stop()` lets direct mode stop
+  announcing when "via Homewind" is chosen.
+- `ShiftController`: queue (max 4), drops shifts older than 1.5 s, one shift at a time, injectable
+  clock; turns `ShiftResult` into alerts.
+- `extension_info.xml`: bonus actions `shift_up`, `shift_down` ("Shift Up", "Shift Down");
+  `HomewindExtension.onBonusAction` only enqueues.
+- Settings: `SettingsActivity` switch **"Virtual Shifting (direct)"**, default off. `Prefs` gets a
+  process-wide `StateFlow` for it (today `Prefs` has no listener), so the running service reacts.
+  Help line: "For MyWhoosh and other OpenBikeControl apps. Enable OpenBikeControl in the app and
+  accept Homewind Karoo. Works with AXS bonus buttons and Blips, not with the plain shift paddles."
 - No HTTP to Homewind in this step.
+
+### Server lifetime
+
+The KarooExtension service is bound by the Karoo system and lives beyond rides. The server runs only
+while **switch on AND Wi-Fi up AND (ride recording or paused, OR the Shift field / settings screen is
+open)**. Stop in `onDestroy` and when any condition ends. (Open point 2.)
+
+## Ride start and Wi-Fi
+
+The Karoo turns Wi-Fi off when the ride app opens (README "Wi-Fi in the ride app"). A pairing made
+before the ride dies, and MyWhoosh does not reconnect by itself. Documented order:
+**open the ride app → turn Wi-Fi on → connect in MyWhoosh.**
+The field shows `Wi-Fi off` (tap opens WifiActivity), and an alert comes on `nowifi` while recording.
 
 ## State and display
 
 | State | Meaning | Field text |
 |---|---|---|
 | `off` | switch off | `Off` |
+| `nowifi` | Karoo not on Wi-Fi | `Wi-Fi off` (tap → WifiActivity) |
 | `waiting` | server running, no app since start | `No App` |
-| `app` | app connected | app id, e.g. `MyWhoosh` |
+| `app` | app connected | cleaned app id (printable, ≤ 32 chars; `mywhoosh` → `MyWhoosh`), or `App` |
 | `lost` | app was connected, now gone | `Reconnect` |
-| `nowifi` | Karoo not on Wi-Fi | `Wi-Fi off` (reuse the existing Wi-Fi handling) |
 
-- New data field **"Shift"** (`homewind-shift`), same look as the existing fields (icon top left,
-  title in capitals top right, value bottom right, Homewind Touch colours); value = state text,
-  small shift counter.
-- InRideAlert once on `app` → `lost` ("Shifting lost — reconnect in your app").
-- Shift without app → alert "No app connected", max one per 10 s; the shift is dropped.
-- Log every RX/TX with timestamps to logcat (tag `HomewindShift`) and, when a debug switch is on,
-  to a file in the app's external files dir.
+- New data field **"Shift"** (`homewind-shift`) as its **own `DataTypeImpl`**, not
+  `HomewindGraphicField`: that base class acquires a Homewind connection (`FieldLifecycle.kt` ~68)
+  and shows Homewind's "Set up"/"Offline" block when Homewind is not connected (~109), which is
+  wrong in direct mode. Reuse only `Card`, `Rounded`, the colours and the render throttle
+  (`MIN_RENDER_MS`); same look as the other fields; value = state text, small shift counter
+  (resets per ride).
+- Alerts with their own InRideAlert id `homewind-shift` (fan alerts use `homewind`):
+  - once on `app` → `lost`: "Shifting lost — reconnect in your app" (rate-limited if it flaps),
+  - on `nowifi` while recording,
+  - shift without app: "No app connected", max one per 10 s; the shift is dropped.
+- Logging: RX/TX with timestamps to logcat (tag `HomewindShift`) and, with a debug switch, to a file
+  in the app's external files dir. Keep-alives only counted.
 
 ## Work packages
 
-1. `ObcFrames` + unit tests.
-2. `ObcServer` + NSD + `DirectObcTarget`; test against the Mac test tool's counterpart: run
-   `examples/python/mdns_trainer_app.py` from the spec repo on the Mac as the "app" side.
-3. Bonus actions, `ShiftController`, settings switch.
-4. Data field "Shift", alerts, logging.
-5. Maintainer test on the Karoo with MyWhoosh: single shifts, 5 quick shifts, reconnect after
-   switch off/on, Wi-Fi drop, 30-min ride; network check (Karoo on 5 GHz, MyWhoosh device on
-   another band, with and without the FRITZ!Repeater).
-6. Independent code review, then clean-room check, then hand over.
+1. `ObcFrames` + unit tests (split/combined messages, max lengths, `0x00`, unknown type, buffer cap).
+2. `ObcServer` + `NsdAnnouncer` + `DirectObcTarget`; JVM tests with loopback sockets (3 clients,
+   watchdog, split writes, peer filter). Add `kotlinx-coroutines-test` for `ShiftController`.
+3. Bonus actions, `ShiftController`, settings switch with `StateFlow`, server lifetime.
+4. "Shift" field, alerts, logging.
+5. Smoke test from the Mac: `dns-sd -B/-L`, then `examples/python/mdns_trainer_app.py` from the spec
+   repo (connect, `0x04`, single frames only — its reader mis-parses combined frames).
+6. Maintainer test on the Karoo with MyWhoosh (acceptance): single shifts, 5 quick shifts, ride
+   start with Wi-Fi off → on → connect, switch off/on, Wi-Fi drop, another controller chosen in
+   MyWhoosh, process death, 30-min ride; network check (Karoo on 5 GHz, MyWhoosh device on another
+   band, with and without the FRITZ!Repeater).
+7. Independent code review, then clean-room check, then hand over.
 
-Build as in `karoo3/README.md` ("Build and install"). **No version bump or release without the
-maintainer.** Deliver on a separate branch (e.g. `feature/obc-direct`), never on `main`.
+Build as in `karoo3/README.md` ("Build and install"). Permissions: nothing new needed (INTERNET,
+ACCESS_WIFI_STATE, CHANGE_WIFI_MULTICAST_STATE exist); no foreground service needed.
+**No version bump or release without the maintainer.** Work on `feature/obc-direct`, never on `main`.
 
 ## Open points (ask the maintainer, recommendation first)
 
-- Field name "Shift" or "Gears"? (Recommend: "Shift".)
-- Show the shift counter in the field? (Recommend: yes, small, resets per ride.)
-- Should the switch also appear in the field's tap action? (Recommend: no, settings only.)
+1. **Port:** 36867 is the OBC default named in the Homewind project's reference facts; the spec repo
+   only shows 8080 as an example. Recommendation: confirm 36867, otherwise our own fixed port.
+2. **Server lifetime:** only around rides and while the field/settings are open (recommended), or
+   always while the switch is on?
+3. **Clients:** up to 3 (recommended, spec) or one with replace?
+4. Restrict to networks where an app connected before? Needs SSID access (location permission).
+   Recommendation: no, use the site-local filter.
+5. Field name "Shift" (recommended) or "Gears"; shift counter in the field (recommended: yes).
 
 ## Report format
 
