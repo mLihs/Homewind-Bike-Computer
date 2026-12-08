@@ -30,4 +30,8 @@
     <BonusAction actionId="plus" displayName="@string/action_plus" />
     <BonusAction actionId="minus" displayName="@string/action_minus" />
     <BonusAction actionId="mode" displayName="@string/action_mode" />
+
+    <!-- Virtual Shifting (direct OBC mode) -->
+    <BonusAction actionId="shift_up" displayName="@string/action_shift_up" />
+    <BonusAction actionId="shift_down" displayName="@string/action_shift_down" />
 </ExtensionInfo>

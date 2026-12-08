@@ -74,7 +74,7 @@ class DirectObcTargetTest {
 
     @Test fun waitingThenAppThenLost() {
         target.start()
-        eventually { target.state.value == ShiftState.WAITING }
+        eventually { target.state.value == ShiftState.WAITING && announcer.events.isNotEmpty() }
         assertEquals("announce ${server.status.value.port}", announcer.events.last())
         assertEquals("No App", target.state.value.text)
 
@@ -125,7 +125,7 @@ class DirectObcTargetTest {
         wifi.value = true
         eventually { server.status.value.running }
         eventually { target.state.value == ShiftState.LOST }
-        assertTrue(announcer.events.last().startsWith("announce "))
+        eventually { announcer.events.last().startsWith("announce ") }
     }
 
     @Test fun startsWithWifiOff() {

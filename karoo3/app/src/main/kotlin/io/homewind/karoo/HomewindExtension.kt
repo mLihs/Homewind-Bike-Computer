@@ -19,6 +19,8 @@ import io.homewind.karoo.fields.cadenceField
 import io.homewind.karoo.fields.hrField
 import io.homewind.karoo.fields.powerField
 import io.homewind.karoo.fields.speedField
+import io.homewind.karoo.shift.ShiftDir
+import io.homewind.karoo.shift.ShiftRuntime
 
 /**
  * Homewind for Karoo 3 (Homewind 2.2 state API; 2.0/2.1 over the WebSocket).
@@ -27,6 +29,7 @@ import io.homewind.karoo.fields.speedField
  * - `plus`  more wind: HR range −5 bpm
  * - `minus` less wind: HR range +5 bpm
  * - `mode`  Pure → Smart → Hybrid → Pure (Hybrid skipped when Homewind rejects it)
+ * - `shift_up`, `shift_down` Virtual Shifting (direct OBC mode, see [ShiftRuntime]); works without Homewind
  */
 class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME) {
     private lateinit var karoo: KarooSystemService
@@ -54,6 +57,8 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
     override fun onCreate() {
         super.onCreate()
         HomewindRuntime.attach(this)
+        // Virtual Shifting: watches its switch only; nothing of it starts while the switch is off.
+        isolated { ShiftRuntime.attach(this) }
         karoo = KarooSystemService(this)
         karoo.connect { connected ->
             if (!connected) return@connect
@@ -65,6 +70,7 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
                     is RideState.Recording, is RideState.Paused -> HomewindRuntime.acquire(this, RIDE)
                     is RideState.Idle -> HomewindRuntime.release(RIDE)
                 }
+                isolated { ShiftRuntime.setRecording(state !is RideState.Idle) }
             }
         }
         HomewindRuntime.alertSink = { title, detail ->
@@ -81,10 +87,27 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
             )
             if (!sent) Log.d(TAG, "alert dropped (Karoo system not connected): $title $detail")
         }
+        // Own alert id, so shift alerts do not replace fan alerts.
+        ShiftRuntime.alertSink = { title, detail ->
+            val sent = karoo.dispatch(
+                InRideAlert(
+                    id = SHIFT_ALERT_ID,
+                    icon = R.drawable.ic_shift,
+                    title = title,
+                    detail = detail,
+                    autoDismissMs = 3_000L,
+                    backgroundColor = R.color.alert_background,
+                    textColor = R.color.alert_text,
+                ),
+            )
+            if (!sent) Log.d(TAG, "shift alert dropped (Karoo system not connected): $title $detail")
+        }
     }
 
     override fun onDestroy() {
         HomewindRuntime.alertSink = null
+        ShiftRuntime.alertSink = null
+        isolated { ShiftRuntime.shutdown() }
         rideConsumer?.let { karoo.removeConsumer(it) }
         karoo.disconnect()
         HomewindRuntime.releaseAll()
@@ -97,7 +120,19 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
             ACTION_PLUS -> HomewindActions.step(HrStep.Direction.PLUS)
             ACTION_MINUS -> HomewindActions.step(HrStep.Direction.MINUS)
             ACTION_MODE -> HomewindActions.cycleMode()
+            // Only queues; sending happens on the shift dispatcher, never on this binder thread.
+            ACTION_SHIFT_UP -> isolated { ShiftRuntime.enqueue(ShiftDir.UP) }
+            ACTION_SHIFT_DOWN -> isolated { ShiftRuntime.enqueue(ShiftDir.DOWN) }
             else -> Log.w(TAG, "unknown action $actionId")
+        }
+    }
+
+    /** A fault in Virtual Shifting must not affect the fan and sensor features. */
+    private inline fun isolated(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            Log.e(TAG, "virtual shifting failed", e)
         }
     }
 
@@ -108,5 +143,8 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
         const val ACTION_PLUS = "plus"
         const val ACTION_MINUS = "minus"
         const val ACTION_MODE = "mode"
+        const val ACTION_SHIFT_UP = "shift_up"
+        const val ACTION_SHIFT_DOWN = "shift_down"
+        private const val SHIFT_ALERT_ID = "homewind-shift"
     }
 }
