@@ -39,8 +39,9 @@ hold-to-repeat.
 - mDNS service `_openbikecontrol._tcp`, TXT: `version=1`, `id=<unique, stable per install>`,
   `name=Homewind Karoo`, `service-uuids=d273f680-d548-419d-b9d1-fa0472345229`,
   `manufacturer=Homewind`, `model=Karoo 3`. Instance name `Homewind Karoo`.
-- **Port:** any port works, mDNS announces it (MyWhoosh was tested on 8686). Use one fixed port
-  with `reuseAddress = true`, so a restart does not fail on TIME_WAIT. Value: see open point 1.
+- **Port: no fixed port** (maintainer decision 2026-12-08). The mDNS SRV record carries the port
+  and MyWhoosh reads it (tested on 8686). Bind port 0 (the system picks a free one), announce the
+  bound port, log it.
 - MyWhoosh connects as TCP client. It finds the device by itself; the user enables OpenBikeControl
   in MyWhoosh and accepts the device.
 - **MyWhoosh holds only one OBC controller** (the one started last wins).
@@ -68,7 +69,7 @@ hold-to-repeat.
 New package `io.homewind.karoo.shift`:
 
 - `ObcFrames` (pure Kotlin): encode press/release/status; streaming parser. Unit tests.
-- `ObcServer`: `ServerSocket` (fixed port, `reuseAddress`), client sockets with `TCP_NODELAY`
+- `ObcServer`: `ServerSocket` on port 0 (system-chosen), client sockets with `TCP_NODELAY`
   and a read timeout. **All socket I/O on one dedicated dispatcher/actor** (never on the binder
   thread of `onBonusAction` or the main thread), so status, press and release writes never
   interleave.
@@ -131,7 +132,7 @@ The field shows `Wi-Fi off` (tap opens WifiActivity), and an alert comes on `now
 | `app` | app connected | cleaned app id (printable, ≤ 32 chars; `mywhoosh` → `MyWhoosh`), or `App` |
 | `lost` | app was connected, now gone | `Reconnect` |
 
-- New data field **"Shift"** (`homewind-shift`) as its **own `DataTypeImpl`**, not
+- New data field **"Shift"** (`homewind-shift`) as its **own `DataTypeImpl`** (maintainer decision 2026-12-08), not
   `HomewindGraphicField`: that base class acquires a Homewind connection (`FieldLifecycle.kt` ~68)
   and shows Homewind's "Set up"/"Offline" block when Homewind is not connected (~109), which is
   wrong in direct mode. Reuse only `Card`, `Rounded`, the colours and the render throttle
@@ -165,14 +166,12 @@ ACCESS_WIFI_STATE, CHANGE_WIFI_MULTICAST_STATE exist); no foreground service nee
 
 ## Open points (ask the maintainer, recommendation first)
 
-1. **Port:** 36867 is the OBC default named in the Homewind project's reference facts; the spec repo
-   only shows 8080 as an example. Recommendation: confirm 36867, otherwise our own fixed port.
-2. **Server lifetime:** only around rides and while the field/settings are open (recommended), or
+1. **Server lifetime:** only around rides and while the field/settings are open (recommended), or
    always while the switch is on?
-3. **Clients:** up to 3 (recommended, spec) or one with replace?
-4. Restrict to networks where an app connected before? Needs SSID access (location permission).
+2. **Clients:** up to 3 (recommended, spec) or one with replace?
+3. Restrict to networks where an app connected before? Needs SSID access (location permission).
    Recommendation: no, use the site-local filter.
-5. Field name "Shift" (recommended) or "Gears"; shift counter in the field (recommended: yes).
+4. Field name "Shift" (recommended) or "Gears"; shift counter in the field (recommended: yes).
 
 ## Report format
 
