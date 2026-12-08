@@ -198,7 +198,7 @@ ACCESS_WIFI_STATE, CHANGE_WIFI_MULTICAST_STATE exist); no foreground service nee
 - OBC server only around rides and while the field/settings are open.
 - No restriction to known Wi-Fi networks; peer filter: local network only.
 - Field shows state plus "+"/"−" tap keys, no counter (OBC returns no gear number).
-- Default unless the maintainer changes it: **2 client slots** (the OBC server on the Karoo accepts
+- **Max 2 client slots** (maintainer decision 2026-12-08; the OBC server on the Karoo accepts
   at most two app connections at once, so MyWhoosh can reconnect immediately while an old, dead
   connection is not yet cleaned up by the watchdog).
 
