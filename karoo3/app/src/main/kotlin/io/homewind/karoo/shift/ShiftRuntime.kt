@@ -7,11 +7,8 @@ import io.homewind.karoo.Prefs
 import io.homewind.karoo.net.WifiWatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,10 +24,10 @@ import java.util.concurrent.Executors
  * and exception handler; nothing of the OBC part is created while the switch is off, and no
  * Homewind host or connection is needed.
  *
- * Lifetime: the target runs while the switch is on AND somebody needs it: a ride recording or
- * paused, a "Virtual Shifting" field on screen, or the settings screen open. The target itself
- * keeps the server down while Wi-Fi is off. The last user leaving stops it after [RELEASE_GRACE_MS]
- * (page swipes on the Karoo stop and restart field views).
+ * Lifetime (maintainer decisions 2026-12-08): the target runs while the switch is on AND it is
+ * needed: a ride recording or paused, any Homewind field on screen, the settings screen open, or
+ * an app connected. The target itself keeps the server down while Wi-Fi is off. When the last
+ * of them goes, it stops after [ShiftDemand.GRACE_MS] (page swipes stop and restart field views).
  */
 object ShiftRuntime {
     private val dispatcher = Executors.newSingleThreadExecutor { r -> Thread(r, "homewind-shift").apply { isDaemon = true } }
@@ -44,14 +41,9 @@ object ShiftRuntime {
     const val RIDE = "ride"
     const val SETTINGS = "settings"
 
-    /** Keep running this long after the last user left (page swipes stop and restart field views). */
-    private const val RELEASE_GRACE_MS = 10_000L
-
     private val lock = Any()
     @Volatile private var appContext: Context? = null
-    private val users = mutableSetOf<String>()
-    private var pendingStop: Job? = null
-    private val demand = MutableStateFlow(false)
+    private val demand = ShiftDemand(scope)
     private val recording = MutableStateFlow(false)
 
     private val _state = MutableStateFlow(ShiftState.OFF)
@@ -79,37 +71,17 @@ object ShiftRuntime {
         ShiftLog.init(ctx)
         WifiWatcher.start(ctx)
         scope.launch {
-            combine(Prefs.virtualShifting(ctx), demand) { on, needed -> on && needed }
+            combine(Prefs.virtualShifting(ctx), demand.demand) { on, needed -> ShiftDemand.run(on, needed) }
                 .distinctUntilChanged()
                 .collect { run -> if (run) startTarget(ctx) else stopTarget() }
         }
     }
 
-    /** [key] needs direct mode (a field view id, [RIDE], [SETTINGS]). */
-    fun acquire(key: String) {
-        synchronized(lock) {
-            users += key
-            pendingStop?.cancel()
-            pendingStop = null
-            demand.value = true
-        }
-    }
+    /** [key] needs direct mode (a field view id, [RIDE], [SETTINGS]); only sets demand, creates nothing. */
+    fun acquire(key: String) = demand.acquire(key)
 
-    /** [key] no longer needs direct mode; it stops after [RELEASE_GRACE_MS] if nobody else does. */
-    fun release(key: String) {
-        synchronized(lock) {
-            if (!users.remove(key) || users.isNotEmpty() || pendingStop != null) return
-            pendingStop = scope.launch {
-                delay(RELEASE_GRACE_MS)
-                val self = currentCoroutineContext()[Job]
-                synchronized(lock) {
-                    if (pendingStop !== self) return@launch
-                    pendingStop = null
-                    if (users.isEmpty()) demand.value = false
-                }
-            }
-        }
-    }
+    /** [key] no longer needs direct mode; it stops after [ShiftDemand.GRACE_MS] if nothing else needs it. */
+    fun release(key: String) = demand.release(key)
 
     /** Ride state from the extension: recording or paused keeps direct mode running. */
     fun setRecording(active: Boolean) {
@@ -134,14 +106,8 @@ object ShiftRuntime {
 
     /** Service destroyed: stop at once, forget all users. */
     fun shutdown() {
-        val target = synchronized(lock) {
-            users.clear()
-            pendingStop?.cancel()
-            pendingStop = null
-            demand.value = false
-            parts?.target
-        }
-        target?.stop()
+        demand.clear()
+        synchronized(lock) { parts?.target }?.stop()
     }
 
     private fun startTarget(ctx: Context) {
@@ -165,6 +131,7 @@ object ShiftRuntime {
             combine(target.state, recording) { s, r -> s to r }.collect { (s, r) ->
                 if (s != _state.value) ShiftLog.d("state ${s.kind} ${s.app.orEmpty()}")
                 _state.value = s
+                demand.setAppConnected(s.kind == ShiftState.Kind.APP) // a connected app keeps the server up
                 alerts.onState(s, r)
             }
         }

@@ -19,6 +19,7 @@ import io.homewind.karoo.HomewindRuntime
 import io.homewind.karoo.WifiActivity
 import io.homewind.karoo.core.Demo
 import io.homewind.karoo.core.Link
+import io.homewind.karoo.shift.ShiftRuntime
 import io.homewind.karoo.ui.BACKGROUND
 import io.homewind.karoo.ui.LinkBlock
 import io.homewind.karoo.ui.Rounded
@@ -44,6 +45,28 @@ internal val FieldScope = CoroutineScope(
 )
 
 /**
+ * A visible Homewind field keeps Virtual Shifting (direct mode) running while its switch is on
+ * (maintainer decision 2026-12-08). Only sets demand: nothing of the OBC part is created while
+ * the switch is off. Isolated: a fault there is logged and never ends the field.
+ */
+internal fun holdShift(context: Context, key: String) {
+    try {
+        ShiftRuntime.attach(context)
+        ShiftRuntime.acquire(key)
+    } catch (e: Exception) {
+        Log.e("HomewindField", "virtual shifting acquire failed", e)
+    }
+}
+
+internal fun releaseShift(key: String) {
+    try {
+        ShiftRuntime.release(key)
+    } catch (e: Exception) {
+        Log.e("HomewindField", "virtual shifting release failed", e)
+    }
+}
+
+/**
  * Common view lifecycle: holds the connection while the field is on screen and redraws
  * when the part of the state the field shows ([renderKey]) changes, at most once per
  * [MIN_RENDER_MS]. The Karoo drops view updates that arrive less than ~900 ms apart, so
@@ -66,6 +89,7 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
         runCatching { emitter.onNext(UpdateGraphicConfig(showHeader = false)) }
         val key = "view:$typeId:${UUID.randomUUID()}"
         if (!config.preview) HomewindRuntime.acquire(context, key) else HomewindRuntime.attach(context)
+        if (!config.preview) holdShift(context, key)
 
         val tornDown = AtomicBoolean(false)
         val job = FieldScope.launch {
@@ -89,7 +113,10 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
             }
         }
         job.invokeOnCompletion {
-            if (tornDown.compareAndSet(false, true) && !config.preview) HomewindRuntime.release(key)
+            if (tornDown.compareAndSet(false, true) && !config.preview) {
+                HomewindRuntime.release(key)
+                releaseShift(key)
+            }
         }
         emitter.setCancellable { job.cancel() }
     }
