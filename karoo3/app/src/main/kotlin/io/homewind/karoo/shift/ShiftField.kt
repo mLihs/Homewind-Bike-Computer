@@ -56,7 +56,6 @@ import io.homewind.karoo.ui.small
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -86,8 +85,8 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
                 render(context, config, emitter, ShiftState.app("MyWhoosh"))
                 return@launch
             }
+            // StateFlow is conflated already: a slow render sees only the newest state.
             ShiftRuntime.state
-                .conflate()
                 .collect { state ->
                     if (!render(context, config, emitter, state)) throw CancellationException("host gone")
                     delay(HomewindGraphicField.MIN_RENDER_MS)
