@@ -1,7 +1,7 @@
 # Step 1 — Karoo 3 as OpenBikeControl controller (direct mode)
 
 For: a fresh Claude Opus agent working in `mLihs/Homewind-Bike-Computer` (`karoo3/`).
-Status: concept rev 2, 2026-12-08 (independent review incorporated). Part of the 3-step plan in
+Status: **final**, rev 3, 2026-12-08 (independent review and maintainer decisions incorporated). Part of the 3-step plan in
 `claude/VIRTUAL_SHIFTING_CONCEPT.md` (Homewind project on claude.ai, not in this repo):
 **1. OBC → Karoo (this file)** · 2. OBC → Homewind (Karoo shifts through Homewind) · 3. Zwift Click → Homewind.
 Base: Karoo app 1.1.21 (`1a3486b`), OpenBikeControl protocol `2cfc96d`. Branch: `feature/obc-direct`.
@@ -15,6 +15,9 @@ and the AXS bonus buttons shift gears. Homewind firmware is not involved.
 The direct mode stays after step 2 (for Karoo users without a Homewind Touch). In step 2 the app
 chooses automatically between "direct" and "via Homewind"; build step 1 so the shift target can be
 swapped (see Architecture).
+
+Built **into the Homewind Karoo app**, not as a separate app (maintainer decision 2026-12-08), because
+step 2 needs the automatic choice between direct and via Homewind inside one app.
 
 Out of scope: Homewind firmware, Karoo → Homewind shifting, Zwift, steering, direct gear set,
 hold-to-repeat.
@@ -74,7 +77,7 @@ New package `io.homewind.karoo.shift`:
   and a read timeout. **All socket I/O on one dedicated dispatcher/actor** (never on the binder
   thread of `onBonusAction` or the main thread), so status, press and release writes never
   interleave.
-  - **Up to 2 clients** (open point 1), every frame goes to all (spec: multiple connections). State `app` if any
+  - **Up to 2 clients**, every frame goes to all (spec: multiple connections). State `app` if any
     client sent `0x04` (or any client is connected → "App").
   - **RX watchdog:** once a `0x00` keep-alive was seen from a client, no RX for ~12 s → close it
     (half-open connections after Wi-Fi drops or when MyWhoosh switches controller).
@@ -110,6 +113,19 @@ New package `io.homewind.karoo.shift`:
   accept Homewind Karoo. Works with AXS bonus buttons and Blips, not with the plain shift paddles."
 - No HTTP to Homewind in this step.
 
+### Usable without Homewind
+
+Direct mode must work for users who never set up a Homewind: the settings switch, the server and the
+"Virtual Shifting" field must not depend on a stored or connected Homewind host. Test it explicitly
+with a fresh install and no Homewind configured.
+
+### Isolation from the fan/sensor features
+
+A fault in the OBC part must not affect the existing fields and actions: OBC runs on its own
+dispatcher with a `SupervisorJob` and its own exception handler; nothing of it starts while the
+switch is off; `onBonusAction` only enqueues. The package `shift` stays self-contained, so it could
+later be moved to its own app.
+
 ### Server lifetime
 
 The KarooExtension service is bound by the Karoo system and lives beyond rides. The server runs only
@@ -138,8 +154,8 @@ The field shows `Wi-Fi off` (tap opens WifiActivity), and an alert comes on `now
   `HomewindGraphicField`: that base class acquires a Homewind connection (`FieldLifecycle.kt` ~68)
   and shows Homewind's "Set up"/"Offline" block when Homewind is not connected (~109), which is
   wrong in direct mode. Reuse only `Card`, `Rounded`, the colours and the render throttle
-  (`MIN_RENDER_MS`); same look as the other fields; value = state text. Counter: see open
-  point 2 (OBC delivers no gear number; a counter could only count the shifts the Karoo sent).
+  (`MIN_RENDER_MS`); same look as the other fields; value = state text, no counter
+  (OBC delivers no gear number).
 - Alerts with their own InRideAlert id `homewind-shift` (fan alerts use `homewind`):
   - once on `app` → `lost`: "Shifting lost — reconnect in your app" (rate-limited if it flaps),
   - on `nowifi` while recording,
@@ -166,16 +182,15 @@ Build as in `karoo3/README.md` ("Build and install"). Permissions: nothing new n
 ACCESS_WIFI_STATE, CHANGE_WIFI_MULTICAST_STATE exist); no foreground service needed.
 **No version bump or release without the maintainer.** Work on `feature/obc-direct`, never on `main`.
 
-## Open points (ask the maintainer, recommendation first)
+## Decisions (2026-12-08)
 
-1. **Clients:** recommendation 2 (one active app plus room for MyWhoosh reconnecting while the old,
-   half-open connection is not yet closed by the watchdog), or 1 that a new connection replaces.
-2. **Counter in the field:** OBC sends no gear number back. Show the number of shifts sent this
-   ride, or no counter? (Recommendation: no counter.)
-
-Decided 2026-12-08: port 47110 with fallback; own "Virtual Shifting" field; OBC server only around rides and
-while the field/settings are open; no restriction to known Wi-Fi networks (peer filter: local
-network only).
+- Inside the Homewind Karoo app, usable without Homewind, isolated from the fan/sensor features.
+- Port 47110 (IANA registered range, unassigned block 47101–47556), fallback system-chosen port.
+- Own "Virtual Shifting" field (not `HomewindGraphicField`).
+- OBC server only around rides and while the field/settings are open.
+- No restriction to known Wi-Fi networks; peer filter: local network only.
+- Defaults from the concept unless the maintainer changes them: **2 client slots**, **no shift
+  counter** in the field (OBC returns no gear number).
 
 ## Report format
 
