@@ -39,9 +39,10 @@ hold-to-repeat.
 - mDNS service `_openbikecontrol._tcp`, TXT: `version=1`, `id=<unique, stable per install>`,
   `name=Homewind Karoo`, `service-uuids=d273f680-d548-419d-b9d1-fa0472345229`,
   `manufacturer=Homewind`, `model=Karoo 3`. Instance name `Homewind Karoo`.
-- **Port: no fixed port** (maintainer decision 2026-12-08). The mDNS SRV record carries the port
-  and MyWhoosh reads it (tested on 8686). Bind port 0 (the system picks a free one), announce the
-  bound port, log it.
+- **Port 47110** (maintainer decision 2026-12-08): IANA user/registered range (1024–49151),
+  inside the unassigned block 47101–47556. The mDNS SRV record carries the port and MyWhoosh reads
+  it (tested on 8686), so the value only needs to be free. Android's ephemeral range is
+  32768–60999: if 47110 is busy, bind port 0 (system-chosen) and announce that; log the bound port.
 - MyWhoosh connects as TCP client. It finds the device by itself; the user enables OpenBikeControl
   in MyWhoosh and accepts the device.
 - **MyWhoosh holds only one OBC controller** (the one started last wins).
@@ -69,7 +70,7 @@ hold-to-repeat.
 New package `io.homewind.karoo.shift`:
 
 - `ObcFrames` (pure Kotlin): encode press/release/status; streaming parser. Unit tests.
-- `ObcServer`: `ServerSocket` on port 0 (system-chosen), client sockets with `TCP_NODELAY`
+- `ObcServer`: `ServerSocket` on 47110 (fallback: port 0), client sockets with `TCP_NODELAY`
   and a read timeout. **All socket I/O on one dedicated dispatcher/actor** (never on the binder
   thread of `onBonusAction` or the main thread), so status, press and release writes never
   interleave.
@@ -172,7 +173,7 @@ ACCESS_WIFI_STATE, CHANGE_WIFI_MULTICAST_STATE exist); no foreground service nee
 2. **Counter in the field:** OBC sends no gear number back. Show the number of shifts sent this
    ride, or no counter? (Recommendation: no counter.)
 
-Decided 2026-12-08: no fixed port; own "Virtual Shifting" field; OBC server only around rides and
+Decided 2026-12-08: port 47110 with fallback; own "Virtual Shifting" field; OBC server only around rides and
 while the field/settings are open; no restriction to known Wi-Fi networks (peer filter: local
 network only).
 
