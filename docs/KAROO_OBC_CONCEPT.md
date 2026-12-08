@@ -73,7 +73,7 @@ New package `io.homewind.karoo.shift`:
   and a read timeout. **All socket I/O on one dedicated dispatcher/actor** (never on the binder
   thread of `onBonusAction` or the main thread), so status, press and release writes never
   interleave.
-  - **Up to 3 clients**, every frame goes to all (spec: multiple connections). State `app` if any
+  - **Up to 2 clients** (open point 1), every frame goes to all (spec: multiple connections). State `app` if any
     client sent `0x04` (or any client is connected → "App").
   - **RX watchdog:** once a `0x00` keep-alive was seen from a client, no RX for ~12 s → close it
     (half-open connections after Wi-Fi drops or when MyWhoosh switches controller).
@@ -113,7 +113,7 @@ New package `io.homewind.karoo.shift`:
 
 The KarooExtension service is bound by the Karoo system and lives beyond rides. The server runs only
 while **switch on AND Wi-Fi up AND (ride recording or paused, OR the Shift field / settings screen is
-open)**. Stop in `onDestroy` and when any condition ends. (Open point 2.)
+open)**. Stop in `onDestroy` and when any condition ends. (Maintainer decision 2026-12-08.)
 
 ## Ride start and Wi-Fi
 
@@ -132,12 +132,13 @@ The field shows `Wi-Fi off` (tap opens WifiActivity), and an alert comes on `now
 | `app` | app connected | cleaned app id (printable, ≤ 32 chars; `mywhoosh` → `MyWhoosh`), or `App` |
 | `lost` | app was connected, now gone | `Reconnect` |
 
-- New data field **"Shift"** (`homewind-shift`) as its **own `DataTypeImpl`** (maintainer decision 2026-12-08), not
+- New data field **"Virtual Shifting"** (`homewind-shift`; check the title fits small field
+  sizes, shorten only if it is cut) as its **own `DataTypeImpl`** (maintainer decision 2026-12-08), not
   `HomewindGraphicField`: that base class acquires a Homewind connection (`FieldLifecycle.kt` ~68)
   and shows Homewind's "Set up"/"Offline" block when Homewind is not connected (~109), which is
   wrong in direct mode. Reuse only `Card`, `Rounded`, the colours and the render throttle
-  (`MIN_RENDER_MS`); same look as the other fields; value = state text, small shift counter
-  (resets per ride).
+  (`MIN_RENDER_MS`); same look as the other fields; value = state text. Counter: see open
+  point 2 (OBC delivers no gear number; a counter could only count the shifts the Karoo sent).
 - Alerts with their own InRideAlert id `homewind-shift` (fan alerts use `homewind`):
   - once on `app` → `lost`: "Shifting lost — reconnect in your app" (rate-limited if it flaps),
   - on `nowifi` while recording,
@@ -148,10 +149,10 @@ The field shows `Wi-Fi off` (tap opens WifiActivity), and an alert comes on `now
 ## Work packages
 
 1. `ObcFrames` + unit tests (split/combined messages, max lengths, `0x00`, unknown type, buffer cap).
-2. `ObcServer` + `NsdAnnouncer` + `DirectObcTarget`; JVM tests with loopback sockets (3 clients,
+2. `ObcServer` + `NsdAnnouncer` + `DirectObcTarget`; JVM tests with loopback sockets (2 clients,
    watchdog, split writes, peer filter). Add `kotlinx-coroutines-test` for `ShiftController`.
 3. Bonus actions, `ShiftController`, settings switch with `StateFlow`, server lifetime.
-4. "Shift" field, alerts, logging.
+4. "Virtual Shifting" field, alerts, logging.
 5. Smoke test from the Mac: `dns-sd -B/-L`, then `examples/python/mdns_trainer_app.py` from the spec
    repo (connect, `0x04`, single frames only — its reader mis-parses combined frames).
 6. Maintainer test on the Karoo with MyWhoosh (acceptance): single shifts, 5 quick shifts, ride
@@ -166,12 +167,14 @@ ACCESS_WIFI_STATE, CHANGE_WIFI_MULTICAST_STATE exist); no foreground service nee
 
 ## Open points (ask the maintainer, recommendation first)
 
-1. **Server lifetime:** only around rides and while the field/settings are open (recommended), or
-   always while the switch is on?
-2. **Clients:** up to 3 (recommended, spec) or one with replace?
-3. Restrict to networks where an app connected before? Needs SSID access (location permission).
-   Recommendation: no, use the site-local filter.
-4. Field name "Shift" (recommended) or "Gears"; shift counter in the field (recommended: yes).
+1. **Clients:** recommendation 2 (one active app plus room for MyWhoosh reconnecting while the old,
+   half-open connection is not yet closed by the watchdog), or 1 that a new connection replaces.
+2. **Counter in the field:** OBC sends no gear number back. Show the number of shifts sent this
+   ride, or no counter? (Recommendation: no counter.)
+
+Decided 2026-12-08: no fixed port; own "Virtual Shifting" field; OBC server only around rides and
+while the field/settings are open; no restriction to known Wi-Fi networks (peer filter: local
+network only).
 
 ## Report format
 
