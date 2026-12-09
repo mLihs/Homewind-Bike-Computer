@@ -1,5 +1,8 @@
 package io.homewind.karoo.ui
 
+import android.content.Context
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -9,6 +12,7 @@ import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
+import androidx.glance.LocalContext
 import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionRunCallback
@@ -50,14 +54,22 @@ internal fun Card(
     titleColor: Color = Color.White,
     modifier: GlanceModifier = GlanceModifier,
     bottom: Dp = 4.dp,
+    config: ViewConfig? = null,
     content: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
+    // Title shrinks to fit next to the icon instead of being cut off ("FAN · HYBRID" in a half-width cell).
+    val titleText = title.uppercase()
+    val titleSp = config?.let {
+        val d = context.resources.displayMetrics.density
+        fitSp(context, titleText, it.viewSize.first - (16 + 18 + 6) * d, 15)
+    } ?: 15
     Rounded(background, modifier.fillMaxSize()) {
         Column(modifier = GlanceModifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = bottom)) {
             Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, iconColor)
                 Spacer(GlanceModifier.defaultWeight())
-                Text(title.uppercase(), style = bold(15, TextAlign.End).copy(color = ColorProvider(titleColor)), maxLines = 1)
+                Text(titleText, style = bold(titleSp, TextAlign.End).copy(color = ColorProvider(titleColor)), maxLines = 1)
             }
             Spacer(GlanceModifier.defaultWeight())
             content()
@@ -77,12 +89,33 @@ internal fun Icon(icon: Int, color: Color) {
 
 /** The big value, right-aligned like the Karoo's own fields. */
 @Composable
-internal fun Value(text: String, color: Color, config: ViewConfig, max: Int = 40) {
+internal fun Value(text: String, color: Color, config: ViewConfig, max: Int = 40, reserveDp: Int = 0) {
+    // As large as the Karoo's own value, but never wider than the cell ("100 %" in a half-width cell).
+    val context = LocalContext.current
+    val d = context.resources.displayMetrics.density
+    val sp = fitSp(context, text, config.viewSize.first - (16 + reserveDp) * d, minOf(config.textSize, max))
     Text(
         text,
-        style = TextStyle(color = ColorProvider(color), fontSize = minOf(config.textSize, max).sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End),
+        style = TextStyle(color = ColorProvider(color), fontSize = sp.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.End),
         maxLines = 1,
     )
+}
+
+/**
+ * Largest size from [maxSp] down to [minSp] at which [text], bold, fits [widthPx] on one line.
+ * Measured with the system bold font, with 6 % slack for the difference to Glance's rendering.
+ */
+internal fun fitSp(context: Context, text: String, widthPx: Float, maxSp: Int, minSp: Int = 10): Int {
+    val paint = Paint().apply { typeface = Typeface.DEFAULT_BOLD }
+    @Suppress("DEPRECATION") // scaledDensity: sp to px on the Karoo's Android 12
+    val scale = context.resources.displayMetrics.scaledDensity
+    var sp = maxSp
+    while (sp > minSp) {
+        paint.textSize = sp * scale
+        if (paint.measureText(text) * 1.06f <= widthPx) break
+        sp--
+    }
+    return sp
 }
 
 /** Shown instead of the field content while there is no live connection. */

@@ -60,11 +60,11 @@ class StatusField(extension: String) : FanField(extension, "homewind") {
     @Composable
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {
         if (!state.hw.hasFanControl) { Waiting(); return }
-        Card(R.drawable.ic_fan, GREEN, "Fan · ${modeLabel(state.hw)}") {
+        Card(R.drawable.ic_fan, GREEN, "Fan · ${modeLabel(state.hw)}", config = config) {
             Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Dots(state.hw)
                 Spacer(GlanceModifier.defaultWeight())
-                Value("${state.hw.shownPct} %", if (state.hw.shownPct > 0) GREEN else Color.White, config)
+                Value("${state.hw.shownPct} %", if (state.hw.shownPct > 0) GREEN else Color.White, config, reserveDp = 56) // dots on the left
             }
         }
     }
@@ -79,7 +79,7 @@ class FanColorField(extension: String) : FanField(extension, "homewind-fan-color
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {
         if (!state.hw.hasFanControl) { Waiting(); return }
         val text = Color.White
-        Card(R.drawable.ic_fan, text, "Fan · ${modeLabel(state.hw)}", background = Color(HeatScale.colorFor(state.hw.shownPct)), titleColor = text) {
+        Card(R.drawable.ic_fan, text, "Fan · ${modeLabel(state.hw)}", background = Color(HeatScale.colorFor(state.hw.shownPct)), titleColor = text, config = config) {
             Row(modifier = GlanceModifier.fillMaxWidth()) {
                 Spacer(GlanceModifier.defaultWeight())
                 Value("${state.hw.shownPct} %", text, config)
@@ -136,6 +136,7 @@ class ModeField(extension: String) : FanField(extension, "homewind-mode") {
             R.drawable.ic_fan, GREEN, "Mode",
             background = CONTROL,
             modifier = GlanceModifier.clickable(actionRunCallback<ModeAction>()),
+            config = config,
         ) {
             Row(modifier = GlanceModifier.fillMaxWidth()) {
                 Spacer(GlanceModifier.defaultWeight())

@@ -114,7 +114,7 @@ private class SingleSensorField(extension: String, typeId: String, private val k
         if (state.hw.sensors == null) { Waiting(); return }
         val r = kind.row(state.hw)
         val active = r.status == RowStatus.ACTIVE
-        Card(kind.icon, if (active) kind.color else MUTED, kind.title) {
+        Card(kind.icon, if (active) kind.color else MUTED, kind.title, config = config) {
             Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Text(r.name ?: "", style = small(TextAlign.Start), maxLines = 1, modifier = GlanceModifier.defaultWeight())
                 if (active) Value(sensorValue(kind, r, state.hw), kind.color, config)
@@ -153,7 +153,7 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
         val trainer = Display.trainerBadge(state.hw)
         // Bottom padding 0: the line box of the 36 sp value already leaves about 8 dp under the digits,
         // so the visible gap at the bottom matches left and right.
-        Card(R.drawable.ic_fan, GREEN, "Homewind.io", modifier = GlanceModifier.clickable(actionStartActivity<QrActivity>()), bottom = 0.dp) {
+        Card(R.drawable.ic_fan, GREEN, "Homewind.io", modifier = GlanceModifier.clickable(actionStartActivity<QrActivity>()), bottom = 0.dp, config = config) {
             val detail = buildList {
                 state.hw.apps?.let { add(if (it == 1) "1 app" else "$it apps") }
                 state.hw.trainer?.takeIf { it.mirror }?.name?.ifBlank { null }?.let { add(it) }
