@@ -50,6 +50,7 @@ class SettingsActivity : Activity() {
     private var searchTimeout: Runnable? = null
     private var liveTick: Runnable? = null
     private lateinit var shiftStatus: TextView
+    private lateinit var demoBanner: TextView
     private var shiftTick: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,6 +82,14 @@ class SettingsActivity : Activity() {
             addView(qr, LinearLayout.LayoutParams(dp(QR_DP), dp(QR_DP)).apply { topMargin = dp(4); bottomMargin = dp(4); gravity = Gravity.CENTER_HORIZONTAL })
             setOnClickListener { Prefs.host(this@SettingsActivity)?.let { testAndSave(it, Prefs.name(this@SettingsActivity)) } }
         }
+        // Demo mode on: say so at the very top, the fields do not show Homewind then.
+        demoBanner = text("DEMO MODE ON · fields show a simulated ride. Turn it off under Diagnosis.", 14f, bold = true, color = Color.BLACK).apply {
+            background = rounded(ORANGE)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            gravity = Gravity.CENTER
+        }
+        root.addView(demoBanner, block(top = 4))
+        showDemoBanner()
         root.addView(card, block(top = 4))
 
         // 1: search.
@@ -114,6 +123,26 @@ class SettingsActivity : Activity() {
         root.addView(button("Live test (12 s)", primary = false) { liveTest() }, block(top = 6))
         diag = text("", 14f)
         root.addView(diag)
+
+        // Demo mode: a simulated ride for demos and photos.
+        root.addView(
+            Switch(this).apply {
+                text = "Demo mode (simulated Zwift ride)"
+                textSize = 17f
+                setTextColor(Color.WHITE)
+                minHeight = dp(48)
+                isChecked = Prefs.demoMode(this@SettingsActivity).value
+                setOnCheckedChangeListener { _, on ->
+                    Prefs.setDemoMode(this@SettingsActivity, on)
+                    HomewindRuntime.reconnect() // switch the fields between simulation and Homewind
+                    showDemoBanner()
+                }
+            },
+            block(top = 12),
+        )
+        root.addView(
+            text("All Homewind fields show a 10-minute ride with intervals and a sprint, for demos and photos. No Homewind or Wi-Fi needed. Plus, minus and mode work on it.", 13f, color = MUTED),
+        )
 
         // Virtual Shifting (direct OBC mode): works without a Homewind; its own switch.
         root.addView(heading("Virtual Shifting"))
@@ -157,6 +186,10 @@ class SettingsActivity : Activity() {
         // Saved address: check it right away, so the card says whether it works.
         val saved = Prefs.host(this)
         if (saved == null) showCard(State.NONE) else testAndSave(saved, Prefs.name(this))
+    }
+
+    private fun showDemoBanner() {
+        demoBanner.visibility = if (Prefs.demoMode(this).value) View.VISIBLE else View.GONE
     }
 
     private enum class State { NONE, CHECKING, OK, FAIL }

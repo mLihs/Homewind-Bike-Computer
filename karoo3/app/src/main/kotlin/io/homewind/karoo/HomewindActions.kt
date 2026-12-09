@@ -1,6 +1,7 @@
 package io.homewind.karoo
 
 import io.homewind.karoo.core.FanMode
+import io.homewind.karoo.core.DemoRide
 import io.homewind.karoo.core.HrStep
 import io.homewind.karoo.core.Link
 import io.homewind.karoo.core.ModeCycle
@@ -34,7 +35,33 @@ object HomewindActions {
     const val FAN_STEP = "/api/v1/action/fan/step"
     const val MODE_CYCLE = "/api/v1/action/fanmode/cycle"
 
-    fun step(direction: HrStep.Direction) = run { host ->
+    fun step(direction: HrStep.Direction) {
+        if (demo()) runDemo { it.step(direction) } else stepLive(direction)
+    }
+
+    fun cycleMode() {
+        if (demo()) runDemo { it.cycleMode() } else cycleLive()
+    }
+
+    /**
+     * Demo mode. Without a running simulation (no field on screen, no ride) it is started for the
+     * press, like the live path opens the connection, and kept the usual few seconds.
+     */
+    private fun runDemo(action: (DemoRide) -> Unit) {
+        if (HomewindRuntime.demoAction(action)) return
+        val context = HomewindRuntime.context() ?: return
+        scope.launch {
+            HomewindRuntime.acquire(context, KEY)
+            withTimeoutOrNull(CONNECT_TIMEOUT_MS) { HomewindRuntime.field.first { it.link == Link.CONNECTED } }
+            HomewindRuntime.demoAction(action)
+            HomewindRuntime.release(KEY)
+        }
+    }
+
+    /** Demo mode: the keys act on the simulated ride, no HTTP. */
+    private fun demo(): Boolean = HomewindRuntime.context()?.let { Prefs.demoMode(it).value } == true
+
+    private fun stepLive(direction: HrStep.Direction) = run { host ->
         val state = HomewindRuntime.field.value
         if (HrStep.blocked(state.hw, direction)) return@run // key inactive, as on the Touch
         if (state.api == HomewindRuntime.Api.STATE) stepState(host, direction) else stepLegacy(host, direction)
@@ -76,7 +103,7 @@ object HomewindActions {
         }
     }
 
-    fun cycleMode() = run { host ->
+    private fun cycleLive() = run { host ->
         if (HomewindRuntime.field.value.api == HomewindRuntime.Api.STATE) cycleState(host) else cycleLegacy(host)
     }
 

@@ -18,8 +18,8 @@ android {
         targetSdk = 28
         // versionCode = major * 10000 + minor * 100 + patch (CI checks it). The Karoo
         // compares it with latestVersionCode in manifest.json to offer updates.
-        versionCode = 10200
-        versionName = "1.2.0"
+        versionCode = 10300
+        versionName = "1.3.0"
     }
 
     // Release signing from environment (GitHub secrets in CI). Without it the release

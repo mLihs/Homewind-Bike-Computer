@@ -1,6 +1,7 @@
 package io.homewind.karoo
 
 import android.content.Context
+import io.homewind.karoo.core.DemoRide
 import io.homewind.karoo.core.FrameParser
 import io.homewind.karoo.core.History
 import io.homewind.karoo.core.HomewindState
@@ -19,6 +20,7 @@ import kotlinx.coroutines.channels.Channel
 import io.homewind.karoo.core.StateParser
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -163,6 +165,10 @@ object HomewindRuntime {
     }
 
     private fun startLoop(): Job = scope.launch {
+        if (appContext?.let { Prefs.demoMode(it).value } == true) {
+            demoLoop()
+            return@launch
+        }
         api = Api.UNKNOWN // probe again: the firmware may have been updated meanwhile
         launch { sampleLoop() }
         connectLoop()
@@ -397,6 +403,49 @@ object HomewindRuntime {
             )
             _field.update { it.copy(historyVersion = it.historyVersion + 1) }
         }
+    }
+
+    // ---- demo mode --------------------------------------------------------------------------
+
+    /** The running simulated ride while demo mode is on and the loop runs; null otherwise. */
+    @Volatile private var demoRide: DemoRide? = null
+
+    /**
+     * Demo mode: a simulated Zwift ride instead of Homewind (no Wi-Fi, no address needed).
+     * The graphs start full (last 10 minutes), then the ride runs on in real time.
+     */
+    private suspend fun demoLoop() {
+        val ride = DemoRide()
+        val gen = generation // reconnect()/stop bump it; a late tick of this loop must not write then
+        history.clear()
+        ride.prefill { history.add(it) }
+        demoRide = ride
+        try {
+            var second = 0
+            while (currentCoroutineContext().isActive) {
+                val hw = synchronized(ride) { ride.tick() }
+                second++
+                val sample = second % 2 == 0
+                currentCoroutineContext().ensureActive()
+                if (gen != generation) break
+                if (sample) history.add(Sample(hw.shownPct, hw.heartRate))
+                _field.update {
+                    if (gen != generation) it
+                    else FieldState(Link.CONNECTED, hw, api = Api.STATE, fresh = true, historyVersion = it.historyVersion + if (sample) 1 else 0)
+                }
+                delay(1_000)
+            }
+        } finally {
+            if (demoRide === ride) demoRide = null
+        }
+    }
+
+    /** Runs a plus, minus or mode press on the simulated ride and shows the result at once. False when no demo ride runs. */
+    fun demoAction(action: (DemoRide) -> Unit): Boolean {
+        val ride = demoRide ?: return false
+        val hw = synchronized(ride) { action(ride); ride.state() }
+        _field.update { if (it.link == Link.CONNECTED) it.copy(hw = hw) else it }
+        return true
     }
 
     /** Applies an action result (new HR range or mode) to the state. */

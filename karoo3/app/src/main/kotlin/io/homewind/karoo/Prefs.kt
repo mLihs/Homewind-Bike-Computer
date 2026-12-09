@@ -30,6 +30,22 @@ object Prefs {
     /** Accepts "192.168.1.20", "http://192.168.1.20/" or "homewind-x.local:80". */
     fun normalize(input: String): String = HostAddress.normalize(input)
 
+    // ---- Demo mode: a simulated Zwift ride instead of Homewind (for demos and photos) ---------
+
+    private const val KEY_DEMO = "demo_mode"
+    private var demo: MutableStateFlow<Boolean>? = null
+
+    fun demoMode(context: Context): StateFlow<Boolean> = demoFlow(context).asStateFlow()
+
+    fun setDemoMode(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_DEMO, on).apply()
+        demoFlow(context).value = on
+    }
+
+    @Synchronized
+    private fun demoFlow(context: Context): MutableStateFlow<Boolean> =
+        demo ?: MutableStateFlow(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_DEMO, false)).also { demo = it }
+
     // ---- Virtual Shifting (direct OBC mode); independent of the Homewind address --------------
 
     private const val KEY_SHIFTING = "virtual_shifting"

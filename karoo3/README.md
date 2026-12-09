@@ -2,7 +2,7 @@
 
 Karoo 3 extension for [Homewind](https://homewind.io), the open-source fan controller for indoor cyclists: it turns the Xiaomi fan you already own into a training fan that follows your heart rate or power. The extension shows Homewind's fan state in Karoo data fields and changes fan speed and fan mode from the Karoo, from SRAM AXS bonus buttons or Wireless Blips.
 
-**Status: 1.2.0.** Uses Homewind **2.2**'s state API (`GET /api/v1/state`, no WebSocket slot); works with Homewind 2.0 and 2.1 over the WebSocket.
+**Status: 1.3.0.** Uses Homewind **2.2**'s state API (`GET /api/v1/state`, no WebSocket slot); works with Homewind 2.0 and 2.1 over the WebSocket.
 
 Karoo 3 only. Karoo and Homewind must be in the same Wi-Fi. Install, requirements and FAQ for riders: [main README](../README.md#homewind-for-karoo-3).
 
@@ -98,6 +98,7 @@ Which buttons can carry Karoo actions: bonus buttons on SRAM RED AXS and Force A
 4. The card at the top shows where things stand: grey *Not set up* or *Checking…*, green *Connected to Homewind <version>* with the mDNS host name (`homewind-xxxxxxxx.local`, as the device reports it) and the IP address, orange *No answer* (saved but not reachable; tap to check again). A new address that does not answer is not saved. Opening the screen checks the saved address.
 5. When connected, the green card also shows a QR code to the Homewind web UI (scan it with a phone to change settings).
 6. Optional: **Diagnosis → Live test** (bottom of the setup screen) opens the same connection as the data fields for 12 s and shows the interface (state API or WebSocket), what arrives (mode, fan %, HR range, fans) or the error.
+   **Demo mode** (switch under Diagnosis): all Homewind fields show a simulated Zwift ride instead of Homewind, for demos and photos. No Homewind or Wi-Fi needed. The ride is a 10-minute loop that starts at tempo (no warm-up): 4 × 40/20 s intervals, a 15 s sprint, recovery and a threshold climb. Power drives heart rate (with a lag) and the fan (by mode: Pure and Smart follow heart rate, Smart eases off slowly, Hybrid also follows power). The graphs start with the last 10 minutes filled. Plus, minus and mode act on the simulation. While it is on, an orange banner at the top of the setup screen says so; the fields themselves show no "demo" label. Virtual Shifting is not simulated.
 7. Add a Homewind field to a ride profile and/or map the bonus actions.
 
 The extension connects only while a Homewind field is on screen or a ride is recording, and disconnects 10 s after the last of them is gone (page swipes do not reconnect). A bonus action without a connection opens it for that action.
