@@ -86,4 +86,4 @@ Add the four secrets under Settings → Secrets and variables → Actions.
 
 Homewind License (PU + CU): free for private, non-commercial use; commercial use needs a separate license. See [LICENSE](LICENSE).
 
-Third-party parts keep their own licenses: karoo-ext (Apache-2.0, built from source in CI), OkHttp, Jetpack Glance, Kotlin coroutines and the Gradle wrapper (all Apache-2.0).
+Third-party parts keep their own licenses: karoo-ext (Apache-2.0, built from source in CI), OkHttp, Jetpack Glance, AndroidX Core, Kotlin coroutines, ZXing (QR code) and the Gradle wrapper (all Apache-2.0).
