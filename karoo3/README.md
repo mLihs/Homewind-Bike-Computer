@@ -18,6 +18,18 @@ New in 1.2.0, works without a Homewind. The Karoo itself announces an OpenBikeCo
 
 MyWhoosh holds one controller at a time and does not reconnect by itself: after a Wi-Fi drop the field shows *Reconnect*; connect again in MyWhoosh's setup. Details: [`docs/KAROO_OBC_CONCEPT.md`](../docs/KAROO_OBC_CONCEPT.md).
 
+### Key fields (1.5.0)
+
+Three fields with OpenBikeControl keys, for a full MyWhoosh page on the Karoo. They need Virtual Shifting on and an app connected; without an app the keys are dimmed and a tap shows "No app connected".
+
+| Field | Keys (OBC id) |
+| --- | --- |
+| **Game pad** | ▲ Up (0x10), ▼ Down (0x11), ◀ Left (0x12), ▶ Right (0x13), OK (0x14) as a cross; best as a square cell (half width, two rows) |
+| **App keys** | Back (0x15), Menu (0x16), Home (0x17); in a row when the cell is wide, stacked when it is tall |
+| **Camera** | Camera view (0x40) |
+
+The Karoo decides the cell shape from the page layout; the fields adapt to it.
+
 ### Steering with the Karoo (beta, 1.4.0)
 
 The Karoo's motion sensor (gyroscope + accelerometer, no magnetometer) measures the bar angle. Turn the bar about 10° and the app gets the OpenBikeControl steer key (0x18 left, 0x19 right) held until the bar is back under 7°. Switch **Steering with the Karoo (beta)** in the settings, under Virtual Shifting; it runs only while Virtual Shifting is on and an app is connected.

@@ -46,6 +46,9 @@ object ObcFrames {
 
     fun release(dir: ShiftDir): ByteArray = button(buttonId(dir), RELEASED)
 
+    /** Any button id pressed or released (navigation keys on the OBC fields). */
+    fun button(id: Int, pressed: Boolean): ByteArray = button(id, if (pressed) PRESSED else RELEASED)
+
     /** Steer key held ([pressed]) or let go; [dir] must not be NONE. */
     fun steer(dir: SteerDir, pressed: Boolean): ByteArray = button(
         when (dir) {

@@ -29,6 +29,9 @@
 
     <!-- Virtual Shifting (direct OBC mode; works without Homewind) -->
     <DataType typeId="homewind-shift" displayName="@string/field_shift" description="@string/field_shift_description" graphical="true" icon="@drawable/ic_shift" />
+    <DataType typeId="homewind-obc-pad" displayName="@string/field_obc_pad" description="@string/field_obc_pad_description" graphical="true" icon="@drawable/ic_shift" />
+    <DataType typeId="homewind-obc-menu" displayName="@string/field_obc_menu" description="@string/field_obc_menu_description" graphical="true" icon="@drawable/ic_shift" />
+    <DataType typeId="homewind-obc-view" displayName="@string/field_obc_view" description="@string/field_obc_view_description" graphical="true" icon="@drawable/ic_shift" />
 
     <BonusAction actionId="plus" displayName="@string/action_plus" />
     <BonusAction actionId="minus" displayName="@string/action_minus" />

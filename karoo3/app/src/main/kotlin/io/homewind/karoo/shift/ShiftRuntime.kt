@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -115,6 +116,28 @@ object ShiftRuntime {
     suspend fun sendFrame(frame: ByteArray): Boolean {
         val server = synchronized(lock) { parts?.server } ?: return false
         return server.send(frame).isNotEmpty()
+    }
+
+    /**
+     * Field key for an OBC button ([ObcKeysField]): press, release after
+     * [DirectObcTarget.RELEASE_DELAY_MS]. Returns at once; without an app the shift alert shows.
+     */
+    fun tapButton(id: Int) {
+        scope.launch {
+            if (synchronized(lock) { parts } == null) {
+                alerts.onResult(ShiftResult.OFF)
+                return@launch
+            }
+            if (_state.value.kind != ShiftState.Kind.APP) {
+                alerts.onResult(ShiftResult.NO_APP)
+                return@launch
+            }
+            val ok = sendFrame(ObcFrames.button(id, pressed = true))
+            delay(DirectObcTarget.RELEASE_DELAY_MS)
+            sendFrame(ObcFrames.button(id, pressed = false))
+            ShiftLog.d("button %02X: %s".format(id, if (ok) "sent" else "failed"))
+            if (!ok) alerts.onResult(ShiftResult.FAILED)
+        }
     }
 
     /** Port the server listens on, 0 when it does not run (settings screen). */

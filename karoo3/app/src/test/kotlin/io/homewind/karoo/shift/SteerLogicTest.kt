@@ -94,4 +94,9 @@ class SteerLogicTest {
         assertArrayEquals(byteArrayOf(0x01, 0x19, 0x01), ObcFrames.steer(SteerDir.RIGHT, true))
         assertArrayEquals(byteArrayOf(0x01, 0x19, 0x00), ObcFrames.steer(SteerDir.RIGHT, false))
     }
+
+    @Test fun buttonFrames() {
+        assertArrayEquals(byteArrayOf(0x01, 0x10, 0x01), ObcFrames.button(0x10, true))
+        assertArrayEquals(byteArrayOf(0x01, 0x40, 0x00), ObcFrames.button(0x40, false))
+    }
 }
