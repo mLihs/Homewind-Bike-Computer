@@ -19,6 +19,7 @@ import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.ColumnScope
 import androidx.glance.layout.Row
 import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
@@ -87,8 +88,8 @@ class ObcKeysField(extension: String, private val kind: Kind) : DataTypeImpl(ext
             ShiftRuntime.state.collect { state ->
                 val active = state.kind == ShiftState.Kind.APP
                 if (active != last) {
-                    last = active
                     if (!render(context, config, emitter, active)) throw CancellationException("host gone")
+                    last = active
                     delay(HomewindGraphicField.MIN_RENDER_MS)
                 }
             }
@@ -134,7 +135,7 @@ class ObcKeysField(extension: String, private val kind: Kind) : DataTypeImpl(ext
     }
 
     @Composable
-    private fun PadRow(a: ObcKey?, b: ObcKey?, c: ObcKey?, active: Boolean) {
+    private fun ColumnScope.PadRow(a: ObcKey?, b: ObcKey?, c: ObcKey?, active: Boolean) {
         Row(GlanceModifier.fillMaxWidth().defaultWeight()) {
             for (k in listOf(a, b, c)) {
                 val m = GlanceModifier.defaultWeight().fillMaxHeight()
@@ -175,10 +176,10 @@ class ObcKeysField(extension: String, private val kind: Kind) : DataTypeImpl(ext
     }
 
     companion object {
-        val UP = ObcKey(0x10, "▲", SPEED_ON, dark = true)
-        val DOWN = ObcKey(0x11, "▼", CADENCE_ON)
-        val LEFT = ObcKey(0x12, "◀", POWER_ON)
-        val RIGHT = ObcKey(0x13, "▶", HR_ON)
+        val UP = ObcKey(0x10, "▲\uFE0E", SPEED_ON, dark = true)
+        val DOWN = ObcKey(0x11, "▼\uFE0E", CADENCE_ON)
+        val LEFT = ObcKey(0x12, "◀\uFE0E", POWER_ON)
+        val RIGHT = ObcKey(0x13, "▶\uFE0E", HR_ON)
         val OK = ObcKey(0x14, "OK", GREEN, dark = true)
         val MENU_KEYS = listOf(
             ObcKey(0x15, "Back", ORANGE, dark = true),
