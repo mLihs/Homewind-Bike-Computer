@@ -20,7 +20,7 @@ import io.homewind.karoo.fields.hrField
 import io.homewind.karoo.fields.powerField
 import io.homewind.karoo.fields.speedField
 import io.homewind.karoo.shift.ShiftDir
-import io.homewind.karoo.shift.ObcKeysField
+import io.homewind.karoo.shift.SteerField
 import io.homewind.karoo.shift.ShiftField
 import io.homewind.karoo.shift.ShiftRuntime
 import io.homewind.karoo.shift.SteerRuntime
@@ -55,9 +55,7 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
             GraphField(EXTENSION_ID, "homewind-graph", GraphRenderer.Style.TWO_COLOR),
             GraphField(EXTENSION_ID, "homewind-graph-zones", GraphRenderer.Style.ZONES),
             ShiftField(EXTENSION_ID),
-            ObcKeysField(EXTENSION_ID, ObcKeysField.Kind.PAD),
-            ObcKeysField(EXTENSION_ID, ObcKeysField.Kind.MENU),
-            ObcKeysField(EXTENSION_ID, ObcKeysField.Kind.VIEW),
+            SteerField(EXTENSION_ID),
         )
     }
 

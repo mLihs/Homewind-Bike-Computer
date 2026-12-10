@@ -109,6 +109,11 @@ object ShiftRuntime {
         controller.enqueue(dir)
     }
 
+    /** Steer key without an app: the same alert as a shift (OFF when direct mode does not run). */
+    fun notifyNoApp() {
+        alerts.onResult(if (synchronized(lock) { parts } == null) ShiftResult.OFF else ShiftResult.NO_APP)
+    }
+
     /**
      * Writes [frame] to every connected app (steering keys); false when direct mode does not run
      * or no app got it. Call from [scope] so frames keep their order.
@@ -116,28 +121,6 @@ object ShiftRuntime {
     suspend fun sendFrame(frame: ByteArray): Boolean {
         val server = synchronized(lock) { parts?.server } ?: return false
         return server.send(frame).isNotEmpty()
-    }
-
-    /**
-     * Field key for an OBC button ([ObcKeysField]): press, release after
-     * [DirectObcTarget.RELEASE_DELAY_MS]. Returns at once; without an app the shift alert shows.
-     */
-    fun tapButton(id: Int, holdMs: Long = DirectObcTarget.RELEASE_DELAY_MS) {
-        scope.launch {
-            if (synchronized(lock) { parts } == null) {
-                alerts.onResult(ShiftResult.OFF)
-                return@launch
-            }
-            if (_state.value.kind != ShiftState.Kind.APP) {
-                alerts.onResult(ShiftResult.NO_APP)
-                return@launch
-            }
-            val ok = sendFrame(ObcFrames.button(id, pressed = true))
-            delay(holdMs)
-            sendFrame(ObcFrames.button(id, pressed = false))
-            ShiftLog.d("button %02X: %s".format(id, if (ok) "sent" else "failed"))
-            if (!ok) alerts.onResult(ShiftResult.FAILED)
-        }
     }
 
     /** Port the server listens on, 0 when it does not run (settings screen). */

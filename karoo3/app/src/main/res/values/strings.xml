@@ -31,12 +31,8 @@
     <string name="field_speed">Homewind sensor · speed</string>
     <string name="field_speed_description">Trainer speed through Homewind in km/h (needs Homewind 2.2)</string>
     <string name="field_shift">Virtual Shifting</string>
-    <string name="field_obc_pad">Game pad</string>
-    <string name="field_obc_pad_description">Arrow keys and OK for MyWhoosh menus and turns (OpenBikeControl); needs Virtual Shifting. Best as a square: half width, two rows</string>
-    <string name="field_obc_menu">App keys</string>
-    <string name="field_obc_menu_description">Back, Menu and Home for MyWhoosh (OpenBikeControl); needs Virtual Shifting</string>
-    <string name="field_obc_view">Camera</string>
-    <string name="field_obc_view_description">Next camera view in MyWhoosh (OpenBikeControl); needs Virtual Shifting</string>
+    <string name="field_steer">Steering</string>
+    <string name="field_steer_description">Steer left and right in MyWhoosh (OpenBikeControl), and steering with the Karoo: on/off and set straight; needs Virtual Shifting</string>
     <string name="field_shift_description">Shift state and keys for MyWhoosh and other OpenBikeControl apps; works without Homewind</string>
     <string name="action_plus">Homewind +</string>
     <string name="action_minus">Homewind −</string>

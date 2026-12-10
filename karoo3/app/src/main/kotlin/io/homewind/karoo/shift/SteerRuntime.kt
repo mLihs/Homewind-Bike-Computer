@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -88,6 +89,33 @@ object SteerRuntime : SensorEventListener {
         }
         ShiftRuntime.scope.launch { apply(SteerDir.NONE) }
     }
+
+    /**
+     * Steer key from the field: held [TAP_HOLD_MS] like a long press (MyWhoosh turns at the next
+     * junction). Skipped while the bar holds a steer key; live steering waits until it is done.
+     */
+    fun tapSteer(dir: SteerDir) {
+        if (dir == SteerDir.NONE) return
+        ShiftRuntime.scope.launch {
+            if (ShiftRuntime.state.value.kind != ShiftState.Kind.APP) {
+                ShiftRuntime.notifyNoApp()
+                return@launch
+            }
+            keys.withLock {
+                if (held != SteerDir.NONE) {
+                    ShiftLog.d("steer key $dir skipped: bar holds $held")
+                    return@withLock
+                }
+                ShiftRuntime.sendFrame(ObcFrames.steer(dir, pressed = true))
+                delay(TAP_HOLD_MS)
+                ShiftRuntime.sendFrame(ObcFrames.steer(dir, pressed = false))
+                ShiftLog.d("steer key $dir held $TAP_HOLD_MS ms")
+            }
+        }
+    }
+
+    /** BikeControl holds a steer key tap for 800 ms (own capture, 2026-12-10). */
+    private const val TAP_HOLD_MS = 800L
 
     /** Direct mode is about to stop: let go of a held key while the app is still connected. */
     suspend fun releaseNow() {

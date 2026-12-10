@@ -55,12 +55,7 @@ class SettingsActivity : Activity() {
     private var liveTick: Runnable? = null
     private lateinit var shiftStatus: TextView
     private var steerStatus: TextView? = null
-    private lateinit var obcLog: TextView
     private lateinit var demoBanner: TextView
-    private lateinit var steering: SteeringProbe
-    private lateinit var steerOut: TextView
-    private lateinit var steerButton: TextView
-    private var steerTick: Runnable? = null
     private var shiftTick: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -134,26 +129,6 @@ class SettingsActivity : Activity() {
         diag = text("", 14f)
         root.addView(diag)
 
-        // Steering test: bar angle from gyroscope + accelerometer, on the bike in the trainer.
-        root.addView(heading("Steering test"))
-        steering = SteeringProbe(this)
-        root.addView(
-            text(
-                if (steering.available)
-                    "On the bike in the trainer: hold the bar straight, tap Start, then Set straight. Turn left and right, then ride a few minutes holding the bar straight and read Mean (10 s). Runs up to 10 minutes. Stop and Start again resets straight."
-                else "This Karoo has no game rotation vector sensor.",
-                13f,
-                color = MUTED,
-            ),
-        )
-        steerOut = text("", 16f).apply { typeface = Typeface.MONOSPACE }
-        root.addView(steerOut)
-        val steerRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        steerButton = button("Start", primary = false) { toggleSteering() }
-        steerRow.addView(steerButton, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
-        steerRow.addView(button("Set straight", primary = false) { steering.setStraight() }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        if (steering.available) root.addView(steerRow, block(top = 6))
-
         // Demo mode: a simulated ride for demos and photos.
         root.addView(
             Switch(this).apply {
@@ -223,29 +198,6 @@ class SettingsActivity : Activity() {
             root.addView(steerStatus)
             root.addView(button("Set straight", primary = false) { SteerRuntime.setStraight() }, block(top = 6))
         }
-        // Test keys: every OBC key from here, with the log below on the same screen.
-        root.addView(text("Test keys (sent to the connected app):", 13f, color = MUTED), block(top = 8))
-        val tests = listOf(
-            listOf("▲\uFE0E Up" to 0x10, "▼\uFE0E Down" to 0x11, "◀\uFE0E Left" to 0x12, "▶\uFE0E Right" to 0x13),
-            listOf("OK" to 0x14, "Back" to 0x15, "Menu" to 0x16, "Home" to 0x17),
-            listOf("Camera" to 0x40, "Steer ◀\uFE0E 1 s" to -0x18, "Steer ▶\uFE0E 1 s" to -0x19),
-        )
-        for (row in tests) {
-            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.forEachIndexed { i, (label, code) ->
-                val b = button(label, primary = false) {
-                    // Negative: steer key, held 1 s.
-                    // While live steering runs it owns the steer keys; a test press would cut its hold.
-                    if (code < 0 && SteerRuntime.status.value.running) ShiftLog.d("steer test skipped: steering with the Karoo is running")
-                    else if (code < 0) ShiftRuntime.tapButton(-code, holdMs = 1_000) else ShiftRuntime.tapButton(code)
-                }.apply { textSize = 12f; maxLines = 1 }
-                line.addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(4) })
-            }
-            root.addView(line, block(top = 4))
-        }
-        root.addView(text("Last OpenBikeControl messages (TX = sent to the app):", 13f, color = MUTED), block(top = 8))
-        obcLog = text("", 11f, color = MUTED).apply { typeface = Typeface.MONOSPACE }
-        root.addView(obcLog)
         root.addView(
             Switch(this).apply {
                 text = "Shift log to file (diagnosis)"
@@ -438,41 +390,14 @@ class SettingsActivity : Activity() {
         val tick = object : Runnable {
             override fun run() {
                 showShiftStatus()
-                shiftStatus.postDelayed(this, if (Prefs.steering(this@SettingsActivity).value) 200 else 1_000)
+                shiftStatus.postDelayed(this, if (Prefs.steering(this@SettingsActivity).value) 250 else 1_000)
             }
         }
         shiftTick = tick
         shiftStatus.post(tick)
     }
 
-    private fun toggleSteering() {
-        if (steerTick != null) { stopSteering(); return }
-        steering.start()
-        steerButton.text = "Stop"
-        // The screen stays on while the test runs.
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val until = System.currentTimeMillis() + 10 * 60_000
-        val tick = object : Runnable {
-            override fun run() {
-                steerOut.text = steering.text()
-                if (System.currentTimeMillis() > until) { stopSteering(); return }
-                steerOut.postDelayed(this, 100)
-            }
-        }
-        steerTick = tick
-        steerOut.post(tick)
-    }
-
-    private fun stopSteering() {
-        steerTick?.let { steerOut.removeCallbacks(it) }
-        steerTick = null
-        steering.stop()
-        steerButton.text = "Start"
-        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-
     override fun onStop() {
-        stopSteering()
         shiftTick?.let { shiftStatus.removeCallbacks(it) }
         shiftTick = null
         ShiftRuntime.release(ShiftRuntime.SETTINGS)
@@ -492,7 +417,6 @@ class SettingsActivity : Activity() {
         shiftStatus.text = label
         shiftStatus.setTextColor(color)
         showSteerStatus()
-        obcLog.text = ShiftLog.recent().filter { !it.contains("keep-alives so far") }.joinToString("\n").ifEmpty { "–" }
     }
 
     private fun showSteerStatus() {

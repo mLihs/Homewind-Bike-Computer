@@ -18,17 +18,15 @@ New in 1.2.0, works without a Homewind. The Karoo itself announces an OpenBikeCo
 
 MyWhoosh holds one controller at a time and does not reconnect by itself: after a Wi-Fi drop the field shows *Reconnect*; connect again in MyWhoosh's setup. Details: [`docs/KAROO_OBC_CONCEPT.md`](../docs/KAROO_OBC_CONCEPT.md).
 
-### Key fields (1.5.0)
+### Steering field (1.6.0)
 
-Three fields with OpenBikeControl keys, for a full MyWhoosh page on the Karoo. They need Virtual Shifting on and an app connected; without an app the keys are dimmed and a tap shows "No app connected".
+MyWhoosh 5.7.0 uses steer left / right (0x18 / 0x19) to pick the way at junctions, held like a long press; it lists navigation and camera keys in its app info but does not act on them yet. The **Steering** field has:
 
-| Field | Keys (OBC id) |
-| --- | --- |
-| **Game pad** | ▲ Up (0x10), ▼ Down (0x11), ◀ Left (0x12), ▶ Right (0x13), OK (0x14) as a cross; best as a square cell (half width, two rows) |
-| **App keys** | Back (0x15), Menu (0x16), Home (0x17); in a row when the cell is wide, stacked when it is tall |
-| **Camera** | Camera view (0x40) |
+- **◀ / ▶** at the sides: steer left / right, held 800 ms (what BikeControl sends for a tap).
+- **ON / OFF** in the middle: steering with the Karoo (same switch as in the settings).
+- Below it the bar angle, or why steering waits; **tap the angle to set straight**.
 
-The Karoo decides the cell shape from the page layout; the fields adapt to it.
+Karoo fields only take taps (no long press), so ON / OFF and set straight are separate tap areas.
 
 ### Steering with the Karoo (beta, 1.4.0)
 
