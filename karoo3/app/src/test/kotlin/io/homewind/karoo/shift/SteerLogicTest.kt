@@ -6,6 +6,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SteerLogicTest {
+    /** Logic without warm-up, so the tests start at once (warm-up has its own test). */
+    private fun SteerLogic() = io.homewind.karoo.shift.SteerLogic(warmupMs = 0)
+
     /** Feeds heading = start − angle (right positive) at 50 Hz for [ms]; returns the last key. */
     private fun SteerLogic.hold(angle: Double, fromMs: Long, ms: Long, start: Double = 40.0): SteerDir {
         var t = fromMs
@@ -98,5 +101,14 @@ class SteerLogicTest {
     @Test fun buttonFrames() {
         assertArrayEquals(byteArrayOf(0x01, 0x10, 0x01), ObcFrames.button(0x10, true))
         assertArrayEquals(byteArrayOf(0x01, 0x40, 0x00), ObcFrames.button(0x40, false))
+    }
+
+    @Test fun warmupIgnoresStartJump() {
+        val l = io.homewind.karoo.shift.SteerLogic(warmupMs = 1_500)
+        l.update(40.0, 0)
+        assertEquals(SteerDir.NONE, l.update(20.0, 500)) // 20° jump while settling
+        assertEquals(SteerDir.NONE, l.hold(0.0, 520, 1_200, start = 20.0))
+        assertEquals(0.0, l.angle, 1e-6)
+        assertEquals(SteerDir.RIGHT, l.hold(12.0, 1_720, 100, start = 20.0))
     }
 }

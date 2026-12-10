@@ -238,7 +238,7 @@ class SettingsActivity : Activity() {
                     // While live steering runs it owns the steer keys; a test press would cut its hold.
                     if (code < 0 && SteerRuntime.status.value.running) ShiftLog.d("steer test skipped: steering with the Karoo is running")
                     else if (code < 0) ShiftRuntime.tapButton(-code, holdMs = 1_000) else ShiftRuntime.tapButton(code)
-                }.apply { textSize = 12f }
+                }.apply { textSize = 12f; maxLines = 1 }
                 line.addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(4) })
             }
             root.addView(line, block(top = 4))

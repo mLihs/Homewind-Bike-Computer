@@ -9,7 +9,7 @@ enum class SteerDir { NONE, LEFT, RIGHT }
  * Pure logic, no Android; measured on the bike 2026-12-09 (noise ≤0.2°, drift <1° in 7 min,
  * trainer turning ~2° in standing sprints).
  *
- * - First heading = straight.
+ * - Straight = the heading after a short warm-up ([warmupMs]) once the sensor starts.
  * - Press at [pressDeg], release below [releaseDeg] (hysteresis, no flutter).
  * - Recentre: after [settleMs] inside ±[deadbandDeg], "straight" follows the bar slowly
  *   (time constant [recentreTauMs]); catches drift and a trainer that turned on the mat.
@@ -25,7 +25,11 @@ class SteerLogic(
     private val settleMs: Long = SETTLE_MS,
     private val recentreTauMs: Double = RECENTRE_TAU_MS,
     private val gapMs: Long = GAP_MS,
+    private val warmupMs: Long = WARMUP_MS,
 ) {
+    /** Time of the first sample; during [warmupMs] the fused heading still settles. */
+    private var firstMs = -1L
+
     private var centre: Double? = null
     private var lastHeading = 0.0
     private var lastMs = 0L
@@ -40,6 +44,11 @@ class SteerLogic(
 
     /** Feeds one heading; returns the key state after it. */
     fun update(heading: Double, nowMs: Long): SteerDir {
+        if (firstMs < 0) firstMs = nowMs
+        if (nowMs - firstMs < warmupMs) {
+            // Sensor fusion still settling after start: straight follows the heading, no key.
+            centre = null
+        }
         val c = centre
         if (c == null) {
             centre = heading
@@ -97,6 +106,7 @@ class SteerLogic(
 
     /** Forget everything; the next heading is straight. */
     fun reset() {
+        firstMs = -1L
         centre = null
         angle = 0.0
         dir = SteerDir.NONE
@@ -110,6 +120,8 @@ class SteerLogic(
         const val SETTLE_MS = 3_000L
         const val RECENTRE_TAU_MS = 5_000.0
         const val GAP_MS = 500L
+        /** Measured 2026-12-10: right after start the heading jumped >10° and held Left at once. */
+        const val WARMUP_MS = 1_500L
 
         fun wrap(d: Double): Double = ((d % 360) + 540) % 360 - 180
     }
