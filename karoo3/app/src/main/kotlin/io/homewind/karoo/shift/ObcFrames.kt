@@ -24,6 +24,10 @@ object ObcFrames {
     const val BUTTON_SHIFT_UP = 0x01
     const val BUTTON_SHIFT_DOWN = 0x02
 
+    /** Spec: 0x18 steer left, 0x19 steer right (MyWhoosh 5.7.0 lists both). */
+    const val BUTTON_STEER_LEFT = 0x18
+    const val BUTTON_STEER_RIGHT = 0x19
+
     private const val PRESSED = 0x01
     private const val RELEASED = 0x00
     private const val NO_BATTERY = 0xFF
@@ -41,6 +45,16 @@ object ObcFrames {
     fun press(dir: ShiftDir): ByteArray = button(buttonId(dir), PRESSED)
 
     fun release(dir: ShiftDir): ByteArray = button(buttonId(dir), RELEASED)
+
+    /** Steer key held ([pressed]) or let go; [dir] must not be NONE. */
+    fun steer(dir: SteerDir, pressed: Boolean): ByteArray = button(
+        when (dir) {
+            SteerDir.LEFT -> BUTTON_STEER_LEFT
+            SteerDir.RIGHT -> BUTTON_STEER_RIGHT
+            SteerDir.NONE -> throw IllegalArgumentException("no steer key for NONE")
+        },
+        if (pressed) PRESSED else RELEASED,
+    )
 
     fun status(): ByteArray = byteArrayOf(TYPE_STATUS.toByte(), NO_BATTERY.toByte(), READY.toByte())
 

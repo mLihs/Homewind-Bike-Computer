@@ -18,6 +18,15 @@ New in 1.2.0, works without a Homewind. The Karoo itself announces an OpenBikeCo
 
 MyWhoosh holds one controller at a time and does not reconnect by itself: after a Wi-Fi drop the field shows *Reconnect*; connect again in MyWhoosh's setup. Details: [`docs/KAROO_OBC_CONCEPT.md`](../docs/KAROO_OBC_CONCEPT.md).
 
+### Steering with the Karoo (beta, 1.4.0)
+
+The Karoo's motion sensor (gyroscope + accelerometer, no magnetometer) measures the bar angle. Turn the bar about 10° and the app gets the OpenBikeControl steer key (0x18 left, 0x19 right) held until the bar is back under 7°. Switch **Steering with the Karoo (beta)** in the settings, under Virtual Shifting; it runs only while Virtual Shifting is on and an app is connected.
+
+- Straight is where the bar is when the app connects; **Set straight** resets it.
+- Inside ±3° for 3 s, straight follows the bar slowly (5 s time constant). That catches sensor drift (measured <1° in 7 min) and a trainer that turns on the mat in standing efforts (measured ~2°).
+- The sensor measures turning in the room, not against the frame: on a rocker plate or with a front wheel stuck on a rubber mat the whole bike turns with it. A turntable under the front wheel helps.
+- Zwift steering would go through Homewind (Zwift Click/Ride emulation); that needs Homewind firmware and is not built.
+
 ## Data fields
 
 Find them in the profile editor: tap a field → filter **Extensions** → Homewind. The previews in the field picker show animated example data (a ride building up and easing off), without connecting to Homewind. Look as the Karoo's own fields (icon top left, title in capitals top right, value bottom right), colours from the Homewind Touch.

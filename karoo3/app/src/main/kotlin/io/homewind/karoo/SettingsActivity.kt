@@ -21,8 +21,11 @@ import io.homewind.karoo.core.HostAddress
 import io.homewind.karoo.core.SystemInfo
 import io.homewind.karoo.net.HomewindHttp
 import io.homewind.karoo.shift.ShiftRuntime
+import io.homewind.karoo.shift.SteerDir
+import io.homewind.karoo.shift.SteerRuntime
 import io.homewind.karoo.shift.ShiftState
 import kotlin.concurrent.thread
+import kotlin.math.roundToInt
 
 /**
  * Setup on the Karoo: search Homewind with mDNS or type its IP address, test, save.
@@ -50,6 +53,7 @@ class SettingsActivity : Activity() {
     private var searchTimeout: Runnable? = null
     private var liveTick: Runnable? = null
     private lateinit var shiftStatus: TextView
+    private var steerStatus: TextView? = null
     private lateinit var demoBanner: TextView
     private lateinit var probe: SensorProbe
     private lateinit var sensorOut: TextView
@@ -203,6 +207,31 @@ class SettingsActivity : Activity() {
         root.addView(text("In a ride: open the ride app, turn Wi-Fi on, then connect in the app.", 13f, color = MUTED))
         shiftStatus = text("", 14f, bold = true)
         root.addView(shiftStatus)
+        // Steering with the Karoo (beta): bar angle → steer keys in the connected app.
+        if (SteerRuntime.available(this)) {
+            root.addView(
+                Switch(this).apply {
+                    text = "Steering with the Karoo (beta)"
+                    textSize = 17f
+                    setTextColor(Color.WHITE)
+                    minHeight = dp(48)
+                    isChecked = Prefs.steering(this@SettingsActivity).value
+                    setOnCheckedChangeListener { _, on -> Prefs.setSteering(this@SettingsActivity, on) }
+                },
+                block(top = 12),
+            )
+            root.addView(
+                text(
+                    "Turn the bar about 10° to steer left or right in MyWhoosh. Straight is where the bar is when the app connects; " +
+                        "it follows slowly while you ride straight. Needs Virtual Shifting and a connected app.",
+                    13f,
+                    color = MUTED,
+                ),
+            )
+            steerStatus = text("", 14f, bold = true)
+            root.addView(steerStatus)
+            root.addView(button("Set straight", primary = false) { SteerRuntime.setStraight() }, block(top = 6))
+        }
         root.addView(
             Switch(this).apply {
                 text = "Shift log to file (diagnosis)"
@@ -390,11 +419,12 @@ class SettingsActivity : Activity() {
     override fun onStart() {
         super.onStart()
         ShiftRuntime.attach(this)
+        SteerRuntime.attach(this)
         ShiftRuntime.acquire(ShiftRuntime.SETTINGS)
         val tick = object : Runnable {
             override fun run() {
                 showShiftStatus()
-                shiftStatus.postDelayed(this, 1_000)
+                shiftStatus.postDelayed(this, if (Prefs.steering(this@SettingsActivity).value) 200 else 1_000)
             }
         }
         shiftTick = tick
@@ -474,6 +504,24 @@ class SettingsActivity : Activity() {
         }
         shiftStatus.text = label
         shiftStatus.setTextColor(color)
+        showSteerStatus()
+    }
+
+    private fun showSteerStatus() {
+        val view = steerStatus ?: return
+        val st = SteerRuntime.status.value
+        val (label, color) = when {
+            !Prefs.steering(this).value -> "Steering off" to MUTED
+            !Prefs.virtualShifting(this).value -> "Steering needs Virtual Shifting" to ORANGE
+            !st.running -> "Steering waits for a connected app" to MUTED
+            else -> {
+                val a = st.angle.roundToInt()
+                val key = when (st.dir) { SteerDir.LEFT -> "  ◀ LEFT"; SteerDir.RIGHT -> "  RIGHT ▶"; SteerDir.NONE -> "" }
+                "Steering ${if (a > 0) "+" else ""}$a°$key" to GREEN
+            }
+        }
+        view.text = label
+        view.setTextColor(color)
     }
 
     override fun onDestroy() {

@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executors
 
 /**
@@ -47,6 +49,11 @@ object ShiftRuntime {
     private val recording = MutableStateFlow(false)
 
     private val _state = MutableStateFlow(ShiftState.OFF)
+
+    private val _connects = MutableStateFlow(0L)
+
+    /** Connections accepted so far (steering re-sends a held key when it rises). */
+    val connects: StateFlow<Long> = _connects.asStateFlow()
 
     /** What the "Virtual Shifting" field shows. */
     val state: StateFlow<ShiftState> = _state.asStateFlow()
@@ -101,22 +108,38 @@ object ShiftRuntime {
         controller.enqueue(dir)
     }
 
+    /**
+     * Writes [frame] to every connected app (steering keys); false when direct mode does not run
+     * or no app got it. Call from [scope] so frames keep their order.
+     */
+    suspend fun sendFrame(frame: ByteArray): Boolean {
+        val server = synchronized(lock) { parts?.server } ?: return false
+        return server.send(frame).isNotEmpty()
+    }
+
     /** Port the server listens on, 0 when it does not run (settings screen). */
     fun port(): Int = synchronized(lock) { parts?.server?.status?.value?.port } ?: 0
 
     /** Service destroyed: stop at once, forget all users. */
     fun shutdown() {
         demand.clear()
-        synchronized(lock) { parts?.target }?.stop()
+        val target = synchronized(lock) { parts?.target } ?: return
+        // Let go of a held steer key while the app is still connected (short wait, main thread).
+        runBlocking { withTimeoutOrNull(RELEASE_WAIT_MS) { SteerRuntime.releaseNow() } }
+        target.stop()
     }
+
+    private const val RELEASE_WAIT_MS = 300L
 
     private fun startTarget(ctx: Context) {
         val p = synchronized(lock) { parts ?: createParts(ctx).also { parts = it } }
         p.target.start()
     }
 
-    private fun stopTarget() {
-        synchronized(lock) { parts }?.target?.stop()
+    private suspend fun stopTarget() {
+        val target = synchronized(lock) { parts }?.target ?: return
+        SteerRuntime.releaseNow() // before the sockets close
+        target.stop()
     }
 
     /** Created on first use only, so nothing of the OBC part exists while the switch stays off. */
@@ -127,6 +150,17 @@ object ShiftRuntime {
         val target = DirectObcTarget(server, announcer, WifiWatcher.up, scope, log = log)
         val controller = ShiftController(target, alerts, clock, log)
         scope.launch { controller.run() }
+        scope.launch {
+            // Server restarts count from 0 again; this flow only ever rises.
+            var last = 0L
+            server.status.collect {
+                if (it.connects < last) last = 0
+                if (it.connects > last) {
+                    _connects.value += it.connects - last
+                    last = it.connects
+                }
+            }
+        }
         scope.launch {
             combine(target.state, recording) { s, r -> s to r }.collect { (s, r) ->
                 if (s != _state.value) ShiftLog.d("state ${s.kind} ${s.app.orEmpty()}")

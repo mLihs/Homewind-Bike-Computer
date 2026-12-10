@@ -22,6 +22,7 @@ import io.homewind.karoo.fields.speedField
 import io.homewind.karoo.shift.ShiftDir
 import io.homewind.karoo.shift.ShiftField
 import io.homewind.karoo.shift.ShiftRuntime
+import io.homewind.karoo.shift.SteerRuntime
 
 /**
  * Homewind for Karoo 3 (Homewind 2.2 state API; 2.0/2.1 over the WebSocket).
@@ -61,6 +62,7 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
         HomewindRuntime.attach(this)
         // Virtual Shifting: watches its switch only; nothing of it starts while the switch is off.
         isolated { ShiftRuntime.attach(this) }
+        isolated { SteerRuntime.attach(this) }
         karoo = KarooSystemService(this)
         karoo.connect { connected ->
             if (!connected) return@connect

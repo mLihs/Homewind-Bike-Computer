@@ -48,6 +48,8 @@ class ObcServer(
         val clients: Int = 0,
         /** App id of a connected client that sent app info (0x04); null = none did. */
         val appId: String? = null,
+        /** Connections accepted since start; rises on every new app, even when one leaves at once. */
+        val connects: Long = 0,
     )
 
     private val _status = MutableStateFlow(Status())
@@ -326,7 +328,7 @@ class ObcServer(
         private fun publish() {
             if (!current()) return
             val appId = clients.values.firstNotNullOfOrNull { it.appId }
-            _status.value = Status(running = true, port = port, clients = clients.size, appId = appId)
+            _status.value = Status(running = true, port = port, clients = clients.size, appId = appId, connects = nextId - 1)
         }
     }
 

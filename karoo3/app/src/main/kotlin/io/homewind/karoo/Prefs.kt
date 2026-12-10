@@ -79,6 +79,22 @@ object Prefs {
     private fun shiftLogFlow(context: Context): MutableStateFlow<Boolean> =
         shiftLog ?: MutableStateFlow(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_SHIFT_LOG, false)).also { shiftLog = it }
 
+    // ---- Steering with the Karoo (beta): needs Virtual Shifting ---------------------------------
+
+    private const val KEY_STEERING = "steering"
+    private var steeringFlow: MutableStateFlow<Boolean>? = null
+
+    fun steering(context: Context): StateFlow<Boolean> = steerFlow(context).asStateFlow()
+
+    fun setSteering(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_STEERING, on).apply()
+        steerFlow(context).value = on
+    }
+
+    @Synchronized
+    private fun steerFlow(context: Context): MutableStateFlow<Boolean> =
+        steeringFlow ?: MutableStateFlow(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_STEERING, false)).also { steeringFlow = it }
+
     /** OBC device id (mDNS TXT `id`): random, made once per install, then stable. */
     @Synchronized
     fun obcDeviceId(context: Context): String {
