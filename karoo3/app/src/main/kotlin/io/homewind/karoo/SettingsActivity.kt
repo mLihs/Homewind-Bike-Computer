@@ -20,6 +20,7 @@ import android.widget.TextView
 import io.homewind.karoo.core.HostAddress
 import io.homewind.karoo.core.SystemInfo
 import io.homewind.karoo.net.HomewindHttp
+import io.homewind.karoo.shift.ShiftLog
 import io.homewind.karoo.shift.ShiftRuntime
 import io.homewind.karoo.shift.SteerDir
 import io.homewind.karoo.shift.SteerRuntime
@@ -54,6 +55,7 @@ class SettingsActivity : Activity() {
     private var liveTick: Runnable? = null
     private lateinit var shiftStatus: TextView
     private var steerStatus: TextView? = null
+    private lateinit var obcLog: TextView
     private lateinit var demoBanner: TextView
     private lateinit var probe: SensorProbe
     private lateinit var sensorOut: TextView
@@ -232,6 +234,9 @@ class SettingsActivity : Activity() {
             root.addView(steerStatus)
             root.addView(button("Set straight", primary = false) { SteerRuntime.setStraight() }, block(top = 6))
         }
+        root.addView(text("Last OpenBikeControl messages (TX = sent to the app):", 13f, color = MUTED), block(top = 8))
+        obcLog = text("", 11f, color = MUTED).apply { typeface = Typeface.MONOSPACE }
+        root.addView(obcLog)
         root.addView(
             Switch(this).apply {
                 text = "Shift log to file (diagnosis)"
@@ -505,6 +510,7 @@ class SettingsActivity : Activity() {
         shiftStatus.text = label
         shiftStatus.setTextColor(color)
         showSteerStatus()
+        obcLog.text = ShiftLog.recent().filter { !it.contains("keep-alives so far") }.joinToString("\n").ifEmpty { "–" }
     }
 
     private fun showSteerStatus() {

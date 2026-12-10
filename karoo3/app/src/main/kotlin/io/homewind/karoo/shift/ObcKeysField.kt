@@ -196,9 +196,10 @@ class ObcKeysField(extension: String, private val kind: Kind) : DataTypeImpl(ext
 /** Key tap: only queues on the shift scope, like the shift keys. */
 class ObcKeyAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val id = parameters[BUTTON] ?: return
-        if (id !in ObcKeysField.ALLOWED) return
+        val id = parameters[BUTTON]
         ShiftRuntime.attach(context)
+        ShiftLog.d("key tap ${id?.let { "%02X".format(it) } ?: "without id"}")
+        if (id == null || id !in ObcKeysField.ALLOWED) return
         ShiftRuntime.tapButton(id)
     }
 

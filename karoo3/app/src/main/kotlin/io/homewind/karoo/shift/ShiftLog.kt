@@ -33,8 +33,21 @@ object ShiftLog {
         file = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, FILE_NAME)
     }
 
+    private val recent = ArrayDeque<String>()
+    private const val RECENT = 14
+    private val TIME = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue() = SimpleDateFormat("HH:mm:ss", Locale.US)
+    }
+
+    /** Last lines for the settings screen (diagnosis without adb). */
+    fun recent(): List<String> = synchronized(recent) { recent.toList() }
+
     fun d(message: String) {
         Log.d(TAG, message)
+        synchronized(recent) {
+            recent.addLast("${TIME.get()!!.format(Date())} $message")
+            while (recent.size > RECENT) recent.removeFirst()
+        }
         toFile(message)
     }
 
