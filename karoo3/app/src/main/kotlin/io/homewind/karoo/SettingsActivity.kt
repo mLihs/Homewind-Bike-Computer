@@ -57,9 +57,6 @@ class SettingsActivity : Activity() {
     private var steerStatus: TextView? = null
     private lateinit var obcLog: TextView
     private lateinit var demoBanner: TextView
-    private lateinit var probe: SensorProbe
-    private lateinit var sensorOut: TextView
-    private var sensorTick: Runnable? = null
     private lateinit var steering: SteeringProbe
     private lateinit var steerOut: TextView
     private lateinit var steerButton: TextView
@@ -136,14 +133,6 @@ class SettingsActivity : Activity() {
         root.addView(button("Live test (12 s)", primary = false) { liveTest() }, block(top = 6))
         diag = text("", 14f)
         root.addView(diag)
-
-        // Motion sensors: is there a gyroscope, and what do the sensors show while steering?
-        root.addView(heading("Motion sensors"))
-        root.addView(text("For steering tests: which sensors the Karoo has, and their live values while you turn the bar. Angles start at 0 when you tap.", 13f, color = MUTED))
-        probe = SensorProbe(this)
-        sensorOut = text(probe.summary(), 13f)
-        root.addView(sensorOut)
-        root.addView(button("Live values (30 s)", primary = false) { liveSensors() }, block(top = 6))
 
         // Steering test: bar angle from gyroscope + accelerometer, on the bike in the trainer.
         root.addView(heading("Steering test"))
@@ -454,26 +443,6 @@ class SettingsActivity : Activity() {
         shiftStatus.post(tick)
     }
 
-    /** Shows the motion sensor values for 30 s, five times a second. */
-    private fun liveSensors() {
-        stopSensors()
-        probe.start()
-        val until = System.currentTimeMillis() + 30_000
-        val tick = object : Runnable {
-            override fun run() {
-                if (System.currentTimeMillis() > until) {
-                    stopSensors()
-                    sensorOut.text = probe.summary()
-                    return
-                }
-                sensorOut.text = probe.live()
-                sensorOut.postDelayed(this, 200)
-            }
-        }
-        sensorTick = tick
-        sensorOut.post(tick)
-    }
-
     private fun toggleSteering() {
         if (steerTick != null) { stopSteering(); return }
         steering.start()
@@ -500,14 +469,7 @@ class SettingsActivity : Activity() {
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
-    private fun stopSensors() {
-        sensorTick?.let { sensorOut.removeCallbacks(it) }
-        sensorTick = null
-        probe.stop()
-    }
-
     override fun onStop() {
-        stopSensors()
         stopSteering()
         shiftTick?.let { shiftStatus.removeCallbacks(it) }
         shiftTick = null
