@@ -96,23 +96,43 @@ object SteerRuntime : SensorEventListener {
      */
     fun tapSteer(dir: SteerDir) {
         if (dir == SteerDir.NONE) return
+        // One tap at a time; taps during a tap are dropped, they do not queue up.
+        if (!tapBusy.compareAndSet(false, true)) return
         ShiftRuntime.scope.launch {
-            if (ShiftRuntime.state.value.kind != ShiftState.Kind.APP) {
-                ShiftRuntime.notifyNoApp()
-                return@launch
-            }
-            keys.withLock {
-                if (held != SteerDir.NONE) {
-                    ShiftLog.d("steer key $dir skipped: bar holds $held")
-                    return@withLock
+            try {
+                // Press under the lock, as the held key: releaseNow, a new app's re-press and
+                // the bar all see it. The lock is not held during the hold time.
+                val pressed = keys.withLock {
+                    when {
+                        blocked || ShiftRuntime.state.value.kind != ShiftState.Kind.APP -> {
+                            ShiftRuntime.notifyNoApp()
+                            false
+                        }
+                        held != SteerDir.NONE -> {
+                            ShiftLog.d("steer key $dir skipped: bar holds $held")
+                            false
+                        }
+                        else -> {
+                            ShiftRuntime.sendFrame(ObcFrames.steer(dir, pressed = true))
+                            held = dir
+                            true
+                        }
+                    }
                 }
-                ShiftRuntime.sendFrame(ObcFrames.steer(dir, pressed = true))
+                if (!pressed) return@launch
                 delay(TAP_HOLD_MS)
-                ShiftRuntime.sendFrame(ObcFrames.steer(dir, pressed = false))
+                keys.withLock {
+                    // Still ours (not released by releaseNow or replaced by the bar): let go.
+                    if (held == dir) release()
+                }
                 ShiftLog.d("steer key $dir held $TAP_HOLD_MS ms")
+            } finally {
+                tapBusy.set(false)
             }
         }
     }
+
+    private val tapBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** BikeControl holds a steer key tap for 800 ms (own capture, 2026-12-10). */
     private const val TAP_HOLD_MS = 800L

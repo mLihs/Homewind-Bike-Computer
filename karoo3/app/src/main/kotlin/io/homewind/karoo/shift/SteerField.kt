@@ -65,7 +65,7 @@ class SteerField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
     private val glance = GlanceRemoteViews()
 
     /** What the field shows; angle in whole degrees so small noise does not re-render. */
-    private data class View(val on: Boolean, val text: String, val color: Color, val dir: SteerDir)
+    private data class View(val on: Boolean, val text: String, val color: Color, val dir: SteerDir, val app: Boolean = false)
 
     override fun startView(context: Context, config: ViewConfig, emitter: ViewEmitter) {
         runCatching { emitter.onNext(UpdateGraphicConfig(showHeader = false)) }
@@ -77,17 +77,18 @@ class SteerField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
         }
         val job = ShiftRuntime.scope.launch(Dispatchers.Default) {
             if (config.preview) {
-                render(context, config, emitter, View(true, "+12°", GREEN, SteerDir.RIGHT))
+                render(context, config, emitter, View(true, "+12°", GREEN, SteerDir.RIGHT, app = true))
                 return@launch
             }
             combine(Prefs.steering(context), Prefs.virtualShifting(context), ShiftRuntime.state, SteerRuntime.status) { on, shifting, shift, st ->
+                val app = shifting && shift.kind == ShiftState.Kind.APP
                 when {
-                    !on -> View(false, "Steering off", MUTED, SteerDir.NONE)
+                    !on -> View(false, "Steering off", MUTED, SteerDir.NONE, app)
                     !shifting -> View(true, "Needs Virtual Shifting", ORANGE, SteerDir.NONE)
-                    shift.kind != ShiftState.Kind.APP || !st.running -> View(true, "Waiting for app", MUTED, SteerDir.NONE)
+                    shift.kind != ShiftState.Kind.APP || !st.running -> View(true, if (app) "Waiting for sensor" else "Waiting for app", MUTED, SteerDir.NONE, app)
                     else -> {
                         val a = st.angle.roundToInt()
-                        View(true, "${if (a > 0) "+" else ""}$a°", GREEN, st.dir)
+                        View(true, "${if (a > 0) "+" else ""}$a°", GREEN, st.dir, app)
                     }
                 }
             }.distinctUntilChanged().conflate().collect { view ->
@@ -117,16 +118,19 @@ class SteerField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
 
     @Composable
     private fun Content(config: ViewConfig, view: View) {
-        // [◀]  [ON/OFF over angle]  [▶] — the outer keys are the junction steer keys.
+        // [◀]  [ON/OFF over angle]  [▶] — the outer keys are the junction steer keys,
+        // dimmed without an app (a tap then shows the no-app alert).
+        val steerBg = if (view.app) STEER_KEY else STEER_KEY.copy(alpha = 0.25f)
+        val narrow = config.viewSize.first < config.viewSize.second * 2
         Rounded(BACKGROUND, GlanceModifier.fillMaxSize()) {
             Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Key("◀\uFE0E", STEER_KEY, Color.White, actionRunCallback<SteerLeftAction>(), GlanceModifier.defaultWeight().fillMaxHeight(), 26)
+                Key("◀\uFE0E", steerBg, Color.White, actionRunCallback<SteerLeftAction>(), GlanceModifier.defaultWeight().fillMaxHeight(), 26)
                 Column(GlanceModifier.defaultWeight().fillMaxHeight()) {
                     Key(if (view.on) "ON" else "OFF", if (view.on) GREEN else CONTROL, if (view.on) Color.Black else Color.White,
                         actionRunCallback<SteerToggleAction>(), GlanceModifier.defaultWeight().fillMaxWidth(), 14)
-                    Status(view, GlanceModifier.defaultWeight().fillMaxWidth().tap(actionRunCallback<SteerStraightAction>()))
+                    Status(view, narrow, GlanceModifier.defaultWeight().fillMaxWidth().tap(actionRunCallback<SteerStraightAction>()))
                 }
-                Key("▶\uFE0E", STEER_KEY, Color.White, actionRunCallback<SteerRightAction>(), GlanceModifier.defaultWeight().fillMaxHeight(), 26)
+                Key("▶\uFE0E", steerBg, Color.White, actionRunCallback<SteerRightAction>(), GlanceModifier.defaultWeight().fillMaxHeight(), 26)
             }
         }
     }
@@ -142,7 +146,7 @@ class SteerField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
 
     /** Angle, or why steering waits; tap = set straight. Arrow shows the key the bar holds. */
     @Composable
-    private fun Status(view: View, modifier: GlanceModifier) {
+    private fun Status(view: View, narrow: Boolean, modifier: GlanceModifier) {
         val arrowL = if (view.dir == SteerDir.LEFT) "◀\uFE0E" else ""
         val arrowR = if (view.dir == SteerDir.RIGHT) "▶\uFE0E" else ""
         val big = view.text.endsWith("°")
@@ -151,7 +155,7 @@ class SteerField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
                 arrowL + view.text + arrowR,
                 style = TextStyle(
                     color = ColorProvider(view.color),
-                    fontSize = if (big) 20.sp else 11.sp,
+                    fontSize = if (big) (if (narrow) 15.sp else 20.sp) else (if (narrow) 9.sp else 11.sp),
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
                 ),
