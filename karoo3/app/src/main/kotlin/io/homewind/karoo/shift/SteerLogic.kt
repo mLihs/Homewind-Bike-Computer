@@ -26,7 +26,13 @@ class SteerLogic(
     private val recentreTauMs: Double = RECENTRE_TAU_MS,
     private val gapMs: Long = GAP_MS,
     private val warmupMs: Long = WARMUP_MS,
+    private val stuckMs: Long = STUCK_MS,
+    private val warmupSamples: Int = WARMUP_SAMPLES,
 ) {
+    private var samples = 0
+    private var holdRef = 0.0
+    private var holdStillSince = -1L
+
     /** Time of the first sample; during [warmupMs] the fused heading still settles. */
     private var firstMs = -1L
 
@@ -45,7 +51,8 @@ class SteerLogic(
     /** Feeds one heading; returns the key state after it. */
     fun update(heading: Double, nowMs: Long): SteerDir {
         if (firstMs < 0) firstMs = nowMs
-        if (nowMs - firstMs < warmupMs) {
+        samples++
+        if (nowMs - firstMs < warmupMs || samples < warmupSamples) {
             // Sensor fusion still settling after start: straight follows the heading, no key.
             centre = null
         }
@@ -75,6 +82,25 @@ class SteerLogic(
             quietSince = -1L
         }
         angle = a
+
+        // Safety net: a key held while the angle does not move at all for [stuckMs] is an offset
+        // (sensor step, trainer turned), not steering: that position becomes straight.
+        if (dir != SteerDir.NONE) {
+            if (holdStillSince < 0 || abs(a - holdRef) > STILL_DEG) {
+                holdRef = a
+                holdStillSince = nowMs
+            } else if (nowMs - holdStillSince >= stuckMs) {
+                centre = heading
+                a = 0.0
+                angle = 0.0
+                dir = SteerDir.NONE
+                holdStillSince = -1L
+                quietSince = nowMs
+                return dir
+            }
+        } else {
+            holdStillSince = -1L
+        }
 
         dir = when (dir) {
             SteerDir.NONE -> when {
@@ -107,6 +133,8 @@ class SteerLogic(
     /** Forget everything; the next heading is straight. */
     fun reset() {
         firstMs = -1L
+        samples = 0
+        holdStillSince = -1L
         centre = null
         angle = 0.0
         dir = SteerDir.NONE
@@ -122,6 +150,11 @@ class SteerLogic(
         const val GAP_MS = 500L
         /** Measured 2026-12-10: right after start the heading jumped >10° and held Left at once. */
         const val WARMUP_MS = 1_500L
+        /** At least this many samples in the warm-up too (sensor hub may deliver late or batched). */
+        const val WARMUP_SAMPLES = 25
+        /** Key held with the angle within ±[STILL_DEG] this long → offset, recentre. */
+        const val STUCK_MS = 8_000L
+        const val STILL_DEG = 1.0
 
         fun wrap(d: Double): Double = ((d % 360) + 540) % 360 - 180
     }

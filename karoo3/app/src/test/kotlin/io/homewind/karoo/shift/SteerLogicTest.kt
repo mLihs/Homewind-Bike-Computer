@@ -7,7 +7,7 @@ import org.junit.Test
 
 class SteerLogicTest {
     /** Logic without warm-up, so the tests start at once (warm-up has its own test). */
-    private fun SteerLogic() = io.homewind.karoo.shift.SteerLogic(warmupMs = 0)
+    private fun SteerLogic() = io.homewind.karoo.shift.SteerLogic(warmupMs = 0, warmupSamples = 0)
 
     /** Feeds heading = start − angle (right positive) at 50 Hz for [ms]; returns the last key. */
     private fun SteerLogic.hold(angle: Double, fromMs: Long, ms: Long, start: Double = 40.0): SteerDir {
@@ -67,7 +67,7 @@ class SteerLogicTest {
         l.update(40.0, 0)
         l.hold(5.0, 20, 20_000)
         assertEquals(5.0, l.angle, 1e-6)
-        l.hold(12.0, 20_020, 20_000)
+        l.hold(12.0, 20_020, 5_000)
         assertEquals(12.0, l.angle, 1e-6)
         assertEquals(SteerDir.RIGHT, l.dir)
     }
@@ -104,11 +104,33 @@ class SteerLogicTest {
     }
 
     @Test fun warmupIgnoresStartJump() {
-        val l = io.homewind.karoo.shift.SteerLogic(warmupMs = 1_500)
+        val l = io.homewind.karoo.shift.SteerLogic(warmupMs = 1_500, warmupSamples = 0)
         l.update(40.0, 0)
         assertEquals(SteerDir.NONE, l.update(20.0, 500)) // 20° jump while settling
         assertEquals(SteerDir.NONE, l.hold(0.0, 520, 1_200, start = 20.0))
         assertEquals(0.0, l.angle, 1e-6)
         assertEquals(SteerDir.RIGHT, l.hold(12.0, 1_720, 100, start = 20.0))
+    }
+
+    @Test fun stuckOffsetRecentres() {
+        val l = SteerLogic()
+        l.update(40.0, 0)
+        assertEquals(SteerDir.LEFT, l.hold(-12.0, 20, 7_000)) // held, not moving
+        assertEquals(SteerDir.NONE, l.hold(-12.0, 7_020, 2_000)) // after 8 s: new straight
+        assertEquals(0.0, l.angle, 1e-6)
+    }
+
+    @Test fun movingHoldStaysPressed() {
+        val l = SteerLogic()
+        l.update(40.0, 0)
+        var t = 20L
+        repeat(10) { i -> assertEquals(SteerDir.LEFT, l.hold(if (i % 2 == 0) -12.0 else -14.0, t, 1_000)); t += 1_000 }
+    }
+
+    @Test fun warmupNeedsSamples() {
+        val l = io.homewind.karoo.shift.SteerLogic(warmupMs = 0, warmupSamples = 5)
+        l.update(40.0, 0)
+        l.update(20.0, 2_000) // late, batched sample: still warm-up
+        assertEquals(0.0, l.angle, 1e-6)
     }
 }
