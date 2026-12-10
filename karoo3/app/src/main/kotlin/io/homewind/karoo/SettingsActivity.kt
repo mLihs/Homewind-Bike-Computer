@@ -226,16 +226,18 @@ class SettingsActivity : Activity() {
         // Test keys: every OBC key from here, with the log below on the same screen.
         root.addView(text("Test keys (sent to the connected app):", 13f, color = MUTED), block(top = 8))
         val tests = listOf(
-            listOf("▲ Up" to 0x10, "▼ Down" to 0x11, "◀ Left" to 0x12, "▶ Right" to 0x13),
+            listOf("▲\uFE0E Up" to 0x10, "▼\uFE0E Down" to 0x11, "◀\uFE0E Left" to 0x12, "▶\uFE0E Right" to 0x13),
             listOf("OK" to 0x14, "Back" to 0x15, "Menu" to 0x16, "Home" to 0x17),
-            listOf("Camera" to 0x40, "Steer ◀ 1 s" to -0x18, "Steer ▶ 1 s" to -0x19),
+            listOf("Camera" to 0x40, "Steer ◀\uFE0E 1 s" to -0x18, "Steer ▶\uFE0E 1 s" to -0x19),
         )
         for (row in tests) {
             val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             row.forEachIndexed { i, (label, code) ->
                 val b = button(label, primary = false) {
                     // Negative: steer key, held 1 s.
-                    if (code < 0) ShiftRuntime.tapButton(-code, holdMs = 1_000) else ShiftRuntime.tapButton(code)
+                    // While live steering runs it owns the steer keys; a test press would cut its hold.
+                    if (code < 0 && SteerRuntime.status.value.running) ShiftLog.d("steer test skipped: steering with the Karoo is running")
+                    else if (code < 0) ShiftRuntime.tapButton(-code, holdMs = 1_000) else ShiftRuntime.tapButton(code)
                 }.apply { textSize = 12f }
                 line.addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(4) })
             }
