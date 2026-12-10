@@ -137,8 +137,9 @@ object ShiftRuntime {
 
     private const val RELEASE_WAIT_MS = 300L
 
-    private fun startTarget(ctx: Context) {
+    private suspend fun startTarget(ctx: Context) {
         val p = synchronized(lock) { parts ?: createParts(ctx).also { parts = it } }
+        SteerRuntime.unblock() // steer keys work again after an earlier stop
         p.target.start()
     }
 

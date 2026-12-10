@@ -47,6 +47,9 @@ object SteerRuntime : SensorEventListener {
     private val keys = Mutex()
     private var held = SteerDir.NONE
 
+    /** True while [held] is a field tap's key (not the bar's); inside [keys] only. */
+    private var tapOwns = false
+
     /** Set by [releaseNow] (direct mode stopping); no new press until the sensor starts again. */
     private var blocked = false
 
@@ -115,6 +118,7 @@ object SteerRuntime : SensorEventListener {
                         else -> {
                             ShiftRuntime.sendFrame(ObcFrames.steer(dir, pressed = true))
                             held = dir
+                            tapOwns = true
                             true
                         }
                     }
@@ -122,8 +126,8 @@ object SteerRuntime : SensorEventListener {
                 if (!pressed) return@launch
                 delay(TAP_HOLD_MS)
                 keys.withLock {
-                    // Still ours (not released by releaseNow or replaced by the bar): let go.
-                    if (held == dir) release()
+                    // Still the tap's key (not released or taken over by the bar): let go.
+                    if (tapOwns && held == dir) release()
                 }
                 ShiftLog.d("steer key $dir held $TAP_HOLD_MS ms")
             } finally {
@@ -136,6 +140,11 @@ object SteerRuntime : SensorEventListener {
 
     /** BikeControl holds a steer key tap for 800 ms (own capture, 2026-12-10). */
     private const val TAP_HOLD_MS = 800L
+
+    /** Direct mode starts again: steer keys may press again (cleared by [releaseNow]). */
+    suspend fun unblock() {
+        keys.withLock { blocked = false }
+    }
 
     /** Direct mode is about to stop: let go of a held key while the app is still connected. */
     suspend fun releaseNow() {
@@ -218,6 +227,8 @@ object SteerRuntime : SensorEventListener {
             val (running, current) = synchronized(lock) { (thread != null) to session }
             if (from != null && from != current) return@withLock
             val target = if (!running || blocked) SteerDir.NONE else dir
+            // The bar decides from here on, also when it keeps the tap's key.
+            tapOwns = false
             if (target == held) return@withLock
             release()
             if (target != SteerDir.NONE) {
@@ -234,5 +245,6 @@ object SteerRuntime : SensorEventListener {
         ShiftRuntime.sendFrame(ObcFrames.steer(held, pressed = false))
         ShiftLog.d("steer: $held released")
         held = SteerDir.NONE
+        tapOwns = false
     }
 }
