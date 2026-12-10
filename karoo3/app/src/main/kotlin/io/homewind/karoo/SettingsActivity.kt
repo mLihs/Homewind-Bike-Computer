@@ -234,6 +234,24 @@ class SettingsActivity : Activity() {
             root.addView(steerStatus)
             root.addView(button("Set straight", primary = false) { SteerRuntime.setStraight() }, block(top = 6))
         }
+        // Test keys: every OBC key from here, with the log below on the same screen.
+        root.addView(text("Test keys (sent to the connected app):", 13f, color = MUTED), block(top = 8))
+        val tests = listOf(
+            listOf("▲ Up" to 0x10, "▼ Down" to 0x11, "◀ Left" to 0x12, "▶ Right" to 0x13),
+            listOf("OK" to 0x14, "Back" to 0x15, "Menu" to 0x16, "Home" to 0x17),
+            listOf("Camera" to 0x40, "Steer ◀ 1 s" to -0x18, "Steer ▶ 1 s" to -0x19),
+        )
+        for (row in tests) {
+            val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.forEachIndexed { i, (label, code) ->
+                val b = button(label, primary = false) {
+                    // Negative: steer key, held 1 s.
+                    if (code < 0) ShiftRuntime.tapButton(-code, holdMs = 1_000) else ShiftRuntime.tapButton(code)
+                }.apply { textSize = 12f }
+                line.addView(b, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(4) })
+            }
+            root.addView(line, block(top = 4))
+        }
         root.addView(text("Last OpenBikeControl messages (TX = sent to the app):", 13f, color = MUTED), block(top = 8))
         obcLog = text("", 11f, color = MUTED).apply { typeface = Typeface.MONOSPACE }
         root.addView(obcLog)
