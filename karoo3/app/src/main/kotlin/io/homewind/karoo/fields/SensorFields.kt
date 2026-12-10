@@ -11,7 +11,8 @@ import androidx.glance.ImageProvider
 import androidx.glance.layout.ContentScale
 import androidx.glance.LocalContext
 import androidx.glance.action.actionStartActivity
-import androidx.glance.action.clickable
+import io.homewind.karoo.ui.tap
+import io.homewind.karoo.ui.Taps
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -153,7 +154,7 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
         val trainer = Display.trainerBadge(state.hw)
         // Bottom padding 0: the line box of the 36 sp value already leaves about 8 dp under the digits,
         // so the visible gap at the bottom matches left and right.
-        Card(R.drawable.ic_fan, GREEN, "Homewind.io", modifier = GlanceModifier.clickable(actionStartActivity<QrActivity>()), bottom = 0.dp, config = config) {
+        Card(R.drawable.ic_fan, GREEN, "Homewind.io", modifier = GlanceModifier.tap(actionStartActivity<QrActivity>()), bottom = 0.dp, config = config) {
             val detail = buildList {
                 state.hw.apps?.let { add(if (it == 1) "1 app" else "$it apps") }
                 state.hw.trainer?.takeIf { it.mirror }?.name?.ifBlank { null }?.let { add(it) }

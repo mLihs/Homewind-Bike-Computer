@@ -12,7 +12,8 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
-import androidx.glance.action.clickable
+import io.homewind.karoo.ui.tap
+import io.homewind.karoo.ui.Taps
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
 import androidx.glance.appwidget.action.ActionCallback
@@ -100,7 +101,7 @@ class ObcKeysField(extension: String, private val kind: Kind) : DataTypeImpl(ext
 
     private suspend fun render(context: Context, config: ViewConfig, emitter: ViewEmitter, active: Boolean): Boolean {
         return try {
-            val result = glance.compose(context, DpSize.Unspecified) { Content(config, active) }
+            val result = glance.compose(context, DpSize.Unspecified) { Taps(!config.preview) { Content(config, active) } }
             emitter.updateView(result.remoteViews)
             true
         } catch (e: CancellationException) {
@@ -165,7 +166,7 @@ class ObcKeysField(extension: String, private val kind: Kind) : DataTypeImpl(ext
         val bg = if (active) key.color else key.color.copy(alpha = 0.25f)
         val fg = if (key.dark && active) Color.Black else Color.White
         Box(modifier = modifier.padding(2.dp)) {
-            Rounded(bg, GlanceModifier.fillMaxSize().clickable(tap), CONTROL_RADIUS) {
+            Rounded(bg, GlanceModifier.fillMaxSize().tap(tap), CONTROL_RADIUS) {
                 Text(
                     key.label,
                     style = TextStyle(color = ColorProvider(fg), fontSize = textSp.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),

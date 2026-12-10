@@ -1,7 +1,8 @@
 package io.homewind.karoo.fields
 
 import android.content.Context
-import androidx.glance.action.clickable
+import io.homewind.karoo.ui.tap
+import io.homewind.karoo.ui.Taps
 import androidx.glance.action.actionStartActivity
 import android.os.RemoteException
 import android.util.Log
@@ -129,13 +130,13 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
         state: HomewindRuntime.FieldState,
     ): Boolean {
         return try {
-            val result = glance.compose(context, DpSize.Unspecified) {
+            val result = glance.compose(context, DpSize.Unspecified) { Taps(!config.preview) {
                 // Wi-Fi off (the Karoo turns it off at ride start): a tap opens [WifiActivity], the same way the Apps field opens the QR code.
                 val base = GlanceModifier.fillMaxSize()
-                Rounded(BACKGROUND, if (state.link == Link.WIFI_OFF) base.clickable(actionStartActivity<WifiActivity>()) else base) {
+                Rounded(BACKGROUND, if (state.link == Link.WIFI_OFF) base.tap(actionStartActivity<WifiActivity>()) else base) {
                     if (state.link != Link.CONNECTED) LinkBlock(state) else Content(config, state)
                 }
-            }
+            } }
             emitter.updateView(result.remoteViews)
             true
         } catch (e: CancellationException) {

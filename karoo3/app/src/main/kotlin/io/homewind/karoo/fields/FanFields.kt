@@ -6,7 +6,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
-import androidx.glance.action.clickable
+import io.homewind.karoo.ui.tap
+import io.homewind.karoo.ui.Taps
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
@@ -135,7 +136,7 @@ class ModeField(extension: String) : FanField(extension, "homewind-mode") {
         Card(
             R.drawable.ic_fan, GREEN, "Mode",
             background = CONTROL,
-            modifier = GlanceModifier.clickable(actionRunCallback<ModeAction>()),
+            modifier = GlanceModifier.tap(actionRunCallback<ModeAction>()),
             config = config,
         ) {
             Row(modifier = GlanceModifier.fillMaxWidth()) {

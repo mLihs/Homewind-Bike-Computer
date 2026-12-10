@@ -17,7 +17,8 @@ import androidx.glance.LocalContext
 import androidx.glance.action.Action
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionStartActivity
-import androidx.glance.action.clickable
+import io.homewind.karoo.ui.tap
+import io.homewind.karoo.ui.Taps
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
 import androidx.glance.appwidget.action.ActionCallback
@@ -99,7 +100,7 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
     /** Draws [state]; false when the Karoo is gone and the view should stop. */
     private suspend fun render(context: Context, config: ViewConfig, emitter: ViewEmitter, state: ShiftState): Boolean {
         return try {
-            val result = glance.compose(context, DpSize.Unspecified) { Content(config, state) }
+            val result = glance.compose(context, DpSize.Unspecified) { Taps(!config.preview) { Content(config, state) } }
             emitter.updateView(result.remoteViews)
             true
         } catch (e: CancellationException) {
@@ -143,7 +144,7 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
     @Composable
     private fun StateLabel(state: ShiftState, modifier: GlanceModifier) {
         // Wi-Fi off: a tap on the text opens WifiActivity (turns Wi-Fi on), as on the other fields.
-        val tappable = if (state.kind == ShiftState.Kind.NO_WIFI) modifier.clickable(actionStartActivity<WifiActivity>()) else modifier
+        val tappable = if (state.kind == ShiftState.Kind.NO_WIFI) modifier.tap(actionStartActivity<WifiActivity>()) else modifier
         Column(
             modifier = tappable.padding(horizontal = 2.dp, vertical = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -173,7 +174,7 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
     @Composable
     private fun ShiftKey(icon: Int, action: Action, modifier: GlanceModifier, active: Boolean) {
         Box(modifier = modifier.padding(2.dp)) {
-            Rounded(CONTROL, GlanceModifier.fillMaxSize().clickable(action), CONTROL_RADIUS) {
+            Rounded(CONTROL, GlanceModifier.fillMaxSize().tap(action), CONTROL_RADIUS) {
                 Image(
                     provider = ImageProvider(icon),
                     contentDescription = null,

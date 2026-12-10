@@ -14,6 +14,8 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.action.Action
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
@@ -191,7 +193,7 @@ internal fun Dots(hw: HomewindState) {
 
 @Composable
 internal fun ModeButton(hw: HomewindState, modifier: GlanceModifier) {
-    Rounded(CONTROL, modifier.height(28.dp).clickable(actionRunCallback<ModeAction>()), CONTROL_RADIUS) {
+    Rounded(CONTROL, modifier.height(28.dp).tap(actionRunCallback<ModeAction>()), CONTROL_RADIUS) {
         Text(modeLabel(hw), style = bold(14), maxLines = 1)
     }
 }
@@ -201,7 +203,7 @@ internal fun ModeButton(hw: HomewindState, modifier: GlanceModifier) {
 internal fun Key(icon: Int, action: Action, modifier: GlanceModifier, enabled: Boolean = true) {
     Box(modifier = modifier.padding(2.dp)) {
         val base = GlanceModifier.fillMaxSize()
-        Rounded(CONTROL, if (enabled) base.clickable(action) else base, CONTROL_RADIUS) {
+        Rounded(CONTROL, if (enabled) base.tap(action) else base, CONTROL_RADIUS) {
             Image(
                 provider = ImageProvider(icon),
                 contentDescription = null,
@@ -225,6 +227,23 @@ internal fun BadgeChip(label: String, badge: Badge) {
             Text(label, style = TextStyle(color = ColorProvider(Color.Black), fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
         }
     }
+}
+
+/**
+ * False while the Karoo shows the field as a preview (field picker, page editor): taps must
+ * reach the Karoo there (select, remove a field), so no field action is attached.
+ */
+internal val LocalTapsEnabled = staticCompositionLocalOf { true }
+
+/** [clickable] only outside previews; use this for every field action. */
+@Composable
+internal fun GlanceModifier.tap(action: Action): GlanceModifier =
+    if (LocalTapsEnabled.current) clickable(action) else this
+
+/** Field content with taps on (ride) or off (preview). */
+@Composable
+internal fun Taps(enabled: Boolean, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalTapsEnabled provides enabled) { content() }
 }
 
 /** Coloured background with rounded corners (Glance cornerRadius, Android 12+; Karoo 3 runs Android 12). */
