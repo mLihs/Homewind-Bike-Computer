@@ -522,9 +522,6 @@ object HomewindRuntime {
         }
     }
 
-    /** True while the demo ride or Homewind Light's engine is the running source. */
-    fun localRunning(): Boolean = local != null
-
     /**
      * Runs a plus, minus or mode press on the running local source (demo ride or Homewind Light)
      * and shows the result at once. False when none runs.
