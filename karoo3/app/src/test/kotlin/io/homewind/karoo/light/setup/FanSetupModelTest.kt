@@ -12,12 +12,13 @@ import org.junit.Test
 /** Fans screen without a draft: every action is one save; only a brand switch with fans asks first. */
 class FanSetupModelTest {
     private val saves = ArrayList<Pair<FanBrand, List<FanConfig?>>>()
-    private var storedNow: List<FanConfig?> = emptyList()
-    private val a = FanConfig("A", "zhimi.fan.za5", "192.168.1.50", "a".repeat(32), id = "111")
+        private val a = FanConfig("A", "zhimi.fan.za5", "192.168.1.50", "a".repeat(32), id = "111")
     private val b = FanConfig("B", "dmaker.fan.p5", "192.168.1.60", "b".repeat(32), id = "222")
 
+    private val baselines = ArrayList<List<FanConfig?>>()
+
     private fun model(vararg fans: FanConfig?) =
-        FanSetupModel(FanBrand.XIAOMI, fans.toList(), { storedNow }) { brand, list -> saves += brand to list; storedNow = list }
+        FanSetupModel(FanBrand.XIAOMI, fans.toList()) { brand, list, baseline -> saves += brand to list; baselines += baseline }
 
     @Test
     fun everyActionIsSavedAtOnce() {
@@ -75,10 +76,24 @@ class FanSetupModelTest {
     @Test
     fun anAddressTheEngineFoundMeanwhileIsKept() {
         val m = model(a, b)
-        storedNow = listOf(a.copy(ip = "192.168.1.99"), b, null, null) // the engine found A at a new address
         m.setEnabled(1, false)
-        assertEquals("192.168.1.99", saves.last().second[0]!!.ip)
+        assertEquals(listOf(a, b, null, null), baselines.last()) // the saver gets the list the change was made from
+        // The saver (off the main thread) merges the address the engine found and reports what it stored.
+        val stored = listOf(a.copy(ip = "192.168.1.99"), b, null, null)
+        val merged = io.homewind.karoo.light.fan.FanDrivers.mergeFoundIps(saves.last().second, baselines.last(), stored)
+        assertEquals("192.168.1.99", merged[0]!!.ip)
+        m.adopt(saves.last().second, merged)
         assertEquals("192.168.1.99", m[0]!!.ip)
+        assertFalse(m[1]!!.enabled)
+        // The next action starts from the adopted list.
+        m.remove(1)
+        assertEquals(merged, baselines.last())
+        // A list changed here meanwhile is not touched by an older save's result.
+        val sent = saves.last().second
+        m.edit(0, "Renamed", "192.168.1.7")
+        m.adopt(sent, sent.map { it?.copy(ip = "192.168.1.50") })
+        assertEquals("Renamed", m[0]!!.name)
+        assertEquals("192.168.1.7", m[0]!!.ip)
     }
 
     @Test

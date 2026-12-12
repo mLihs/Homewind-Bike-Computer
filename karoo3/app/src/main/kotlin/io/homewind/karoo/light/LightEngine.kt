@@ -514,23 +514,102 @@ class StreamStats(private val name: String, private val periodMs: Long = 60_000L
  * The one on/off switch of fan control (field "Fans on/off", bonus action). OFF: the fans go off
  * at once and stay off. ON: normal control, during a ride. Every new ride starts with ON, so a
  * switch left OFF cannot be forgotten.
+ *
+ * An OFF set during a ride is persisted ([saveOffInRide]) until that ride ends: if the process
+ * dies and restarts while the ride is still recorded, the first ride state finds the marker and
+ * the switch stays OFF instead of counting the restart as a new ride.
  */
-class FanSwitch {
+class FanSwitch(
+    /** True when the rider had switched OFF in a ride that had not ended when the process stopped. */
+    private var loadOffInRide: () -> Boolean = { false },
+    private var saveOffInRide: (Boolean) -> Unit = {},
+) {
     private val _on = kotlinx.coroutines.flow.MutableStateFlow(true)
     val on: kotlinx.coroutines.flow.StateFlow<Boolean> get() = _on
     private var recording = false
+    private var firstRideState = true
+
+    /** Where the "OFF in this ride" marker lives; set before the first ride state arrives. */
+    @Synchronized
+    fun bind(load: () -> Boolean, save: (Boolean) -> Unit) {
+        loadOffInRide = load
+        saveOffInRide = save
+    }
 
     /** Flips the switch; returns the new state. */
     @Synchronized
     fun toggle(): Boolean {
         _on.value = !_on.value
+        saveOffInRide(!_on.value && recording)
         return _on.value
     }
 
-    /** Ride state from the Karoo: recording or paused = true. A ride that starts sets the switch to ON. */
+    /**
+     * Ride state from the Karoo: recording or paused = true. A ride that starts sets the switch
+     * to ON; the first state after a process start that says "recording" with the marker set is
+     * the same ride going on, and the switch stays OFF. The marker is cleared when the ride ends.
+     */
     @Synchronized
     fun onRide(nowRecording: Boolean) {
-        if (nowRecording && !recording) _on.value = true
+        val first = firstRideState
+        firstRideState = false
+        if (nowRecording && !recording) {
+            if (first && loadOffInRide()) {
+                _on.value = false
+            } else {
+                _on.value = true
+                saveOffInRide(false)
+            }
+        } else if (!nowRecording && (recording || first)) {
+            saveOffInRide(false)
+        }
         recording = nowRecording
+    }
+}
+
+/**
+ * Runs saves one after the other and merges saves that come in quick succession: while one
+ * runs (or within [settleMs] of being asked), only the newest item is kept, and every caller
+ * hears the result of the save that covered its item. [merge] makes the item to save from a
+ * waiting one and the newer one that replaces it (default: the newer one as it is).
+ */
+class SaveCoalescer<T>(
+    private val scope: CoroutineScope,
+    private val settleMs: Long = 300L,
+    private val merge: (waiting: T, newer: T) -> T = { _, newer -> newer },
+    private val save: suspend (T) -> Boolean,
+) {
+    private class Pending<T>(val item: T, val done: List<(Boolean) -> Unit>)
+
+    private val lock = Any()
+    private var pending: Pending<T>? = null
+    private var running = false
+
+    fun submit(item: T, done: (Boolean) -> Unit = {}) {
+        synchronized(lock) {
+            val waiting = pending
+            pending = Pending(if (waiting == null) item else merge(waiting.item, item), waiting?.done.orEmpty() + done)
+            if (running) return
+            running = true
+        }
+        scope.launch {
+            while (true) {
+                delay(settleMs) // quick follow-ups join this save
+                val next = synchronized(lock) {
+                    val p = pending
+                    pending = null
+                    if (p == null) running = false
+                    p
+                } ?: break
+                val ok = try {
+                    save(next.item)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    false
+                }
+                next.done.forEach { runCatching { it(ok) } }
+            }
+        }
     }
 }

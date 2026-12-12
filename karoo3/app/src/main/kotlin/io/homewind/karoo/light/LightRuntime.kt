@@ -62,8 +62,6 @@ object LightRuntime {
      */
     private const val OFF_WINDOW_MS = 15 * 60_000L
 
-    /** How long Save waits for the old list's fans before their OFF becomes an owed one. */
-    private const val SAVE_OFF_MS = 4_000L
     private const val ALERT_GAP_MS = 5 * 60_000L
 
     private val dispatcher = Executors.newSingleThreadExecutor { r -> Thread(r, "homewind-light").apply { isDaemon = true } }.asCoroutineDispatcher()
@@ -118,6 +116,9 @@ object LightRuntime {
         return on
     }
 
+    /** A ride is being recorded (or paused). */
+    val riding: Boolean get() = recording
+
     /** The engine runs, a ride is recorded and the switch is on: the fans are being controlled. */
     val controlling: Boolean get() = synchronized(lock) { engine?.fansPresent == true } && recording && fanSwitch.on.value
     @Volatile private var firstRideStateSeen = false
@@ -138,7 +139,12 @@ object LightRuntime {
     }
 
     private fun init(context: Context) {
-        if (appContext == null) appContext = context.applicationContext
+        if (appContext == null) {
+            val app = context.applicationContext
+            appContext = app
+            // "OFF in this ride" outlives a process kill, so a restart mid-ride keeps the switch OFF.
+            fanSwitch.bind({ Prefs.lightFansOffInRide(app) }, { Prefs.setLightFansOffInRide(app, it) })
+        }
         if (LightLog.sink == null) LightLog.sink = { Log.d(TAG, it) }
     }
 
@@ -475,26 +481,42 @@ object LightRuntime {
         }
     }
 
+    private class FanSave(val app: Context, val brand: FanBrand, val fans: List<FanConfig?>, val baseline: List<FanConfig?>)
+
+    /**
+     * Saves of the Fans screen, one after the other; quick follow-ups (several taps) become one
+     * save, which keeps the baseline of the first of them: the list the store still holds.
+     */
+    private val saves = SaveCoalescer<FanSave>(
+        scope,
+        merge = { waiting, newer -> if (waiting.brand == newer.brand) FanSave(newer.app, newer.brand, newer.fans, waiting.baseline) else newer },
+    ) { s ->
+        // An address the engine found meanwhile is kept unless these changes touched it (reads the store: off the main thread).
+        val now = FanStore.load(s.app)
+        val merged = if (now.brand == s.brand) FanDrivers.mergeFoundIps(s.fans, s.baseline, now.fans) else s.fans
+        lastStored = merged
+        saveFans(s.app, s.brand, merged)
+    }
+    @Volatile private var lastStored: List<FanConfig?> = emptyList()
+
     /**
      * [saveFans] that outlives the screen it was started from: a change made just before the Fans
-     * screen closes is still written. [done] is called on the main thread.
+     * screen closes is still written. [baseline]: the list the change was made from. [done] is
+     * called on the main thread with the result and the list that was stored.
      */
-    fun saveFansDetached(context: Context, brand: FanBrand, fans: List<FanConfig?>, done: (Boolean) -> Unit) {
-        val app = context.applicationContext
-        scope.launch {
-            val ok = try {
-                saveFans(app, brand, fans)
-            } catch (e: Exception) {
-                Log.e(TAG, "fan setup save failed", e)
-                false
-            }
-            android.os.Handler(android.os.Looper.getMainLooper()).post { done(ok) }
+    fun saveFansDetached(context: Context, brand: FanBrand, fans: List<FanConfig?>, baseline: List<FanConfig?>, done: (Boolean, List<FanConfig?>) -> Unit) {
+        val item = FanSave(context.applicationContext, brand, fans, baseline)
+        saves.submit(item) { ok ->
+            val stored = lastStored // the save that covered this change
+            android.os.Handler(android.os.Looper.getMainLooper()).post { done(ok, stored) }
         }
     }
 
     /**
      * Save of the fan setup: brand and list in one commit, then the running engine gets a driver
-     * for the new list (the old fans are switched off first). False when the write failed.
+     * for the new list. Fans that stay in the list keep running: there is no OFF round for them,
+     * the new driver just gets the current target. Only fans that left the list or were switched
+     * off in it get an OFF (owed, with retries). False when the write failed.
      */
     suspend fun saveFans(context: Context, brand: FanBrand, fans: List<FanConfig?>): Boolean = withContext(dispatcher) {
         val app = context.applicationContext
@@ -507,16 +529,11 @@ object LightRuntime {
                 // Pause: no commands reach the old driver from here on.
                 e.setDriver(null, emptySet())
                 e.drain()
-                if (old != null) {
-                    val off = !wereOn || (WifiWatcher.up.value && FanOff.send(old, SAVE_OFF_MS))
-                    old.stop()
-                    // Fans that left the list and did not acknowledge (or Wi-Fi is down): their OFF stays
-                    // owed, sent from the old entries. Fans still in the list get the engine's target.
-                    val gone = oldConfig?.let { FanStore.Stored(it.brand, FanDrivers.removed(it.brand, it.fans, brand, fans)) }
-                    if (!off && gone != null && gone.driven.isNotEmpty()) {
-                        LightLog.d("OFF is owed to ${gone.driven.size} removed fan(s)")
-                        scope.launch { owedOff(app, null, gone, clearFlag = false) }
-                    }
+                old?.stop()
+                val gone = oldConfig?.let { FanStore.Stored(it.brand, FanDrivers.removed(it.brand, it.fans, brand, fans)) }
+                if (wereOn && gone != null && gone.driven.isNotEmpty()) {
+                    LightLog.d("OFF to ${gone.driven.size} fan(s) that left the list")
+                    scope.launch { owedOff(app, null, gone, clearFlag = false) }
                 }
                 val config = FanStore.load(app)
                 val d = buildDriver(app, config)
@@ -525,7 +542,8 @@ object LightRuntime {
                         driver = d?.first
                         driverConfig = config.takeIf { d != null }
                         e.setDriver(d?.first, d?.second.orEmpty())
-                        if (wereOn && d != null) e.assumeFansRunning() // kept fans may still run: off unless the logic wants them
+                        // Fans that stayed keep running: with a target they get it again (no gap), without one they go off.
+                        if (wereOn && d != null) e.assumeFansRunning()
                         if (d != null) Prefs.setLightEngineActive(app, true)
                     } else {
                         d?.first?.stop()

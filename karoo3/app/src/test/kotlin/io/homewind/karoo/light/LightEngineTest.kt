@@ -386,6 +386,107 @@ class LightEngineTest {
         assertTrue(sw.on.value)
     }
 
+    /** Review: a process death mid-ride after the rider switched OFF must not switch the fans back on. */
+    @Test
+    fun switchedOffSurvivesAProcessRestartInTheSameRide() {
+        var marker = false
+        val saved = ArrayList<Boolean>()
+        fun newProcess() = FanSwitch({ marker }, { marker = it; saved += it })
+        val first = newProcess()
+        first.onRide(true)
+        assertFalse(first.toggle())
+        assertTrue(marker) // persisted at the moment of switching off
+        // The process dies and restarts; the Karoo still records.
+        val second = newProcess()
+        second.onRide(true)
+        assertFalse(second.on.value)
+        second.onRide(true) // paused / resumed
+        assertFalse(second.on.value)
+        // Switching on again clears the marker; so does the end of the ride.
+        assertTrue(second.toggle())
+        assertFalse(marker)
+        second.toggle()
+        assertTrue(marker)
+        second.onRide(false)
+        assertFalse(marker)
+        second.onRide(true) // a new ride: ON
+        assertTrue(second.on.value)
+
+        // Restart after the ride ended in between (first state Idle): the marker is cleared, the next ride starts ON.
+        marker = true
+        val third = newProcess()
+        third.onRide(false)
+        assertFalse(marker)
+        third.onRide(true)
+        assertTrue(third.on.value)
+        // OFF outside a ride is not carried into a ride or a restart.
+        val fourth = newProcess()
+        fourth.onRide(false)
+        fourth.toggle()
+        assertFalse(marker)
+        // With bind() as the runtime uses it.
+        val bound = FanSwitch()
+        marker = true
+        bound.bind({ marker }, { marker = it })
+        bound.onRide(true)
+        assertFalse(bound.on.value)
+    }
+
+    /** Review: a save during a ride must not blip the fans that stay in the list. */
+    @Test
+    fun aNewDriverAfterASaveGetsTheTargetWithoutAnOffRound() {
+        sensors.hr(150)
+        tick(6)
+        val second = FakeDriver()
+        engine.setDriver(null, emptySet()) // paused for the swap
+        tick()
+        engine.setDriver(second, setOf(0, 1))
+        engine.assumeFansRunning()
+        tick(10)
+        assertEquals(listOf(FakeDriver.Call(true, 79, false)), second.calls.toList()) // the target again, no OFF
+        assertTrue(driver.calls.none { !it.on }) // and none to the old driver's fans either
+        // Without a reason to run (HR gone) the kept fans do go off.
+        val third = FakeDriver()
+        sensors.hr(null)
+        engine.setDriver(third, setOf(0, 1))
+        engine.assumeFansRunning()
+        tick(10)
+        assertTrue(third.calls.isNotEmpty() && third.calls.none { it.on })
+    }
+
+    @Test
+    fun rapidSavesBecomeOneAndEveryCallerHearsTheResult() = runBlocking {
+        val savedItems = CopyOnWriteArrayList<Int>()
+        val results = CopyOnWriteArrayList<Pair<Int, Boolean>>()
+        val c = SaveCoalescer<Int>(scope, settleMs = 50) { item ->
+            kotlinx.coroutines.delay(100)
+            savedItems += item
+            item != 13
+        }
+        for (i in 1..5) c.submit(i) { ok -> results += i to ok } // five quick taps
+        kotlinx.coroutines.delay(600)
+        assertEquals(listOf(5), savedItems.toList()) // one save, the newest list
+        assertEquals(5, results.size)
+        assertTrue(results.all { it.second })
+        // A change that arrives while a save runs is saved after it, not lost.
+        c.submit(6)
+        kotlinx.coroutines.delay(80)
+        c.submit(7)
+        c.submit(13) { ok -> results += 13 to ok }
+        kotlinx.coroutines.delay(700)
+        assertEquals(listOf(5, 6, 13), savedItems.toList())
+        assertEquals(13 to false, results.last())
+        c.submit(8)
+        kotlinx.coroutines.delay(400)
+        assertEquals(8, savedItems.last())
+        // merge: what the waiting change started from is kept (here: the first of the merged items, times 100).
+        val merged = CopyOnWriteArrayList<Int>()
+        val m = SaveCoalescer<Int>(scope, settleMs = 50, merge = { waiting, newer -> waiting / 100 * 100 + newer % 100 }) { merged += it; true }
+        m.submit(101); m.submit(202); m.submit(303)
+        kotlinx.coroutines.delay(300)
+        assertEquals(listOf(103), merged.toList())
+    }
+
     @Test
     fun aRideStartingWithFansLeftRunningAndNoHeartRateSwitchesThemOff() {
         riding = false
