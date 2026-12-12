@@ -323,14 +323,16 @@ class LightEngineTest {
     // ---- Review M3: a stream that stops delivering -------------------------------------------------
 
     @Test
-    fun aHeartRateStreamThatGoesQuietCountsAsLost() {
+    fun theStreamStateDecidesLossAndAQuietStreamOnlyAfterTheBackstop() {
         sensors.hr(150)
         tick(6)
         assertTrue(engine.state().targetOn)
-        sensors.quiet["hr"] = now // still "Streaming", but no more events
-        tick(5)
-        assertTrue(engine.state().targetOn) // up to 5 s old is fine
-        tick(8)
+        // Still "Streaming" but no new events (a steady value): nothing happens for 30 s.
+        sensors.quiet["hr"] = now
+        tick(29)
+        assertTrue(engine.state().targetOn)
+        assertEquals(150, engine.state().heartRate)
+        tick(8) // backstop: 30 s without any event, then the fail-safe check
         assertFalse(engine.state().targetOn)
         assertNull(engine.state().heartRate)
         assertEquals(FakeDriver.Call(false, 0, true), driver.last)
@@ -338,23 +340,48 @@ class LightEngineTest {
         sensors.quiet.remove("hr")
         tick(5)
         assertTrue(engine.state().targetOn)
+        // The Karoo says Searching: lost at once (Pure checks the fail-safe every 5 s).
+        sensors.hr(null)
+        tick(6)
+        assertFalse(engine.state().targetOn)
+        assertEquals(Link.NO_HR, engine.link())
     }
 
     @Test
-    fun aPowerStreamThatGoesQuietTurnsStaleAndHybridRunsAsSmart() {
+    fun powerLossByStreamStateAtOnceAndByQuietStreamAfterTheBackstop() {
         store.value = LightSettings(FanMode.HYBRID, HrRange(110, 170), 0, 250)
         sensors.hr(120)
         sensors.power(250)
         tick(30)
         assertEquals(FanMode.HYBRID, engine.state().effective)
+        // Steady ERG power without new events: still Hybrid after 29 s.
         sensors.quiet["pw"] = now
-        tick(5)
+        tick(29)
         assertEquals(FanMode.HYBRID, engine.state().effective)
-        tick(6) // 5 s without events, then the 3 s of the logic
+        tick(6) // 30 s without events, then the 3 s of the logic
         assertEquals(FanMode.SMART, engine.state().effective)
         sensors.quiet.remove("pw")
         tick(2)
         assertEquals(FanMode.HYBRID, engine.state().effective)
+        // Searching: stale after the logic's 3 s.
+        sensors.pw = SensorReading(StreamStatus.SEARCHING)
+        tick(5)
+        assertEquals(FanMode.SMART, engine.state().effective)
+    }
+
+    @Test
+    fun streamIntervalStatsGiveOneLinePerPeriod() {
+        val stats = StreamStats("HEART_RATE", periodMs = 10_000)
+        var t = 1_000L
+        val lines = ArrayList<String>()
+        for (gap in listOf(1000L, 1000, 1000, 4000, 1000, 1000, 1000, 1000)) {
+            stats.event(t)?.let { lines += it }
+            t += gap
+        }
+        stats.event(t)?.let { lines += it }
+        assertEquals(listOf("stream HEART_RATE interval: 7 intervals, min 1000 ms, avg 1428 ms, max 4000 ms"), lines) // after 10 s
+        stats.reset()
+        assertNull(stats.event(t + 50_000)) // the gap across a loss is not an interval
     }
 
     // ---- Review I1 / M2: the OFF that is owed --------------------------------------------------------

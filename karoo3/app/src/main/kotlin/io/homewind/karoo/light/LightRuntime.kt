@@ -357,8 +357,11 @@ object LightRuntime {
         consumers = emptyList()
     }
 
-    private fun stream(k: KarooSystemService, type: String, field: String, set: (SensorReading) -> Unit): String =
-        k.addConsumer<OnStreamState>(OnStreamState.StartStreaming(type)) { event ->
+    private fun stream(k: KarooSystemService, type: String, field: String, set: (SensorReading) -> Unit): String {
+        // Interval between Streaming events, logged once a minute (maintainer test: stream rate).
+        val stats = StreamStats(type.removePrefix("TYPE_").removeSuffix("_ID"))
+        return k.addConsumer<OnStreamState>(OnStreamState.StartStreaming(type)) { event ->
+            if (event.state is StreamState.Streaming) stats.event(SystemClock.elapsedRealtime())?.let { LightLog.d(it) } else stats.reset()
             set(
                 when (val s = event.state) {
                     // Stamped with the engine's clock: a stream that stops delivering counts as lost after a few seconds.
@@ -373,6 +376,7 @@ object LightRuntime {
                 },
             )
         }
+    }
 
     private fun onProfile(p: RiderProfile) {
         _profile.value = p

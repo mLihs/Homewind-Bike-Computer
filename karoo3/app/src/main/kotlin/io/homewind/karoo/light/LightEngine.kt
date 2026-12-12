@@ -19,7 +19,10 @@ import io.homewind.karoo.light.logic.FanStatus
 import io.homewind.karoo.light.logic.HrRange
 import io.homewind.karoo.light.logic.HybridBlock
 import io.homewind.karoo.light.logic.StopRamp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -40,7 +43,7 @@ data class SensorReading(
 ) {
     val streaming: Boolean get() = status == StreamStatus.STREAMING && value != null
 
-    /** Streaming, and the last event is not older than [LightEngine.STREAM_STALE_MS]: a stream that went quiet counts as lost. */
+    /** Streaming, and (backstop) the last event is not older than [LightEngine.STREAM_STALE_MS]. */
     fun live(nowMs: Long): Boolean = streaming && nowMs - atMs <= LightEngine.STREAM_STALE_MS
 
     /** A source is set up on the Karoo; null while no stream state arrived yet. */
@@ -160,7 +163,16 @@ class LightEngine(
             for (s in sendQueue) {
                 sending.withLock {
                     if (s.driver !== activeDriver) return@withLock
-                    val ok = withTimeoutOrNull(APPLY_TIMEOUT_MS) { s.driver.apply(s.command.pct, s.command.on, s.command.force) } ?: false
+                    val ok = try {
+                        withTimeoutOrNull(APPLY_TIMEOUT_MS) { s.driver.apply(s.command.pct, s.command.on, s.command.force) } ?: false
+                    } catch (e: CancellationException) {
+                        // A driver that was stopped under the call: this command is lost, the sender goes on.
+                        if (!currentCoroutineContext().isActive) throw e
+                        false
+                    } catch (e: Exception) {
+                        LightLog.d("fan command failed: ${e.javaClass.simpleName}")
+                        false
+                    }
                     // Only the newest OFF counts: an ON queued meanwhile leaves the fans possibly running.
                     if (!s.command.on && ok && s.seq == lastQueuedSeq) offConfirmed = true
                 }
@@ -212,8 +224,9 @@ class LightEngine(
         val power = sensors.power()
         val cadence = sensors.cadence()
 
-        // The latest value of each stream is sampled once a second. A stream without an event for
-        // STREAM_STALE_MS is lost: HR goes the fail-safe way, power turns stale (BIKE_STALE_MS later).
+        // The latest value of each stream is sampled once a second. The stream state decides loss
+        // (not Streaming = lost at once); a Streaming stream without any event for STREAM_STALE_MS
+        // is lost as well: HR goes the fail-safe way, power turns stale (BIKE_STALE_MS later).
         val hrLive = hr.live(now)
         if (hrLive) {
             control.onHeartRate(hr.value!!)
@@ -380,8 +393,14 @@ class LightEngine(
         /** Time the sensors get to deliver before fans left running are switched off. */
         const val RECONCILE_MS = 5_000L
 
-        /** A stream without an event for this long counts as lost (the Karoo delivers about once a second). */
-        const val STREAM_STALE_MS = 5_000L
+        /**
+         * Backstop only: the Karoo's stream state (Searching, NotAvailable, Idle) decides when a
+         * sensor is lost. A stream that still says Streaming but has delivered no event for this
+         * long counts as lost too. Long on purpose: karoo-ext does not promise an event while the
+         * value is unchanged. May be lowered once the measured event interval is known (the log
+         * line "stream … interval" of [StreamStats]).
+         */
+        const val STREAM_STALE_MS = 30_000L
     }
 }
 
@@ -413,4 +432,50 @@ object FanOff {
         @Suppress("UNREACHABLE_CODE")
         false
     } ?: false
+}
+
+/**
+ * Measures how often a Karoo stream delivers events: one log line per minute with the number of
+ * events and the shortest, average and longest interval. For the maintainer test (is an event
+ * delivered while the value does not change?) and for setting [LightEngine.STREAM_STALE_MS].
+ */
+class StreamStats(private val name: String, private val periodMs: Long = 60_000L) {
+    private var last = 0L
+    private var periodStart = 0L
+    private var count = 0
+    private var min = Long.MAX_VALUE
+    private var max = 0L
+    private var sum = 0L
+
+    /** Notes an event at [nowMs]; returns the log line when a period is over, else null. */
+    @Synchronized
+    fun event(nowMs: Long): String? {
+        if (periodStart == 0L) periodStart = nowMs
+        if (last != 0L) {
+            val d = nowMs - last
+            count++
+            sum += d
+            if (d < min) min = d
+            if (d > max) max = d
+        }
+        last = nowMs
+        if (nowMs - periodStart < periodMs || count == 0) return null
+        val line = "stream $name interval: $count intervals, min $min ms, avg ${sum / count} ms, max $max ms"
+        periodStart = nowMs
+        count = 0
+        min = Long.MAX_VALUE
+        max = 0L
+        sum = 0L
+        return line
+    }
+
+    @Synchronized
+    fun reset() {
+        last = 0L
+        periodStart = 0L
+        count = 0
+        min = Long.MAX_VALUE
+        max = 0L
+        sum = 0L
+    }
 }

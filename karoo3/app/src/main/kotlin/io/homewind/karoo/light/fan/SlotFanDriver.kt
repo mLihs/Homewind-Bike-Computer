@@ -98,10 +98,11 @@ internal class SlotFanDriver(
     }
 
     override suspend fun apply(targetPct: Int, on: Boolean, force: Boolean): Boolean {
-        if (stopped) return false
         val t = Target(on, if (on) targetPct else 0)
-        target = t
         return inCall {
+            // Checked inside the call count: stop() waits for counted calls before it closes the threads.
+            if (stopped) return false
+            target = t
             withContext(executor) {
                 slots.filterNotNull().map { s -> async { s.mutex.withLock { send(s, t, force) } } }.awaitAll().all { it }
             }
@@ -188,8 +189,8 @@ internal class SlotFanDriver(
 
     override suspend fun test(slot: Int): FanTestResult {
         val s = slots.getOrNull(slot) ?: return FanTestResult(false, "No fan in this slot")
-        if (stopped) return FanTestResult(false, "Stopped")
         return inCall {
+            if (stopped) return FanTestResult(false, "Stopped")
             withContext(executor) {
             s.mutex.withLock {
                 val wasLost = s.reachable == false
