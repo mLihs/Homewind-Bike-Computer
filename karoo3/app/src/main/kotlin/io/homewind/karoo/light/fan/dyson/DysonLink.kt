@@ -5,6 +5,7 @@ import io.homewind.karoo.light.fan.FanErr
 import io.homewind.karoo.light.fan.FanLink
 import io.homewind.karoo.light.fan.FanTestResult
 import io.homewind.karoo.light.fan.LightNet
+import io.homewind.karoo.light.fan.isIpv4
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
@@ -92,6 +93,7 @@ internal class DysonLink(
     override fun connect(): FanErr? {
         if (connected()) return null
         dropSocket()
+        if (!isIpv4(address)) return FanErr.UNREACHABLE // no address yet: not found on the network so far
         val s = try {
             net.tcpSocket().also {
                 it.tcpNoDelay = true
@@ -215,7 +217,9 @@ internal class DysonLink(
     }
 
     override fun check(): FanTestResult {
-        val err = connect()
+        var err = connect()
+        // No address yet (added from the account) or a new one: search the fan with mDNS.
+        if ((err == FanErr.UNREACHABLE || err == FanErr.TIMEOUT) && locate() != null) err = connect()
         return when (err) {
             null -> FanTestResult(true, "Connected", address)
             FanErr.AUTH -> FanTestResult(false, "Credential rejected", address)

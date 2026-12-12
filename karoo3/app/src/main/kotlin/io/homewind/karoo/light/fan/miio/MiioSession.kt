@@ -5,6 +5,7 @@ import io.homewind.karoo.light.fan.FanErr
 import io.homewind.karoo.light.fan.FanLink
 import io.homewind.karoo.light.fan.FanTestResult
 import io.homewind.karoo.light.fan.LightNet
+import io.homewind.karoo.light.fan.isIpv4
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -77,7 +78,10 @@ class MiioSession(
 
     private fun socket(): DatagramSocket = socket ?: net.udpSocket().also { socket = it }
 
-    private fun address(): InetSocketAddress = InetSocketAddress(InetAddress.getByName(ip), port)
+    private fun address(): InetSocketAddress {
+        require(isIpv4(ip)) { "no address" } // an empty text would mean the loopback address
+        return InetSocketAddress(InetAddress.getByName(ip), port)
+    }
 
     /** Sends the hello until the fan answers; takes over its device id and timestamp. Null = ok. */
     fun hello(): MiioErr? {
@@ -284,12 +288,20 @@ internal class XiaomiLink(
     override fun idle(): FanErr? = if (session.handshakeDue()) session.hello()?.toFanErr() else null
 
     override fun check(): FanTestResult {
-        session.hello()?.let { return FanTestResult(false, it.toFanErr().text, session.ip) }
+        var hello = session.hello()
+        if (hello != null && hello != MiioErr.WRONG_DEVICE) {
+            // "Find again": the fan may have a new address.
+            if (locate() != null) hello = session.hello()
+        }
+        hello?.let { return FanTestResult(false, it.toFanErr().text, session.ip) }
         val info = session.info().getOrElse {
             val err = (it as? MiioSession.MiioException)?.err?.toFanErr() ?: FanErr.UNREACHABLE
             return FanTestResult(false, if (err == FanErr.AUTH) "Token rejected" else err.text, session.ip)
         }
-        return FanTestResult(true, listOf(info.model, info.fwVer).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "Connected" }, session.ip)
+        return FanTestResult(
+            true, listOf(info.model, info.fwVer).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "Connected" },
+            session.ip, info.model.ifEmpty { null },
+        )
     }
 
     /**

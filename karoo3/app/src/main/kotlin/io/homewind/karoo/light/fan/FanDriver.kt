@@ -44,7 +44,14 @@ enum class FanErr(val text: String) {
     PROTOCOL("Unexpected answer"),
 }
 
-data class FanTestResult(val ok: Boolean, val message: String, val ip: String? = null)
+/** [ip]: the address the fan answered at (may be a new one); [model]: what the fan reports, when it does. */
+data class FanTestResult(val ok: Boolean, val message: String, val ip: String? = null, val model: String? = null)
+
+/** A dotted IPv4 address, the only form a fan address may have (no host names: nothing here does DNS). */
+fun isIpv4(text: String): Boolean {
+    val parts = text.split('.')
+    return parts.size == 4 && parts.all { p -> p.length in 1..3 && p.all { it in '0'..'9' } && p.toInt() <= 255 }
+}
 
 /** Sockets on the Karoo's Wi-Fi network (the Karoo also has a cellular-less default network at times). */
 interface LightNet {
