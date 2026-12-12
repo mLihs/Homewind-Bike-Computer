@@ -4,6 +4,11 @@ name: Karoo 3
 # When versionName in karoo3/app/build.gradle.kts is new (no tag karoo3-v<version> yet),
 # the push also creates that tag and a GitHub release with the APK.
 # So: bump versionName (and versionCode) → push → release.
+#
+# Beta: run this workflow by hand (Actions → Karoo 3 → Run workflow) on a branch with beta = true.
+# It builds the signed APK as "<versionName>-beta.<run number>" with versionCode one below the
+# release and publishes it as a GitHub pre-release. The update channel (karoo3-latest) is not
+# touched, so no Karoo updates to a beta by itself; install it from the pre-release's APK link.
 
 on:
   push:
@@ -16,6 +21,11 @@ on:
       - "karoo3/**"
       - ".github/workflows/karoo3.yml"
   workflow_dispatch:
+    inputs:
+      beta:
+        description: "Signed beta pre-release from this branch (not in the Karoo update channel)"
+        type: boolean
+        default: false
 
 # Read-only by default. Only the release job may write (tags, releases), and it never sees the signing key.
 permissions:
@@ -34,6 +44,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       new: ${{ steps.version.outputs.new }}
       variant: ${{ steps.signing.outputs.variant }}
+      beta: ${{ steps.version.outputs.beta }}
     defaults:
       run:
         working-directory: karoo3
@@ -78,12 +89,29 @@ jobs:
             echo "::error::versionCode $code does not match versionName $name (expected $expected = major*10000 + minor*100 + patch)"
             exit 1
           fi
+          # Beta (manual run): own name, tag and a code one below the release of this version.
+          if [ "${{ github.event_name == 'workflow_dispatch' && inputs.beta }}" = "true" ]; then
+            if [ "$patch" != "0" ]; then
+              echo "::error::Beta needs a versionName ending in .0 (code one below must stay below the release); got $name"
+              exit 1
+            fi
+            name="$name-beta.$GITHUB_RUN_NUMBER"
+            code=$((code - 1))
+            echo "name=$name" >> "$GITHUB_OUTPUT"
+            echo "code=$code" >> "$GITHUB_OUTPUT"
+            echo "tag=karoo3-v$name" >> "$GITHUB_OUTPUT"
+            echo "new=true" >> "$GITHUB_OUTPUT"
+            echo "beta=true" >> "$GITHUB_OUTPUT"
+            echo "Beta $name ($code)"
+          else
+            echo "beta=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      # Signed builds only for pushes to main; pull requests and other branches get the debug build.
+      # Signed builds only for pushes to main and manual beta runs; pull requests and other pushes get the debug build.
       - name: Signing key
         id: signing
         env:
-          KEYSTORE_BASE64: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.KAROO_KEYSTORE_BASE64 || '' }}
+          KEYSTORE_BASE64: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.beta)) && secrets.KAROO_KEYSTORE_BASE64 || '' }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/homewind.jks"
@@ -100,6 +128,8 @@ jobs:
           KAROO_KEYSTORE_PASSWORD: ${{ steps.signing.outputs.variant == 'release' && secrets.KAROO_KEYSTORE_PASSWORD || '' }}
           KAROO_KEY_ALIAS: ${{ steps.signing.outputs.variant == 'release' && secrets.KAROO_KEY_ALIAS || '' }}
           KAROO_KEY_PASSWORD: ${{ steps.signing.outputs.variant == 'release' && secrets.KAROO_KEY_PASSWORD || '' }}
+          KAROO_BETA_NAME: ${{ steps.version.outputs.beta == 'true' && steps.version.outputs.name || '' }}
+          KAROO_BETA_CODE: ${{ steps.version.outputs.beta == 'true' && steps.version.outputs.code || '' }}
         run: |
           if [ "${{ steps.signing.outputs.variant }}" = "release" ]; then
             ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
@@ -174,3 +204,29 @@ jobs:
               --notes "manifest.json for the Karoo's update check. Not a version; see the karoo3-v* releases." \
               --prerelease --latest=false
           gh release upload karoo3-latest manifest.json --repo "$REPO" --clobber
+
+  # Publishes a signed beta as a GitHub pre-release. Manual runs only; never touches karoo3-latest.
+  beta:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.beta && needs.build.outputs.beta == 'true' && needs.build.outputs.variant == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the tag and the pre-release
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: homewind-karoo3-apk
+
+      - name: Pre-release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        with:
+          tag_name: ${{ needs.build.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Karoo 3 v${{ needs.build.outputs.name }}
+          prerelease: true
+          make_latest: false
+          body: |
+            Beta of Homewind for Hammerhead Karoo 3, version ${{ needs.build.outputs.name }} (code ${{ needs.build.outputs.code }}), branch ${{ github.ref_name }}.
+            Not in the Karoo update channel. Install over the released app: share the APK link below to the Hammerhead Companion app, or `adb install -r`.
+          files: homewind-karoo3-v${{ needs.build.outputs.name }}.apk
+          fail_on_unmatched_files: true

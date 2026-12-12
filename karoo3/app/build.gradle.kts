@@ -18,8 +18,12 @@ android {
         targetSdk = 28
         // versionCode = major * 10000 + minor * 100 + patch (CI checks it). The Karoo
         // compares it with latestVersionCode in manifest.json to offer updates.
-        versionCode = 10602
-        versionName = "1.6.2"
+        versionCode = 10700
+        versionName = "1.7.0"
+        // Beta builds (karoo3.yml, manual run with beta=true) override both: name "<version>-beta.<run>",
+        // code one below the release, so the release of this version later installs over the beta.
+        System.getenv("KAROO_BETA_NAME")?.takeIf { it.isNotBlank() }?.let { versionName = it }
+        System.getenv("KAROO_BETA_CODE")?.toIntOrNull()?.let { versionCode = it }
     }
 
     // Release signing from environment (GitHub secrets in CI). Without it the release
