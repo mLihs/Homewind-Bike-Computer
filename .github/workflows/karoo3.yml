@@ -7,8 +7,10 @@ name: Karoo 3
 #
 # Beta: run this workflow by hand (Actions → Karoo 3 → Run workflow) on a branch with beta = true.
 # It builds the signed APK as "<versionName>-beta.<run number>" with versionCode one below the
-# release and publishes it as a GitHub pre-release. The update channel (karoo3-latest) is not
-# touched, so no Karoo updates to a beta by itself; install it from the pre-release's APK link.
+# release and publishes it as a GitHub pre-release. A beta APK checks its own update channel
+# (karoo3-beta/manifest.json), which only beta runs and releases update; the release channel
+# (karoo3-latest) is not touched, so no released app updates to a beta by itself.
+# Each release also updates karoo3-beta (if it exists), so beta installs move on to it.
 
 on:
   push:
@@ -209,6 +211,10 @@ jobs:
               --notes "manifest.json for the Karoo's update check. Not a version; see the karoo3-v* releases." \
               --prerelease --latest=false
           gh release upload karoo3-latest manifest.json --repo "$REPO" --clobber
+          # Beta installs check karoo3-beta: point it at this release too, so they move on to it.
+          if gh release view karoo3-beta --repo "$REPO" > /dev/null 2>&1; then
+            gh release upload karoo3-beta manifest.json --repo "$REPO" --clobber
+          fi
 
   # Publishes a signed beta as a GitHub pre-release. Manual runs only; never touches karoo3-latest.
   beta:
@@ -235,3 +241,35 @@ jobs:
             Not in the Karoo update channel. Install over the released app: share the APK link below to the Hammerhead Companion app, or `adb install -r`.
           files: homewind-karoo3-v${{ needs.build.outputs.name }}.apk
           fail_on_unmatched_files: true
+
+      # Beta update channel: beta APKs point their MANIFEST_URL at karoo3-beta/manifest.json.
+      - name: Update manifest (karoo3-beta)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ needs.build.outputs.name }}
+          CODE: ${{ needs.build.outputs.code }}
+          TAG: ${{ needs.build.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          name, code, tag, repo = os.environ["NAME"], int(os.environ["CODE"]), os.environ["TAG"], os.environ["REPO"]
+          manifest = {
+              "label": "Homewind",
+              "packageName": "io.homewind.karoo",
+              "latestApkUrl": f"https://github.com/{repo}/releases/download/{tag}/homewind-karoo3-v{name}.apk",
+              "latestVersion": name,
+              "latestVersionCode": code,
+              "developer": "Martin Lihs",
+              "description": "Homewind fan control on the Karoo (beta channel).",
+              "releaseNotes": f"https://github.com/{repo}/releases/tag/{tag}",
+              "tags": ["performance"],
+          }
+          json.dump(manifest, open("manifest.json", "w"), indent=2)
+          print(json.dumps(manifest, indent=2))
+          PY
+          gh release view karoo3-beta --repo "$REPO" > /dev/null 2>&1 || \
+            gh release create karoo3-beta --repo "$REPO" --title "Karoo 3 beta channel" \
+              --notes "manifest.json for beta installs' update check. Not a version; see the karoo3-v*-beta.* pre-releases." \
+              --prerelease --latest=false
+          gh release upload karoo3-beta manifest.json --repo "$REPO" --clobber
