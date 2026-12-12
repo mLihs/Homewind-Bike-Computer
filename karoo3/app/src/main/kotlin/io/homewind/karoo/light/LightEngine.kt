@@ -32,8 +32,16 @@ import kotlin.math.abs
 enum class StreamStatus { UNKNOWN, STREAMING, SEARCHING, NOT_AVAILABLE, IDLE }
 
 /** Latest value of a sensor stream of the Karoo. */
-data class SensorReading(val status: StreamStatus = StreamStatus.UNKNOWN, val value: Int? = null) {
+data class SensorReading(
+    val status: StreamStatus = StreamStatus.UNKNOWN,
+    val value: Int? = null,
+    /** When the stream event arrived, on the engine's clock. */
+    val atMs: Long = 0L,
+) {
     val streaming: Boolean get() = status == StreamStatus.STREAMING && value != null
+
+    /** Streaming, and the last event is not older than [LightEngine.STREAM_STALE_MS]: a stream that went quiet counts as lost. */
+    fun live(nowMs: Long): Boolean = streaming && nowMs - atMs <= LightEngine.STREAM_STALE_MS
 
     /** A source is set up on the Karoo; null while no stream state arrived yet. */
     val present: Boolean? get() = when (status) {
@@ -126,6 +134,9 @@ class LightEngine(
     private var rampPct = 0
     private var rampSentMs = 0L
 
+    /** The stop ramp ended: the fans stay off and the logic does not run until [cancelStop]. */
+    private var stopped = false
+
     // Commands on their way to the fans
     private var unsent: FanCommand? = null // waits for Wi-Fi
     private var lastWifi = true
@@ -201,21 +212,26 @@ class LightEngine(
         val power = sensors.power()
         val cadence = sensors.cadence()
 
-        if (hr.streaming) {
+        // The latest value of each stream is sampled once a second. A stream without an event for
+        // STREAM_STALE_MS is lost: HR goes the fail-safe way, power turns stale (BIKE_STALE_MS later).
+        val hrLive = hr.live(now)
+        if (hrLive) {
             control.onHeartRate(hr.value!!)
             hadHr = true
         } else if (hadHr) {
             control.onHeartRateLost()
             hadHr = false
         }
-        if (power.streaming) control.onPower(power.value!!, now, ftp)
-        if (cadence.streaming) control.onCadence(cadence.value!!, now)
+        if (power.live(now)) control.onPower(power.value!!, now, ftp)
+        if (cadence.live(now)) control.onCadence(cadence.value!!, now)
 
         val fanSettings = FanSettings(s.mode, s.range, ftp, s.cooldown, powerConfigured = power.present == true && ftp != null)
         val present = driver != null && driven.isNotEmpty()
         val wifi = wifiUp()
         val r = ramp
-        if (r != null) {
+        if (stopped) {
+            // After the stop ramp: nothing switches the fans on again, whatever the sensors say.
+        } else if (r != null) {
             runRamp(r, now)
         } else {
             val command = control.loop(now, fanSettings, present)
@@ -245,15 +261,15 @@ class LightEngine(
         link = when {
             !wifi -> Link.WIFI_OFF
             !present -> Link.NO_FANS
-            status.failsafe && r == null -> Link.NO_HR
+            status.failsafe && r == null && !stopped -> Link.NO_HR
             else -> Link.CONNECTED
         }
-        val on = if (r != null) rampPct > 0 else status.targetOn
-        val pct = if (r != null) rampPct else status.targetPct
+        val on = if (stopped) false else if (r != null) rampPct > 0 else status.targetOn
+        val pct = if (stopped) 0 else if (r != null) rampPct else status.targetPct
         state = HomewindState(
             hrMin = s.range.min,
             hrMax = s.range.max,
-            heartRate = hr.value?.takeIf { hr.streaming },
+            heartRate = hr.value?.takeIf { hrLive },
             mode = s.mode,
             effective = status.effective,
             targetOn = on,
@@ -263,7 +279,7 @@ class LightEngine(
             fans = dots,
             fansKnown = true,
             // The graph header reads the heart rate through the sensor list.
-            sensors = listOf(Sensor("Karoo", SensorType.HR, hr.streaming, null)),
+            sensors = listOf(Sensor("Karoo", SensorType.HR, hrLive, null)),
             limit = s.range.limit,
         )
         state
@@ -274,8 +290,10 @@ class LightEngine(
         if (pct == null) {
             ramp = null
             rampPct = 0
+            stopped = true
             control.assumeSent(false, 0)
             queue(FanCommand(false, 0, force = true))
+            LightLog.d("stop ramp done: OFF")
             listener.onRampDone()
         } else if (now - rampSentMs >= FanConst.UPDATE_INTERVAL_MS && abs(pct - rampPct) >= FanConst.SPEED_DEADBAND_PCT) {
             rampSentMs = now
@@ -324,7 +342,7 @@ class LightEngine(
      */
     fun beginStop(): Boolean = synchronized(lock) {
         if (ramp != null) return true
-        if (!status.targetOn || driver == null) return false
+        if (stopped || !status.targetOn || driver == null) return false
         val s = store.settings()
         val now = clock()
         ramp = StopRamp(now, status.targetPct, StopRamp.cooldownFor(s.mode, s.cooldown))
@@ -336,6 +354,12 @@ class LightEngine(
 
     /** A ride or a field needs the engine again: normal control takes over from the ramp's speed. */
     fun cancelStop() = synchronized(lock) {
+        if (stopped) {
+            stopped = false
+            control.resume(false, 0)
+            LightLog.d("needed again after the stop ramp")
+            return
+        }
         if (ramp == null) return
         ramp = null
         control.resume(rampPct > 0, rampPct)
@@ -343,6 +367,9 @@ class LightEngine(
     }
 
     val stopping: Boolean get() = synchronized(lock) { ramp != null }
+
+    /** The stop ramp ended and nothing has needed the engine since. */
+    val stoppedAfterRamp: Boolean get() = synchronized(lock) { stopped }
 
     /** A command that could not be sent because Wi-Fi is down. */
     val hasUnsent: Boolean get() = synchronized(lock) { unsent != null }
@@ -352,24 +379,38 @@ class LightEngine(
 
         /** Time the sensors get to deliver before fans left running are switched off. */
         const val RECONCILE_MS = 5_000L
+
+        /** A stream without an event for this long counts as lost (the Karoo delivers about once a second). */
+        const val STREAM_STALE_MS = 5_000L
     }
 }
 
 /** Switching the fans off outside the control loop: at a stop, and for an OFF that is still owed. */
 object FanOff {
     /**
-     * Sends OFF through [driver] and waits up to [waitMs] until every fan acknowledged; fans that
-     * do not answer are retried by the driver meanwhile. True when all acknowledged.
+     * Sends OFF through [driver] until every fan acknowledged, for at most [windowMs]: the first
+     * retry after [retryMs], then doubling up to [maxRetryMs]. Fans that do not answer are also
+     * retried by the driver meanwhile. [abort] is asked before every retry (true = give up: the
+     * fans are somebody else's now). True when all acknowledged.
      */
-    suspend fun send(driver: FanDriver, waitMs: Long, retryMs: Long = 3_000L): Boolean =
-        withTimeoutOrNull(waitMs) {
-            var force = true
-            while (true) {
-                if (driver.apply(0, false, force)) return@withTimeoutOrNull true
-                force = false // fans that acknowledged need no second OFF
-                delay(retryMs)
-            }
-            @Suppress("UNREACHABLE_CODE")
-            false
-        } ?: false
+    suspend fun send(
+        driver: FanDriver,
+        windowMs: Long,
+        retryMs: Long = 3_000L,
+        maxRetryMs: Long = 30_000L,
+        abort: () -> Boolean = { false },
+    ): Boolean = withTimeoutOrNull(windowMs) {
+        var force = true
+        var wait = retryMs
+        while (true) {
+            if (driver.apply(0, false, force)) return@withTimeoutOrNull true
+            force = false // fans that acknowledged need no second OFF
+            delay(wait)
+            if (abort()) return@withTimeoutOrNull false
+            wait = (wait * 2).coerceAtMost(maxRetryMs)
+            driver.retryNow()
+        }
+        @Suppress("UNREACHABLE_CODE")
+        false
+    } ?: false
 }

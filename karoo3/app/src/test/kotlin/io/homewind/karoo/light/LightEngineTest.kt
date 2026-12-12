@@ -47,13 +47,18 @@ class LightEngineTest {
         val last: Call? get() = calls.lastOrNull()
     }
 
-    private class Sensors : LightSensors {
+    /** Streams deliver all the time (every reading is stamped "now") unless one is made [quiet]. */
+    private class Sensors(private val clock: () -> Long) : LightSensors {
         @Volatile var hr = SensorReading()
         @Volatile var pw = SensorReading(StreamStatus.NOT_AVAILABLE)
         @Volatile var cad = SensorReading(StreamStatus.NOT_AVAILABLE)
-        override fun heartRate() = hr
-        override fun power() = pw
-        override fun cadence() = cad
+
+        /** Streams that stopped delivering: their last reading keeps its old time. */
+        val quiet = HashMap<String, Long>()
+        private fun stamp(name: String, r: SensorReading) = r.copy(atMs = quiet[name] ?: clock())
+        override fun heartRate() = stamp("hr", hr)
+        override fun power() = stamp("pw", pw)
+        override fun cadence() = stamp("cad", cad)
         fun hr(bpm: Int?) { hr = if (bpm == null) SensorReading(StreamStatus.SEARCHING) else SensorReading(StreamStatus.STREAMING, bpm) }
         fun power(w: Int) { pw = SensorReading(StreamStatus.STREAMING, w) }
     }
@@ -67,7 +72,7 @@ class LightEngineTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var now = 1_000_000L
     private var wifi = true
-    private val sensors = Sensors()
+    private val sensors = Sensors { now }
     private val store = Store(LightSettings(FanMode.PURE, HrRange(100, 160), 0, 250))
     private val driver = FakeDriver()
     private var lost = 0
@@ -264,6 +269,125 @@ class LightEngineTest {
         assertFalse(engine.fansMaybeOn)
         assertFalse(engine.state().targetOn)
         assertFalse(engine.beginStop()) // fans are off: nothing to ramp
+    }
+
+    /** Review C1: after the ramp the fans stay off although the rider's heart rate still calls for them. */
+    @Test
+    fun afterTheStopRampNothingSwitchesTheFansOnAgain() {
+        store.value = store.value.copy(mode = FanMode.SMART)
+        sensors.hr(160)
+        tick(6)
+        assertTrue(engine.beginStop())
+        var seconds = 0
+        while (engine.stopping && seconds++ < 400) tick()
+        assertEquals(1, rampDone)
+        assertTrue(engine.stoppedAfterRamp)
+        val calls = driver.calls.size
+        assertEquals(FakeDriver.Call(false, 0, true), driver.last)
+        tick(30) // the loop may live on for a moment: HR is still 160
+        assertEquals(calls, driver.calls.size)
+        assertFalse(engine.state().targetOn)
+        assertEquals(0, engine.state().shownPct)
+        assertFalse(engine.beginStop()) // no second ramp
+        tick(300)
+        assertEquals(calls, driver.calls.size)
+        assertEquals(1, rampDone)
+        assertFalse(engine.fansMaybeOn)
+        // Somebody needs the fans again (ride, field): normal control is back.
+        engine.cancelStop()
+        assertFalse(engine.stoppedAfterRamp)
+        tick(2)
+        assertEquals(FakeDriver.Call(true, 95, false), driver.last)
+    }
+
+    @Test
+    fun theSameHoldsInPureAndWithWifiDownAtTheEndOfTheRamp() {
+        sensors.hr(150)
+        tick(6)
+        assertTrue(engine.beginStop())
+        tick(120)
+        wifi = false
+        var seconds = 0
+        while (engine.stopping && seconds++ < 400) tick()
+        assertTrue(engine.stoppedAfterRamp)
+        assertTrue(engine.hasUnsent) // the OFF waits for Wi-Fi
+        assertTrue(engine.fansMaybeOn)
+        tick(20)
+        wifi = true
+        tick(20)
+        assertEquals(FakeDriver.Call(false, 0, true), driver.last)
+        assertFalse(engine.fansMaybeOn)
+        assertTrue(driver.calls.takeLast(1).none { it.on })
+    }
+
+    // ---- Review M3: a stream that stops delivering -------------------------------------------------
+
+    @Test
+    fun aHeartRateStreamThatGoesQuietCountsAsLost() {
+        sensors.hr(150)
+        tick(6)
+        assertTrue(engine.state().targetOn)
+        sensors.quiet["hr"] = now // still "Streaming", but no more events
+        tick(5)
+        assertTrue(engine.state().targetOn) // up to 5 s old is fine
+        tick(8)
+        assertFalse(engine.state().targetOn)
+        assertNull(engine.state().heartRate)
+        assertEquals(FakeDriver.Call(false, 0, true), driver.last)
+        assertEquals(Link.NO_HR, engine.link())
+        sensors.quiet.remove("hr")
+        tick(5)
+        assertTrue(engine.state().targetOn)
+    }
+
+    @Test
+    fun aPowerStreamThatGoesQuietTurnsStaleAndHybridRunsAsSmart() {
+        store.value = LightSettings(FanMode.HYBRID, HrRange(110, 170), 0, 250)
+        sensors.hr(120)
+        sensors.power(250)
+        tick(30)
+        assertEquals(FanMode.HYBRID, engine.state().effective)
+        sensors.quiet["pw"] = now
+        tick(5)
+        assertEquals(FanMode.HYBRID, engine.state().effective)
+        tick(6) // 5 s without events, then the 3 s of the logic
+        assertEquals(FanMode.SMART, engine.state().effective)
+        sensors.quiet.remove("pw")
+        tick(2)
+        assertEquals(FanMode.HYBRID, engine.state().effective)
+    }
+
+    // ---- Review I1 / M2: the OFF that is owed --------------------------------------------------------
+
+    @Test
+    fun owedOffKeepsRetryingWithBackoffUntilEveryFanAcknowledged() = runBlocking {
+        val d = FakeDriver().apply { ack = false }
+        // The fans come back after the fifth try.
+        Thread {
+            while (d.calls.size < 5) Thread.sleep(2)
+            d.ack = true
+        }.apply { isDaemon = true; start() }
+        val start = System.nanoTime()
+        assertTrue(FanOff.send(d, windowMs = 5_000, retryMs = 20, maxRetryMs = 80))
+        val ms = (System.nanoTime() - start) / 1_000_000
+        assertTrue(d.calls.size >= 6)
+        assertTrue(d.calls.none { it.on })
+        assertTrue(d.calls.first().force)
+        assertTrue(d.calls.drop(1).none { it.force }) // fans that acknowledged get no second OFF
+        assertTrue(d.retries >= 5) // unreachable fans are tried again each time
+        assertTrue("$ms ms", ms >= 20 + 40 + 80 + 80) // 20, 40, 80, 80, …
+    }
+
+    @Test
+    fun owedOffEndsWithTheWindowOrWhenTheFansAreSomebodyElses() = runBlocking {
+        val never = FakeDriver().apply { ack = false }
+        assertFalse(FanOff.send(never, windowMs = 300, retryMs = 20, maxRetryMs = 40))
+        assertTrue(never.calls.size >= 4)
+
+        val taken = FakeDriver().apply { ack = false }
+        var asked = 0
+        assertFalse(FanOff.send(taken, windowMs = 5_000, retryMs = 10) { ++asked >= 2 })
+        assertEquals(2, taken.calls.size) // the first OFF always goes out; then it stops when a device took over
     }
 
     @Test

@@ -15,10 +15,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * [FanDriver] for both brands: one [FanLink] per slot, each slot's I/O serialised, the slots in
@@ -41,6 +44,7 @@ internal class SlotFanDriver(
     private val retryMs: Long = RETRY_MS,
     private val slowRetryMs: Long = SLOW_RETRY_MS,
     private val pollMs: Long = 1_000L,
+    private val closeWaitMs: Long = 8_000L,
 ) : FanDriver {
     private class Slot(val link: FanLink) {
         val mutex = Mutex()
@@ -69,6 +73,18 @@ internal class SlotFanDriver(
         scope.launch { recoveryLoop() }
     }
 
+    /** Calls that still need the driver's threads; [stop] lets them finish before the threads go. */
+    private val calls = AtomicInteger(0)
+
+    private inline fun <T> inCall(block: () -> T): T {
+        calls.incrementAndGet()
+        try {
+            return block()
+        } finally {
+            calls.decrementAndGet()
+        }
+    }
+
     private fun publish() {
         _dots.value = List(FAN_SLOTS) { i ->
             val s = slots[i]
@@ -85,8 +101,10 @@ internal class SlotFanDriver(
         if (stopped) return false
         val t = Target(on, if (on) targetPct else 0)
         target = t
-        return withContext(executor) {
-            slots.filterNotNull().map { s -> async { s.mutex.withLock { send(s, t, force) } } }.awaitAll().all { it }
+        return inCall {
+            withContext(executor) {
+                slots.filterNotNull().map { s -> async { s.mutex.withLock { send(s, t, force) } } }.awaitAll().all { it }
+            }
         }
     }
 
@@ -171,7 +189,8 @@ internal class SlotFanDriver(
     override suspend fun test(slot: Int): FanTestResult {
         val s = slots.getOrNull(slot) ?: return FanTestResult(false, "No fan in this slot")
         if (stopped) return FanTestResult(false, "Stopped")
-        return withContext(executor) {
+        return inCall {
+            withContext(executor) {
             s.mutex.withLock {
                 val wasLost = s.reachable == false
                 val result = s.link.check()
@@ -181,6 +200,7 @@ internal class SlotFanDriver(
                     if (wasLost) target?.let { send(s, it, force = true) }
                 }
                 result
+            }
             }
         }
     }
@@ -198,7 +218,17 @@ internal class SlotFanDriver(
         scope.cancel()
         // Close the links on the driver's threads once running I/O has ended, then the threads.
         val closer = Thread({
-            slots.filterNotNull().forEach { runCatching { it.link.close() } }
+            for (s in slots.filterNotNull()) {
+                // Under the slot's mutex, so a DISCONNECT never lands inside a command that is still
+                // being written; a slot stuck in I/O is closed anyway after the wait (that ends its I/O).
+                val closed = runCatching {
+                    runBlocking { withTimeoutOrNull(closeWaitMs) { s.mutex.withLock { s.link.close() } } }
+                }.getOrNull()
+                if (closed == null) runCatching { s.link.close() }
+            }
+            // A call that was running ends now (its I/O is closed); it still needs a thread to return on.
+            val end = System.nanoTime() + 2_000_000_000L
+            while (calls.get() > 0 && System.nanoTime() < end) Thread.sleep(10)
             executor.close()
         }, "homewind-light-fan-stop")
         closer.isDaemon = true
