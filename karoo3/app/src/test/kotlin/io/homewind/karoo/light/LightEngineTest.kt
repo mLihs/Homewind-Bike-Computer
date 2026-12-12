@@ -72,6 +72,8 @@ class LightEngineTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var now = 1_000_000L
     private var wifi = true
+    private var riding = true
+    private var fansOn = true
     private val sensors = Sensors { now }
     private val store = Store(LightSettings(FanMode.PURE, HrRange(100, 160), 0, 250))
     private val driver = FakeDriver()
@@ -80,7 +82,14 @@ class LightEngineTest {
     private val engine = LightEngine(sensors, store, { wifi }, scope, { now }, object : LightEngine.Listener {
         override fun onAllFansLost() { lost++ }
         override fun onRampDone() { rampDone++ }
-    }).also { it.setDriver(driver, setOf(0, 1)) }
+    }, { riding }, { fansOn }).also { it.setDriver(driver, setOf(0, 1)) }
+
+    /** The ride ends: the cool-down starts with the next tick. */
+    private fun endRide() {
+        riding = false
+        tick()
+        assertTrue(engine.beginStop())
+    }
 
     @After
     fun tearDown() = scope.cancel()
@@ -217,7 +226,7 @@ class LightEngineTest {
         tick(3)
         assertEquals(FanMode.HYBRID, engine.state().effective)
         // FTP gone from the profile: Hybrid runs as Smart and is blocked.
-        store.value = store.value.copy(profileFtp = 0)
+        store.value = store.value.copy(ftpW = 0)
         tick(2)
         assertEquals(FanMode.HYBRID, engine.state().mode)
         assertEquals(FanMode.SMART, engine.state().effective)
@@ -249,7 +258,7 @@ class LightEngineTest {
         sensors.hr(160)
         tick(6)
         assertEquals(95, engine.state().targetPct)
-        assertTrue(engine.beginStop())
+        endRide()
         assertTrue(engine.stopping)
         val start = driver.calls.size
         var seconds = 0
@@ -271,13 +280,127 @@ class LightEngineTest {
         assertFalse(engine.beginStop()) // fans are off: nothing to ramp
     }
 
+    // ---- Decisions 2026-12-12 afternoon: ride-only control, one on/off switch ---------------------
+
+    @Test
+    fun fansAreControlledOnlyDuringARide() {
+        riding = false
+        sensors.hr(160)
+        tick(30) // a field or the settings screen is open: status only
+        assertTrue(driver.calls.isEmpty())
+        assertFalse(engine.state().targetOn)
+        assertEquals(160, engine.state().heartRate)
+        assertEquals(Link.CONNECTED, engine.link())
+        assertFalse(engine.fansMaybeOn)
+        assertFalse(engine.beginStop()) // nothing to cool down
+        riding = true // recording (or paused)
+        tick(2)
+        assertEquals(FakeDriver.Call(true, 95, false), driver.last)
+        riding = false // ride ended, the field stays open: cool-down, then off, and it stays off
+        tick()
+        assertTrue(engine.stopping)
+        var seconds = 0
+        while (engine.stopping && seconds++ < 400) tick()
+        assertEquals(FakeDriver.Call(false, 0, true), driver.last)
+        val calls = driver.calls.size
+        tick(120)
+        assertEquals(calls, driver.calls.size)
+        riding = true // next ride
+        tick(2)
+        assertEquals(FakeDriver.Call(true, 95, false), driver.last)
+    }
+
+    @Test
+    fun withoutHeartRateOutsideARideTheFieldDoesNotSayNoHr() {
+        riding = false
+        tick(3)
+        assertEquals(Link.CONNECTED, engine.link())
+        riding = true
+        tick(2)
+        assertEquals(Link.NO_HR, engine.link())
+    }
+
+    @Test
+    fun switchOffIsImmediateAndStaysOffUntilSwitchedOn() {
+        store.value = store.value.copy(mode = FanMode.SMART)
+        sensors.hr(160)
+        tick(6)
+        assertEquals(FakeDriver.Call(true, 95, false), driver.last)
+        fansOn = false
+        tick()
+        assertEquals(FakeDriver.Call(false, 0, true), driver.last) // at once, no ramp
+        assertFalse(engine.stopping)
+        assertFalse(engine.state().targetOn)
+        val calls = driver.calls.size
+        tick(120)
+        assertEquals(calls, driver.calls.size) // stays off although HR calls for full speed
+        assertFalse(engine.fansMaybeOn)
+        fansOn = true
+        tick(2)
+        assertEquals(FakeDriver.Call(true, 95, false), driver.last)
+    }
+
+    @Test
+    fun switchedOffRideEndsWithoutACooldownAndSwitchOffEndsACooldown() {
+        sensors.hr(160)
+        tick(6)
+        fansOn = false
+        tick(2)
+        riding = false
+        tick(3)
+        assertFalse(engine.stopping) // fans were off already
+        assertEquals(0, rampDone)
+
+        fansOn = true
+        riding = true
+        tick(6)
+        endRide()
+        tick(20)
+        assertTrue(engine.stopping)
+        fansOn = false // off during the cool-down: off at once
+        tick()
+        assertFalse(engine.stopping)
+        assertEquals(FakeDriver.Call(false, 0, true), driver.last)
+        assertEquals(1, rampDone)
+        assertTrue(engine.stoppedAfterRamp)
+    }
+
+    @Test
+    fun theSwitchResetsToOnAtEveryRideStart() {
+        val sw = FanSwitch()
+        assertTrue(sw.on.value)
+        sw.onRide(true)
+        assertFalse(sw.toggle())
+        sw.onRide(true) // paused and resumed: the same ride, the switch stays
+        assertFalse(sw.on.value)
+        sw.onRide(false)
+        assertFalse(sw.on.value) // after the ride it is still off…
+        sw.onRide(true)
+        assertTrue(sw.on.value) // …and the next ride starts with ON
+        assertFalse(sw.toggle())
+        assertTrue(sw.toggle())
+        // Switched off before a ride: the ride start still sets ON.
+        sw.onRide(false)
+        sw.toggle()
+        sw.onRide(true)
+        assertTrue(sw.on.value)
+    }
+
+    @Test
+    fun aRideStartingWithFansLeftRunningAndNoHeartRateSwitchesThemOff() {
+        riding = false
+        engine.assumeFansRunning()
+        tick(8)
+        assertEquals(listOf(FakeDriver.Call(false, 0, true)), driver.calls.toList()) // also outside a ride
+    }
+
     /** Review C1: after the ramp the fans stay off although the rider's heart rate still calls for them. */
     @Test
     fun afterTheStopRampNothingSwitchesTheFansOnAgain() {
         store.value = store.value.copy(mode = FanMode.SMART)
         sensors.hr(160)
         tick(6)
-        assertTrue(engine.beginStop())
+        endRide()
         var seconds = 0
         while (engine.stopping && seconds++ < 400) tick()
         assertEquals(1, rampDone)
@@ -294,9 +417,9 @@ class LightEngineTest {
         assertEquals(1, rampDone)
         assertFalse(engine.fansMaybeOn)
         // Somebody needs the fans again (ride, field): normal control is back.
-        engine.cancelStop()
-        assertFalse(engine.stoppedAfterRamp)
+        riding = true
         tick(2)
+        assertFalse(engine.stoppedAfterRamp)
         assertEquals(FakeDriver.Call(true, 95, false), driver.last)
     }
 
@@ -304,7 +427,7 @@ class LightEngineTest {
     fun theSameHoldsInPureAndWithWifiDownAtTheEndOfTheRamp() {
         sensors.hr(150)
         tick(6)
-        assertTrue(engine.beginStop())
+        endRide()
         tick(120)
         wifi = false
         var seconds = 0
@@ -422,15 +545,16 @@ class LightEngineTest {
         store.value = store.value.copy(cooldown = 2) // would be 10 %/min in Smart
         sensors.hr(160)
         tick(6)
-        assertTrue(engine.beginStop())
+        endRide()
         tick(61)
         assertTrue(engine.state().targetPct in 76..78) // 95 − 19 after one minute, in 3-point steps
-        engine.cancelStop()
+        riding = true
+        tick()
 
         sensors.hr(110) // 15 %: under the fan minimum of the ramp
         tick(10)
         assertEquals(15, engine.state().targetPct)
-        assertTrue(engine.beginStop())
+        riding = false
         tick()
         assertFalse(engine.stopping)
         assertEquals(FakeDriver.Call(false, 0, true), driver.last)
@@ -441,13 +565,13 @@ class LightEngineTest {
         store.value = store.value.copy(mode = FanMode.SMART)
         sensors.hr(160)
         tick(6)
-        assertTrue(engine.beginStop())
+        endRide()
         tick(60)
         val pct = engine.state().targetPct
         assertTrue(pct in 74..78)
-        engine.cancelStop()
-        assertFalse(engine.stopping)
+        riding = true
         tick(2)
+        assertFalse(engine.stopping)
         // HR still calls for 95 %: normal control goes back up from the ramp's speed.
         assertEquals(95, engine.state().targetPct)
         assertEquals(FakeDriver.Call(true, 95, false), driver.last)

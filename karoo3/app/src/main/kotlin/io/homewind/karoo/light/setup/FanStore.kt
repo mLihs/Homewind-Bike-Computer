@@ -55,6 +55,13 @@ object FanStore {
         return Stored(brand, fans)
     }
 
+    /** How many fans are set up and switched on; reads no keys. */
+    @Synchronized
+    fun fanCount(context: Context): Int {
+        val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        return (0 until FAN_SLOTS).count { p.getBoolean("fan${it}_used", false) && p.getBoolean("fan${it}_enabled", true) }
+    }
+
     /** Brand and list in one commit. False when a key could not be encrypted or the write failed; nothing is changed then. */
     @Synchronized
     fun save(context: Context, brand: FanBrand, fans: List<FanConfig?>): Boolean {

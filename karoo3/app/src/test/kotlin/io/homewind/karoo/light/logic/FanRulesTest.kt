@@ -58,6 +58,17 @@ class FanRulesTest {
     }
 
     @Test
+    fun aManualFtpWinsOverTheProfile() {
+        assertEquals(250, FanModeRules.ftpChoice(0, 250)) // "From Karoo profile"
+        assertNull(FanModeRules.ftpChoice(0, null))
+        assertEquals(0, FanModeRules.ftpChoice(0, 0))
+        assertEquals(300, FanModeRules.ftpChoice(300, 250))
+        assertEquals(300, FanModeRules.ftpChoice(300, null)) // Hybrid works without an FTP in the profile
+        assertEquals(500, FanModeRules.ftpUsed(FanModeRules.ftpChoice(900, 250)))
+        assertEquals(HybridBlock.NONE, FanModeRules.hybridBlock(HrRange(110, 170), FanModeRules.ftpChoice(280, 0), true, true))
+    }
+
+    @Test
     fun hybridIsSkippedWhileBlocked() {
         val wide = HrRange(110, 170)
         assertEquals(HybridBlock.NONE, FanModeRules.hybridBlock(wide, 250, true, true))

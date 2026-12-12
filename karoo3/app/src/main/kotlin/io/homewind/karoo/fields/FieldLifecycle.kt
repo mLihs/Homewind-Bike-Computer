@@ -94,6 +94,9 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
      */
     protected open val deviceOnly: Boolean = false
 
+    /** True for fields that draw their content in every link state (switches and openers, not values). */
+    protected open val alwaysContent: Boolean = false
+
     override fun startView(context: Context, config: ViewConfig, emitter: ViewEmitter) {
         runCatching { emitter.onNext(UpdateGraphicConfig(showHeader = false)) }
         val key = "view:$typeId:${UUID.randomUUID()}"
@@ -143,6 +146,7 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
                 val base = GlanceModifier.fillMaxSize()
                 Rounded(BACKGROUND, if (state.link == Link.WIFI_OFF) base.tap(actionStartActivity<WifiActivity>()) else base) {
                     when {
+                        alwaysContent && state.link != Link.WIFI_OFF -> Content(config, state)
                         state.light && deviceOnly && state.link != Link.WIFI_OFF -> Message(Display.DEVICE_ONLY)
                         state.link != Link.CONNECTED -> LinkBlock(state)
                         else -> Content(config, state)

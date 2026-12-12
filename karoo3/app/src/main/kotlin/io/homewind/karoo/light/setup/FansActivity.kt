@@ -25,7 +25,6 @@ import io.homewind.karoo.light.LightRuntime
 import io.homewind.karoo.light.fan.FAN_SLOTS
 import io.homewind.karoo.light.fan.FanBrand
 import io.homewind.karoo.light.fan.FanConfig
-import io.homewind.karoo.light.fan.FanDrivers
 import io.homewind.karoo.light.fan.FanTestResult
 import io.homewind.karoo.light.fan.dyson.DysonProtocol
 import io.homewind.karoo.light.fan.isIpv4
@@ -44,8 +43,9 @@ import java.util.Locale
 /**
  * Fan setup of Homewind Light: brand (Xiaomi or Dyson), four slots, add from the account
  * (Xiaomi: QR login with Mi Home; Dyson: e-mail code and password), add by hand, edit, test,
- * remove. Everything is a draft until Save; Save writes brand and list in one commit and hands
- * the running engine the new list.
+ * remove. There is no draft: every add, edit, remove and on/off is stored at once (one commit
+ * per action, the running engine gets the new list); only a brand switch asks first, because it
+ * deletes the other brand's fans. Back just closes.
  *
  * Passwords, codes, tokens and credentials are never logged or shown; the cloud sessions are
  * dropped as soon as the device list is read, the lists when the screen closes.
@@ -59,11 +59,10 @@ class FansActivity : Activity() {
     private lateinit var root: LinearLayout
     private var sample = false
 
-    // Draft and what is stored.
-    private var brand = FanBrand.XIAOMI
-    private val slots = arrayOfNulls<FanConfig>(FAN_SLOTS)
-    private var savedBrand = FanBrand.XIAOMI
-    private var savedSlots: List<FanConfig?> = List(FAN_SLOTS) { null }
+    /** Brand and fans; every change is stored at once (no draft). */
+    private lateinit var model: FanSetupModel
+    private val brand: FanBrand get() = model.brand
+    private val slots: List<FanConfig?> get() = model.fans
     private val tests = arrayOfNulls<FanTestResult>(FAN_SLOTS)
     private val testing = BooleanArray(FAN_SLOTS)
     private var notice = ""
@@ -87,19 +86,29 @@ class FansActivity : Activity() {
         }
         scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(root) }
         setContentView(scroll)
-        if (sample) {
-            slots[0] = FanConfig("Living room fan", "dmaker.fan.p33", "192.168.1.50", SAMPLE_TOKEN, id = "111")
+        model = if (sample) {
+            FanSetupModel(FanBrand.XIAOMI, listOf(FanConfig("Living room fan", "dmaker.fan.p33", "192.168.1.50", SAMPLE_TOKEN, id = "111"))) { _, _ ->
+                notice = "Sample data: nothing is saved."
+            }
         } else {
             val stored = FanStore.load(this)
-            brand = stored.brand
-            stored.fans.forEachIndexed { i, f -> if (i < FAN_SLOTS) slots[i] = f }
+            FanSetupModel(stored.brand, stored.fans, { FanStore.load(this).fans }) { b, list -> store(b, list) }
         }
-        savedBrand = brand
-        savedSlots = slots.toList()
         showMain()
     }
 
-    // The engine runs while the setup is open (Light on), so a saved list is driven at once.
+    /** One commit per action: brand and list are written, and the running engine gets the new list. */
+    private fun store(b: FanBrand, list: List<FanConfig?>) {
+        notice = "Saving…"
+        // Not tied to this screen: a change made just before Back is still written.
+        LightRuntime.saveFansDetached(this, b, list) { ok ->
+            if (isDestroyed) return@saveFansDetached
+            notice = if (ok) "Saved." else "Not saved: the fan list could not be written."
+            if (onMain) showMain()
+        }
+    }
+
+    // The engine runs while the setup is open (Light on) and shows the fans' state; it controls them only in a ride.
     override fun onStart() {
         super.onStart()
         if (!sample && Prefs.lightMode(this).value) HomewindRuntime.acquire(this, KEY)
@@ -112,6 +121,7 @@ class FansActivity : Activity() {
 
     override fun onDestroy() {
         endFlow()
+        // Saves that are still on their way finish in the Light runtime; only this screen's jobs end here.
         scope.cancel()
         // Drop what came from the accounts.
         xiaomiFans = null
@@ -123,20 +133,13 @@ class FansActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        when {
-            !onMain -> {
-                endFlow()
-                showMain()
-            }
-            dirty() && notice != LEAVE_HINT -> {
-                notice = LEAVE_HINT
-                showMain()
-            }
-            else -> finish()
+        if (!onMain) {
+            endFlow()
+            showMain()
+        } else {
+            finish() // nothing to save: every change was stored when it was made
         }
     }
-
-    private fun dirty(): Boolean = brand != savedBrand || slots.toList() != savedSlots
 
     private fun endFlow() {
         flow?.cancel()
@@ -172,11 +175,8 @@ class FansActivity : Activity() {
         root.addView(heading("Fans (up to $FAN_SLOTS)"))
         for (i in 0 until FAN_SLOTS) root.addView(slotRow(i), block(8))
 
-        if (notice.isNotEmpty()) root.addView(text(notice, 14f, bold = true, color = ORANGE), block(8))
-        val changed = dirty()
-        root.addView(button(if (changed) "Save" else "Saved", primary = changed) { if (dirty()) save() }, block(12))
-        if (changed) root.addView(button("Discard changes", primary = false) { discard() }, block(8))
-        root.addView(button("Close", primary = false) { if (dirty() && notice != LEAVE_HINT) { notice = LEAVE_HINT; showMain() } else finish() }, block(8))
+        root.addView(text(notice.ifEmpty { "Every change is saved at once." }, 14f, bold = notice.isNotEmpty(), color = if (notice.startsWith("Not saved")) ORANGE else MUTED), block(8))
+        root.addView(button("Close", primary = false) { finish() }, block(8))
 
         root.addView(
             text(
@@ -224,21 +224,20 @@ class FansActivity : Activity() {
         return entry
     }
 
+    /** The only action that asks first: switching the brand deletes the other brand's fans. */
     private fun chooseBrand(b: FanBrand) {
         if (b == brand) return
-        if (slots.all { it == null }) {
-            brand = b
-            notice = ""
+        if (!model.switchNeedsConfirm(b)) {
+            model.switchBrand(b)
             showMain()
             return
         }
         page("Switch to ${b.label}?")
-        root.addView(text("Homewind Light drives one brand at a time. The ${brand.label} fans are removed when you save.", 15f), block(8))
+        root.addView(text("Homewind Light drives one brand at a time. Switching deletes your ${brand.label} fans now.", 15f), block(8))
         root.addView(
-            button("Switch to ${b.label}", primary = true) {
-                brand = b
-                for (i in 0 until FAN_SLOTS) { slots[i] = null; tests[i] = null }
-                notice = ""
+            button("Delete ${brand.label} fans and switch", primary = true) {
+                for (i in 0 until FAN_SLOTS) tests[i] = null
+                model.switchBrand(b)
                 showMain()
             },
             block(12),
@@ -246,75 +245,7 @@ class FansActivity : Activity() {
         root.addView(button("Keep ${brand.label}", primary = false) { showMain() }, block(8))
     }
 
-    private fun discard() {
-        brand = savedBrand
-        savedSlots.forEachIndexed { i, f -> slots[i] = f; tests[i] = null }
-        notice = ""
-        showMain()
-    }
-
-    private fun save() {
-        val problem = validate()
-        if (problem != null) {
-            notice = problem
-            showMain()
-            return
-        }
-        if (sample) {
-            savedBrand = brand
-            savedSlots = slots.toList()
-            notice = "Sample data: nothing was saved."
-            showMain()
-            return
-        }
-        notice = "Saving…"
-        showMain()
-        // An address the engine found while this screen was open is kept, unless it was edited here.
-        val merged = if (brand == savedBrand) FanDrivers.mergeFoundIps(slots.toList(), savedSlots, FanStore.load(this).fans) else slots.toList()
-        merged.forEachIndexed { i, f -> slots[i] = f }
-        val list = slots.toList()
-        val b = brand
-        scope.launch {
-            val ok = try {
-                LightRuntime.saveFans(this@FansActivity, b, list)
-            } catch (e: Exception) {
-                false
-            }
-            if (isDestroyed) return@launch
-            if (ok) {
-                savedBrand = b
-                savedSlots = list
-                notice = "Saved."
-            } else {
-                notice = "Not saved: the fan list could not be written."
-            }
-            if (onMain) showMain()
-        }
-    }
-
-    /** A problem that keeps the draft from being saved, or null. */
-    private fun validate(): String? {
-        for (i in 0 until FAN_SLOTS) {
-            val problem = slots[i]?.let { entryProblem(it) }
-            if (problem != null) return "Fan ${i + 1}: $problem"
-        }
-        val keys = slots.filterNotNull().map { it.key }.filter { it.isNotEmpty() }
-        if (keys.size != keys.toSet().size) return "The same fan is in two slots."
-        return null
-    }
-
-    private fun entryProblem(f: FanConfig): String? = when {
-        f.ip.isNotEmpty() && !isIpv4(f.ip) -> "the address must look like 192.168.1.50"
-        f.key.isEmpty() -> null // shown as "Key missing"; not driven
-        brand == FanBrand.XIAOMI && !XiaomiCatalog.tokenValid(f.key) -> "the token must be 32 characters, 0-9 and a-f"
-        brand == FanBrand.XIAOMI && f.ip.isEmpty() -> "enter the fan's address"
-        brand == FanBrand.DYSON && !DysonProtocol.serialValid(f.id) -> "the serial number is not valid"
-        brand == FanBrand.DYSON && !DysonProtocol.productTypeValid(f.type) -> "the product type is not valid (e.g. 438E)"
-        brand == FanBrand.DYSON && !DysonProtocol.credentialValid(f.key) -> "the credential is not valid"
-        else -> null
-    }
-
-    // ---- One slot: edit, test, replace, remove ------------------------------------------------
+    // ---- One slot: edit, on/off, test, replace, remove (each saved at once) ---------------------
 
     private fun showSlot(i: Int) {
         val f = slots[i] ?: return showAdd(i)
@@ -326,29 +257,34 @@ class FansActivity : Activity() {
         root.addView(label("IP address"))
         root.addView(ip, block(2))
         root.addView(text(listOf(f.model, f.id).filter { it.isNotEmpty() }.joinToString(" · "), 13f, color = MUTED))
-        val use = Switch(this).apply {
-            text = "Use this fan"
-            textSize = 17f
-            setTextColor(Color.WHITE)
-            minHeight = dp(48)
-            isChecked = f.enabled
-        }
-        root.addView(use, block(4))
         val message = text("", 14f, bold = true, color = ORANGE)
 
-        fun edited(): FanConfig? {
-            val address = ip.text.toString().trim()
-            if (address.isNotEmpty() && !isIpv4(address)) {
-                message.text = "The address must look like 192.168.1.50."
-                return null
+        /** Stores name and address when they changed; false when the address is not valid. */
+        fun applyEdits(): Boolean {
+            val before = slots[i]
+            val problem = model.edit(i, name.text.toString(), ip.text.toString())
+            if (problem != null) {
+                message.text = problem
+                return false
             }
-            return f.copy(name = name.text.toString().trim().take(63), ip = address, enabled = use.isChecked)
+            if (slots[i]?.ip != before?.ip) tests[i] = null
+            return true
         }
+        root.addView(button("Save name and address", primary = false) { if (applyEdits()) showMain() }, block(8))
+        root.addView(
+            Switch(this).apply {
+                text = "Use this fan"
+                textSize = 17f
+                setTextColor(Color.WHITE)
+                minHeight = dp(48)
+                isChecked = f.enabled
+                setOnCheckedChangeListener { _, on -> model.setEnabled(i, on) }
+            },
+            block(4),
+        )
         root.addView(
             button("Test", primary = true) {
-                edited()?.let { e ->
-                    if (e != slots[i]) tests[i] = null
-                    slots[i] = e
+                if (applyEdits()) {
                     showMain()
                     test(i)
                 }
@@ -356,23 +292,11 @@ class FansActivity : Activity() {
             block(12),
         )
         root.addView(text("Checks the connection (and searches the fan on the network if the address changed). The fan is not switched.", 13f, color = MUTED))
-        root.addView(
-            button("Apply", primary = false) {
-                edited()?.let { e ->
-                    if (e.ip != f.ip) tests[i] = null
-                    slots[i] = e
-                    notice = ""
-                    showMain()
-                }
-            },
-            block(8),
-        )
         root.addView(button("Replace with another fan", primary = false) { showAdd(i) }, block(8))
         root.addView(
             button("Remove", primary = false) {
-                slots[i] = null
                 tests[i] = null
-                notice = ""
+                model.remove(i)
                 showMain()
             },
             block(8),
@@ -401,16 +325,10 @@ class FansActivity : Activity() {
             }
             testing[i] = false
             if (isDestroyed) return@launch
-            // Only if the slot still holds the fan that was tested.
+            // Only if the slot still holds the fan that was tested. A found address or model is saved at once.
             if (slots[i] == f) {
                 tests[i] = result
-                var updated: FanConfig = f
-                val foundIp = result.ip.orEmpty()
-                val foundModel = result.model.orEmpty()
-                // A found new address goes into the draft and is stored with Save.
-                if (result.ok && foundIp.isNotEmpty() && foundIp != f.ip) updated = updated.copy(ip = foundIp)
-                if (result.ok && f.model.isEmpty() && foundModel.isNotEmpty()) updated = updated.copy(model = foundModel)
-                slots[i] = updated
+                if (result.ok) model.found(i, f, result.ip, result.model)
             }
             if (onMain) showMain()
         }
@@ -439,12 +357,13 @@ class FansActivity : Activity() {
         root.addView(button("Back", primary = false) { showMain() }, block(12))
     }
 
+    /** Stores the fan in the slot at once, then tests it. */
     private fun put(i: Int, f: FanConfig) {
-        slots[i] = f
+        val problem = model.put(i, f)
         tests[i] = null
-        notice = ""
+        if (problem != null) notice = problem
         showMain()
-        test(i)
+        if (problem == null) test(i)
     }
 
     private fun showManual(i: Int) {
@@ -886,7 +805,6 @@ class FansActivity : Activity() {
         const val EXTRA_SAMPLE = "sample"
         private const val KEY = "fans-setup"
         private const val QR_DP = 200
-        private const val LEAVE_HINT = "Unsaved changes: Save, or press back again to leave without saving."
 
         private const val GREEN = 0xFF06BB60.toInt()
         private const val ORANGE = 0xFFFC9300.toInt()

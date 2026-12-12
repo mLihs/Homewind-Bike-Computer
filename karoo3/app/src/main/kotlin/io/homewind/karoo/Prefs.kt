@@ -106,6 +106,8 @@ object Prefs {
     private const val KEY_LIGHT_HR_MAX = "light_hr_max"
     private const val KEY_LIGHT_COOLDOWN = "light_cooldown"
     private const val KEY_LIGHT_ACTIVE = "light_engine_active"
+    private const val KEY_LIGHT_FTP = "light_ftp"
+    private var lightFtpFlow: MutableStateFlow<Int>? = null
 
     private var light: MutableStateFlow<Boolean>? = null
     private var lightFanModeFlow: MutableStateFlow<FanMode>? = null
@@ -173,6 +175,23 @@ object Prefs {
     private fun lightCooldownState(context: Context): MutableStateFlow<Int> =
         lightCooldownFlow ?: MutableStateFlow(prefs(context).getInt(KEY_LIGHT_COOLDOWN, 0).takeIf { FanConst.cooldownValid(it) } ?: 0)
             .also { lightCooldownFlow = it }
+
+    /**
+     * FTP for Hybrid in Light: 0 = from the Karoo profile (default), else a manual value in watts
+     * (100..500), which then wins over the profile (decision 4, revised 2026-12-12).
+     */
+    fun lightFtp(context: Context): StateFlow<Int> = lightFtpState(context).asStateFlow()
+
+    fun setLightFtp(context: Context, watts: Int) {
+        val v = if (watts <= 0) 0 else watts.coerceIn(FanConst.FTP_MIN_W, FanConst.FTP_MAX_W)
+        prefs(context).edit().putInt(KEY_LIGHT_FTP, v).apply()
+        lightFtpState(context).value = v
+    }
+
+    @Synchronized
+    private fun lightFtpState(context: Context): MutableStateFlow<Int> =
+        lightFtpFlow ?: MutableStateFlow(prefs(context).getInt(KEY_LIGHT_FTP, 0).let { if (it <= 0) 0 else it.coerceIn(FanConst.FTP_MIN_W, FanConst.FTP_MAX_W) })
+            .also { lightFtpFlow = it }
 
     /**
      * Set while the Light engine runs and until its fans were switched off; survives a process

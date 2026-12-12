@@ -10,6 +10,8 @@ import io.homewind.karoo.fields.AppsField
 import io.homewind.karoo.fields.ControlField
 import io.homewind.karoo.fields.FanColorField
 import io.homewind.karoo.fields.FanSpeedField
+import io.homewind.karoo.fields.FansSwitchField
+import io.homewind.karoo.fields.LightSettingsField
 import io.homewind.karoo.fields.GraphField
 import io.homewind.karoo.fields.KeysField
 import io.homewind.karoo.fields.ModeField
@@ -46,6 +48,8 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
             ControlField(EXTENSION_ID),
             KeysField(EXTENSION_ID),
             ModeField(EXTENSION_ID),
+            FansSwitchField(EXTENSION_ID),
+            LightSettingsField(EXTENSION_ID),
             FanSpeedField(EXTENSION_ID, applicationContext),
             AppsField(EXTENSION_ID),
             SensorsField(EXTENSION_ID),
@@ -150,6 +154,7 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
             ACTION_PLUS -> HomewindActions.step(HrStep.Direction.PLUS)
             ACTION_MINUS -> HomewindActions.step(HrStep.Direction.MINUS)
             ACTION_MODE -> HomewindActions.cycleMode()
+            ACTION_FANS -> HomewindActions.toggleFans()
             // Only queues; sending happens on the shift dispatcher, never on this binder thread.
             ACTION_SHIFT_UP -> isolated { ShiftRuntime.enqueue(ShiftDir.UP) }
             ACTION_SHIFT_DOWN -> isolated { ShiftRuntime.enqueue(ShiftDir.DOWN) }
@@ -182,6 +187,7 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
         const val ACTION_PLUS = "plus"
         const val ACTION_MINUS = "minus"
         const val ACTION_MODE = "mode"
+        const val ACTION_FANS = "fans_toggle"
         const val ACTION_SHIFT_UP = "shift_up"
         const val ACTION_SHIFT_DOWN = "shift_down"
         private const val SHIFT_ALERT_ID = "homewind-shift"

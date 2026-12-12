@@ -53,6 +53,27 @@ object HomewindActions {
     }
 
     /**
+     * "Fans on/off" (field tap and bonus action). Homewind Light: one switch, OFF = fans off at
+     * once and they stay off, ON = normal control during a ride; a new ride starts with ON.
+     * With a Homewind device the command does not exist yet.
+     */
+    fun toggleFans() {
+        val context = HomewindRuntime.context() ?: return
+        if (Prefs.lightMode(context).value) {
+            try {
+                val on = LightRuntime.toggleFans()
+                HomewindRuntime.alert("Homewind Light", if (on) "Fans ON" else "Fans OFF")
+            } catch (e: Exception) {
+                android.util.Log.e("HomewindLight", "fans switch failed", e)
+            }
+        } else {
+            HomewindRuntime.alert("Homewind", NEEDS_FIRMWARE)
+        }
+    }
+
+    const val NEEDS_FIRMWARE = "Needs Homewind firmware"
+
+    /**
      * Demo mode. Without a running simulation (no field on screen, no ride) it is started for the
      * press, like the live path opens the connection, and kept the usual few seconds.
      */

@@ -69,6 +69,8 @@ object HomewindRuntime {
         val demoSamples: List<Sample>? = null,
         /** Homewind Light runs: the Karoo controls the fans, there is no Homewind device (apps, sensors, trainer). */
         val light: Boolean = false,
+        /** Homewind Light's on/off switch of fan control (field "Fans on/off"). */
+        val fansOn: Boolean = true,
     )
 
     /** Fan speed and heart rate over the last 10 minutes, for the graph fields. */
@@ -126,8 +128,8 @@ object HomewindRuntime {
     fun acquire(context: Context, key: String) {
         attach(context)
         synchronized(lock) {
-            // Somebody needs the fans again during the stop ramp: normal control takes over.
-            if (users.remove(STOPPING)) LightRuntime.cancelStop()
+            // The cool-down after a ride goes on while somebody else holds the runtime; only a ride ends it early.
+            users.remove(STOPPING)
             users += key
             pendingStop?.cancel()
             pendingStop = null
@@ -526,6 +528,7 @@ object HomewindRuntime {
                         api = Api.STATE, fresh = true,
                         historyVersion = it.historyVersion + if (sample) 1 else 0,
                         light = true,
+                        fansOn = LightRuntime.fansOn.value,
                     )
                 }
                 delay(1_000)
@@ -546,6 +549,9 @@ object HomewindRuntime {
         _field.update { if (it.link == Link.CONNECTED) it.copy(hw = hw) else it }
         return true
     }
+
+    /** Homewind Light's fan switch changed: the fields show it at once. */
+    fun showFansOn(on: Boolean) = _field.update { if (it.fansOn == on) it else it.copy(fansOn = on) }
 
     /** Applies an action result (new HR range or mode) to the state. */
     fun applyLocal(f: (HomewindState) -> HomewindState) = _field.update { it.copy(hw = f(it.hw)) }

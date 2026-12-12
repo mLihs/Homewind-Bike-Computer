@@ -61,12 +61,12 @@ interface LightSensors {
     fun cadence(): SensorReading
 }
 
-/** The stored Light settings plus the FTP of the Karoo profile (null or 0 = none). */
+/** The stored Light settings. [ftpW]: the FTP to use, the manual value or else the Karoo profile's (null or 0 = none). */
 data class LightSettings(
     val mode: FanMode = FanMode.PURE,
     val range: HrRange = HrRange.DEFAULT,
     val cooldown: Int = 0,
-    val profileFtp: Int? = null,
+    val ftpW: Int? = null,
 )
 
 interface LightSettingsStore {
@@ -79,7 +79,7 @@ interface LightSettingsStore {
 object LightActions {
     /** [sensors]: null = no engine runs, the sensor preconditions of Hybrid are not checked. */
     fun hybridBlock(s: LightSettings, sensors: LightSensors?): HybridBlock =
-        FanModeRules.hybridBlock(s.range, s.profileFtp, sensors?.heartRate()?.present, sensors?.power()?.present)
+        FanModeRules.hybridBlock(s.range, s.ftpW, sensors?.heartRate()?.present, sensors?.power()?.present)
 
     fun step(store: LightSettingsStore, direction: HrStep.Direction) {
         val steps = if (direction == HrStep.Direction.PLUS) -1 else 1
@@ -98,8 +98,10 @@ object LightActions {
  * result is a [HomewindState] like the one a Homewind device reports, so the fields render it
  * unchanged.
  *
- * Commands go out only while Wi-Fi is up; the last one waits and is sent when Wi-Fi is back.
- * [beginStop] starts the stop ramp (cool-down to the fan minimum, then off).
+ * The fans are controlled only while a ride is recorded (or paused) and the rider's switch is on
+ * (decisions 2026-12-12 afternoon); an open field or settings screen only shows the status.
+ * When the ride ends the fans cool down to their minimum and go off (stop ramp); switching
+ * off is at once. Commands go out only while Wi-Fi is up; the last one waits for Wi-Fi.
  *
  * [scope]: where fan commands are sent (the engine's own dispatcher); cancelled by the owner.
  */
@@ -110,6 +112,10 @@ class LightEngine(
     private val scope: CoroutineScope,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val listener: Listener = object : Listener {},
+    /** A ride is being recorded (or paused). The fans are only controlled then. */
+    private val riding: () -> Boolean = { true },
+    /** The rider's on/off switch for fan control ([FanSwitch]). */
+    private val switchOn: () -> Boolean = { true },
 ) : LocalSource {
     interface Listener {
         /** Every driven fan became unreachable (was not so before). */
@@ -137,8 +143,10 @@ class LightEngine(
     private var rampPct = 0
     private var rampSentMs = 0L
 
-    /** The stop ramp ended: the fans stay off and the logic does not run until [cancelStop]. */
+    /** The stop ramp ended: the fans stay off and the logic does not run until the next ride. */
     private var stopped = false
+    private var wasRiding = false
+    private var wasActive = false
 
     // Commands on their way to the fans
     private var unsent: FanCommand? = null // waits for Wi-Fi
@@ -219,7 +227,7 @@ class LightEngine(
     override fun tick(): HomewindState = synchronized(lock) {
         val now = clock()
         val s = store.settings()
-        val ftp = FanModeRules.ftpUsed(s.profileFtp)
+        val ftp = FanModeRules.ftpUsed(s.ftpW)
         val hr = sensors.heartRate()
         val power = sensors.power()
         val cadence = sensors.cadence()
@@ -241,22 +249,59 @@ class LightEngine(
         val fanSettings = FanSettings(s.mode, s.range, ftp, s.cooldown, powerConfigured = power.present == true && ftp != null)
         val present = driver != null && driven.isNotEmpty()
         val wifi = wifiUp()
+        // Fans are controlled only during a ride (recording or paused) and while the switch is on.
+        val ride = riding()
+        val active = ride && switchOn()
+        if (ride && !wasRiding) {
+            // A ride starts: normal control, from the cool-down's speed if one was running.
+            val from = if (ramp != null) rampPct else 0
+            ramp = null
+            stopped = false
+            control.resume(from > 0, from)
+            if (active) LightLog.d("ride: fan control on")
+        } else if (!ride && wasRiding && ramp == null && !stopped) {
+            // The ride ended: cool down to the fan minimum, then off.
+            startRamp(now, s)
+        }
+        if (wasActive && !active && ride) {
+            // Switched off by the rider: off at once, no ramp.
+            control.assumeSent(false, 0)
+            if (!offConfirmed || status.targetOn) queue(FanCommand(false, 0, force = true))
+            LightLog.d("fan control switched off")
+        } else if (!wasActive && active && wasRiding) {
+            control.resume(false, 0)
+            LightLog.d("fan control switched on")
+        }
+        if (!switchOn() && ramp != null) {
+            // Switched off during the cool-down after a ride: off at once as well.
+            ramp = null
+            rampPct = 0
+            stopped = true
+            control.assumeSent(false, 0)
+            queue(FanCommand(false, 0, force = true))
+            listener.onRampDone()
+        }
+        wasRiding = ride
+        wasActive = active
+
         val r = ramp
         if (stopped) {
             // After the stop ramp: nothing switches the fans on again, whatever the sensors say.
         } else if (r != null) {
             runRamp(r, now)
         } else {
-            val command = control.loop(now, fanSettings, present)
-            if (command != null) {
-                queue(command)
-                reconcileAtMs = null // every fan gets this command; nothing is left from before
+            if (active) {
+                val command = control.loop(now, fanSettings, present)
+                if (command != null) {
+                    queue(command)
+                    reconcileAtMs = null // every fan gets this command; nothing is left from before
+                }
             }
             val due = reconcileAtMs
             if (due != null && now >= due) {
                 reconcileAtMs = null
-                if (present && !control.status(fanSettings).targetOn) {
-                    LightLog.d("fans may run from before and the target is off: OFF")
+                if (present && !(active && control.status(fanSettings).targetOn)) {
+                    LightLog.d("fans may run from before and nothing calls for them: OFF")
                     queue(FanCommand(false, 0, force = true))
                 }
             }
@@ -274,7 +319,7 @@ class LightEngine(
         link = when {
             !wifi -> Link.WIFI_OFF
             !present -> Link.NO_FANS
-            status.failsafe && r == null && !stopped -> Link.NO_HR
+            active && status.failsafe && r == null && !stopped -> Link.NO_HR
             else -> Link.CONNECTED
         }
         val on = if (stopped) false else if (r != null) rampPct > 0 else status.targetOn
@@ -349,39 +394,24 @@ class LightEngine(
     /** Why Hybrid cannot run right now, for the setup screen. */
     fun hybridBlock(): HybridBlock = LightActions.hybridBlock(store.settings(), sensors)
 
-    /**
-     * Nobody needs the engine any more: cool down to the fan minimum, then off. False when the
-     * fans are off already (nothing to wait for).
-     */
-    fun beginStop(): Boolean = synchronized(lock) {
-        if (ramp != null) return true
-        if (stopped || !status.targetOn || driver == null) return false
-        val s = store.settings()
-        val now = clock()
+    private fun startRamp(now: Long, s: LightSettings) {
+        if (!status.targetOn || driver == null) return
         ramp = StopRamp(now, status.targetPct, StopRamp.cooldownFor(s.mode, s.cooldown))
         rampPct = status.targetPct
         rampSentMs = now
-        LightLog.d("stop ramp from ${status.targetPct} %")
-        true
+        LightLog.d("ride ended: stop ramp from ${status.targetPct} %")
     }
 
-    /** A ride or a field needs the engine again: normal control takes over from the ramp's speed. */
-    fun cancelStop() = synchronized(lock) {
-        if (stopped) {
-            stopped = false
-            control.resume(false, 0)
-            LightLog.d("needed again after the stop ramp")
-            return
-        }
-        if (ramp == null) return
-        ramp = null
-        control.resume(rampPct > 0, rampPct)
-        LightLog.d("stop ramp cancelled at $rampPct %")
-    }
+    /**
+     * Nobody needs the engine any more (no ride, no field, no settings screen). True while the
+     * cool-down after a ride still runs: the engine must stay alive for it. The ramp itself starts
+     * when the ride ends, and only a new ride ends it early.
+     */
+    fun beginStop(): Boolean = synchronized(lock) { ramp != null }
 
     val stopping: Boolean get() = synchronized(lock) { ramp != null }
 
-    /** The stop ramp ended and nothing has needed the engine since. */
+    /** The cool-down after a ride ended and no ride has started since. */
     val stoppedAfterRamp: Boolean get() = synchronized(lock) { stopped }
 
     /** A command that could not be sent because Wi-Fi is down. */
@@ -477,5 +507,30 @@ class StreamStats(private val name: String, private val periodMs: Long = 60_000L
         min = Long.MAX_VALUE
         max = 0L
         sum = 0L
+    }
+}
+
+/**
+ * The one on/off switch of fan control (field "Fans on/off", bonus action). OFF: the fans go off
+ * at once and stay off. ON: normal control, during a ride. Every new ride starts with ON, so a
+ * switch left OFF cannot be forgotten.
+ */
+class FanSwitch {
+    private val _on = kotlinx.coroutines.flow.MutableStateFlow(true)
+    val on: kotlinx.coroutines.flow.StateFlow<Boolean> get() = _on
+    private var recording = false
+
+    /** Flips the switch; returns the new state. */
+    @Synchronized
+    fun toggle(): Boolean {
+        _on.value = !_on.value
+        return _on.value
+    }
+
+    /** Ride state from the Karoo: recording or paused = true. A ride that starts sets the switch to ON. */
+    @Synchronized
+    fun onRide(nowRecording: Boolean) {
+        if (nowRecording && !recording) _on.value = true
+        recording = nowRecording
     }
 }

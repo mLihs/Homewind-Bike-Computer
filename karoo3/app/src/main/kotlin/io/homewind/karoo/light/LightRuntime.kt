@@ -103,6 +103,23 @@ object LightRuntime {
     @Volatile var alertSink: ((title: String, detail: String?) -> Unit)? = null
 
     @Volatile private var recording = false
+
+    /** The rider's on/off switch of fan control; every new ride starts with ON. */
+    private val fanSwitch = FanSwitch()
+
+    /** True = fan control is switched on (the fans run during a ride). */
+    val fansOn: StateFlow<Boolean> get() = fanSwitch.on
+
+    /** Field "Fans on/off" and the bonus action: flips the switch and shows it in the fields at once. */
+    fun toggleFans(): Boolean {
+        val on = fanSwitch.toggle()
+        LightLog.d("fans switch: ${if (on) "ON" else "OFF"}")
+        HomewindRuntime.showFansOn(on)
+        return on
+    }
+
+    /** The engine runs, a ride is recorded and the switch is on: the fans are being controlled. */
+    val controlling: Boolean get() = synchronized(lock) { engine?.fansPresent == true } && recording && fanSwitch.on.value
     @Volatile private var firstRideStateSeen = false
     @Volatile private var lastAlertMs = 0L
 
@@ -158,6 +175,8 @@ object LightRuntime {
     fun onRideState(context: Context, recording: Boolean) {
         init(context)
         this.recording = recording
+        fanSwitch.onRide(recording) // a ride that starts sets the switch to ON
+        HomewindRuntime.showFansOn(fanSwitch.on.value)
         if (firstRideStateSeen) return
         firstRideStateSeen = true
         if (recording || !Prefs.lightEngineActive(context)) return
@@ -190,7 +209,10 @@ object LightRuntime {
             // OFF that is still owed or a process death during a ride.
             val fansFromBefore = previous?.fansMaybeOn ?: Prefs.lightEngineActive(app)
             sensors.reset()
-            val e = LightEngine(sensors, PrefsStore(app), { WifiWatcher.up.value }, scope, { SystemClock.elapsedRealtime() }, EngineListener)
+            val e = LightEngine(
+                sensors, PrefsStore(app), { WifiWatcher.up.value }, scope, { SystemClock.elapsedRealtime() }, EngineListener,
+                riding = { recording }, switchOn = { fanSwitch.on.value },
+            )
             val config = FanStore.load(app)
             val d = buildDriver(app, config)
             e.setDriver(d?.first, d?.second.orEmpty())
@@ -300,21 +322,12 @@ object LightRuntime {
         return !f.light && f.link == Link.CONNECTED
     }
 
-    /** Nobody needs the engine any more: true when the stop ramp runs and the engine must stay alive for it. */
+    /** Nobody needs the engine any more: true while the cool-down after a ride runs and the engine must stay alive for it. */
     fun beginStop(): Boolean = try {
         synchronized(lock) { engine?.beginStop() == true }
     } catch (e: Exception) {
         Log.e(TAG, "stop ramp failed", e)
         false
-    }
-
-    /** A ride or a field needs the engine again during the stop ramp. */
-    fun cancelStop() {
-        try {
-            synchronized(lock) { engine?.cancelStop() }
-        } catch (e: Exception) {
-            Log.e(TAG, "cancel stop failed", e)
-        }
     }
 
     val running: Boolean get() = synchronized(lock) { engine != null }
@@ -403,7 +416,7 @@ object LightRuntime {
             mode = Prefs.lightFanMode(app).value,
             range = Prefs.lightRange(app).value ?: HrRange.DEFAULT,
             cooldown = Prefs.lightCooldown(app).value,
-            profileFtp = _profile.value?.ftp,
+            ftpW = FanModeRules.ftpChoice(Prefs.lightFtp(app).value, _profile.value?.ftp),
         )
 
         override fun setRange(range: HrRange) = Prefs.setLightRange(app, range)
@@ -417,8 +430,8 @@ object LightRuntime {
     fun hybridBlock(context: Context): HybridBlock =
         synchronized(lock) { engine }?.hybridBlock() ?: LightActions.hybridBlock(settings(context), null)
 
-    /** FTP the fan logic uses (100..500 W), null when the Karoo profile has none or is not known yet. */
-    fun ftpUsed(): Int? = FanModeRules.ftpUsed(_profile.value?.ftp)
+    /** FTP the fan logic uses (100..500 W): the manual value, else the Karoo profile's; null when there is none. */
+    fun ftpUsed(context: Context): Int? = FanModeRules.ftpUsed(settings(context).ftpW)
 
     /**
      * Plus, minus and mode while no engine runs: only the stored setting changes; the engine is
@@ -459,6 +472,23 @@ object LightRuntime {
             } finally {
                 d.stop()
             }
+        }
+    }
+
+    /**
+     * [saveFans] that outlives the screen it was started from: a change made just before the Fans
+     * screen closes is still written. [done] is called on the main thread.
+     */
+    fun saveFansDetached(context: Context, brand: FanBrand, fans: List<FanConfig?>, done: (Boolean) -> Unit) {
+        val app = context.applicationContext
+        scope.launch {
+            val ok = try {
+                saveFans(app, brand, fans)
+            } catch (e: Exception) {
+                Log.e(TAG, "fan setup save failed", e)
+                false
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post { done(ok) }
         }
     }
 
