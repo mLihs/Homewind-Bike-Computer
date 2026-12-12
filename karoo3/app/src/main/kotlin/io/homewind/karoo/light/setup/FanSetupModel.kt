@@ -13,14 +13,14 @@ import io.homewind.karoo.light.fan.miio.XiaomiCatalog
  * add, edit, remove and on/off is saved at once: one [save] per action, with brand and list.
  * Only a brand switch that would delete fans needs a confirmation first ([switchNeedsConfirm]).
  *
- * [save] gets the list to store; [stored] reads the stored list, so an address the engine found
- * meanwhile is kept unless the action changed that fan's address.
+ * [save] gets the list to store and the list it was made from (the baseline). The saver merges
+ * an address the engine found meanwhile ([FanDrivers.mergeFoundIps], off the main thread, since
+ * reading the store decrypts keys) and reports what it stored through [adopt].
  */
 class FanSetupModel(
     brand: FanBrand,
     fans: List<FanConfig?>,
-    private val stored: () -> List<FanConfig?> = { emptyList() },
-    private val save: (FanBrand, List<FanConfig?>) -> Unit,
+    private val save: (brand: FanBrand, fans: List<FanConfig?>, baseline: List<FanConfig?>) -> Unit,
 ) {
     var brand: FanBrand = brand
         private set
@@ -34,10 +34,23 @@ class FanSetupModel(
     operator fun get(slot: Int): FanConfig? = slots.getOrNull(slot)
 
     private fun commit() {
-        val merged = FanDrivers.mergeFoundIps(slots.toList(), baseline, stored())
-        merged.forEachIndexed { i, f -> slots[i] = f }
+        val from = baseline
         baseline = slots.toList()
-        save(brand, baseline)
+        save(brand, baseline, from)
+    }
+
+    /**
+     * What the save of [sent] really stored: an address that was merged in from the store is
+     * taken over. Ignored when the list was changed again since (that change has its own save).
+     */
+    fun adopt(sent: List<FanConfig?>, saved: List<FanConfig?>) {
+        if (slots.toList() != sent || saved.size != FAN_SLOTS) return
+        for (i in 0 until FAN_SLOTS) {
+            val mine = slots[i] ?: continue
+            val theirs = saved[i] ?: continue
+            if (mine.copy(ip = theirs.ip) == theirs) slots[i] = theirs
+        }
+        baseline = slots.toList()
     }
 
     /** Why [f] cannot be stored for [brand], or null. A missing address is fine: the fan is searched on the network. */

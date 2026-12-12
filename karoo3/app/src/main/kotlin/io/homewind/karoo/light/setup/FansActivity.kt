@@ -87,22 +87,23 @@ class FansActivity : Activity() {
         scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(root) }
         setContentView(scroll)
         model = if (sample) {
-            FanSetupModel(FanBrand.XIAOMI, listOf(FanConfig("Living room fan", "dmaker.fan.p33", "192.168.1.50", SAMPLE_TOKEN, id = "111"))) { _, _ ->
+            FanSetupModel(FanBrand.XIAOMI, listOf(FanConfig("Living room fan", "dmaker.fan.p33", "192.168.1.50", SAMPLE_TOKEN, id = "111"))) { _, _, _ ->
                 notice = "Sample data: nothing is saved."
             }
         } else {
             val stored = FanStore.load(this)
-            FanSetupModel(stored.brand, stored.fans, { FanStore.load(this).fans }) { b, list -> store(b, list) }
+            FanSetupModel(stored.brand, stored.fans) { b, list, baseline -> store(b, list, baseline) }
         }
         showMain()
     }
 
     /** One commit per action: brand and list are written, and the running engine gets the new list. */
-    private fun store(b: FanBrand, list: List<FanConfig?>) {
+    private fun store(b: FanBrand, list: List<FanConfig?>, baseline: List<FanConfig?>) {
         notice = "Saving…"
-        // Not tied to this screen: a change made just before Back is still written.
-        LightRuntime.saveFansDetached(this, b, list) { ok ->
+        // Not tied to this screen: a change made just before Back is still written. Quick changes become one save.
+        LightRuntime.saveFansDetached(this, b, list, baseline) { ok, saved ->
             if (isDestroyed) return@saveFansDetached
+            if (ok && b == model.brand) model.adopt(list, saved)
             notice = if (ok) "Saved." else "Not saved: the fan list could not be written."
             if (onMain) showMain()
         }

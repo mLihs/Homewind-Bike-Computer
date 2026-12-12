@@ -107,6 +107,7 @@ object Prefs {
     private const val KEY_LIGHT_COOLDOWN = "light_cooldown"
     private const val KEY_LIGHT_ACTIVE = "light_engine_active"
     private const val KEY_LIGHT_FTP = "light_ftp"
+    private const val KEY_LIGHT_OFF_RIDE = "light_fans_off_ride"
     private var lightFtpFlow: MutableStateFlow<Int>? = null
 
     private var light: MutableStateFlow<Boolean>? = null
@@ -192,6 +193,16 @@ object Prefs {
     private fun lightFtpState(context: Context): MutableStateFlow<Int> =
         lightFtpFlow ?: MutableStateFlow(prefs(context).getInt(KEY_LIGHT_FTP, 0).let { if (it <= 0) 0 else it.coerceIn(FanConst.FTP_MIN_W, FanConst.FTP_MAX_W) })
             .also { lightFtpFlow = it }
+
+    /**
+     * The rider switched fan control OFF in the ride that is being recorded. Survives a process
+     * kill (commit), so a restart in the same ride keeps OFF; cleared when the ride ends.
+     */
+    fun lightFansOffInRide(context: Context): Boolean = prefs(context).getBoolean(KEY_LIGHT_OFF_RIDE, false)
+
+    fun setLightFansOffInRide(context: Context, off: Boolean) {
+        if (lightFansOffInRide(context) != off) prefs(context).edit().putBoolean(KEY_LIGHT_OFF_RIDE, off).commit()
+    }
 
     /**
      * Set while the Light engine runs and until its fans were switched off; survives a process
