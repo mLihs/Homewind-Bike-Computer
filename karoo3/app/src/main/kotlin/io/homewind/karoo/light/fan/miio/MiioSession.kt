@@ -165,7 +165,8 @@ class MiioSession(
                 if (MiioCodec.jsonExtractUint(text, "id") != id) continue // answer to an older request
                 deviceTs = ts
                 val deviceError = MiioCodec.jsonHasError(text)
-                if (deviceError) LightLog.d("miio $ip: device error: ${text.take(120)}")
+                // Only the error code goes to the log: a reply can carry the token (miIO.info).
+                if (deviceError) LightLog.d("miio $ip: device error, code ${Regex("\"code\"\\s*:\\s*(-?\\d+)").find(text)?.groupValues?.get(1) ?: "?"}")
                 return Result.success(MiioReply(text, deviceError))
             }
         } catch (e: Exception) {
