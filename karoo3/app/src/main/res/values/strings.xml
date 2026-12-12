@@ -12,6 +12,10 @@
     <string name="field_keys_description">Minus and plus keys for the fan speed</string>
     <string name="field_mode">Homewind fan · mode</string>
     <string name="field_mode_description">Fan mode; tap to switch Pure, Smart, Hybrid</string>
+    <string name="field_fans_switch">Homewind fan · on off</string>
+    <string name="field_fans_switch_description">Homewind Light: one tap switches fan control on or off; every ride starts with on</string>
+    <string name="field_light_settings">Homewind Light settings</string>
+    <string name="field_light_settings_description">Homewind Light: tap to change fan mode, heart rate range, FTP and cool-down during a ride</string>
     <string name="field_fan">Homewind fan · plain number</string>
     <string name="field_fan_description">Fan speed as a plain Karoo number field</string>
     <string name="field_graph">Homewind graph · fan and HR</string>
@@ -37,6 +41,7 @@
     <string name="action_plus">Homewind +</string>
     <string name="action_minus">Homewind −</string>
     <string name="action_mode">Homewind mode</string>
+    <string name="action_fans">Homewind fans on/off</string>
     <string name="action_shift_up">Shift Up</string>
     <string name="action_shift_down">Shift Down</string>
 </resources>

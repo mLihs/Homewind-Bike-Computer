@@ -16,10 +16,23 @@ android {
         // "Wi-Fi off" field turns it back on without the system panel. Sideloaded only, so the
         // Play Store's target level rule does not apply.
         targetSdk = 28
-        // versionCode = major * 10000 + minor * 100 + patch (CI checks it). The Karoo
-        // compares it with latestVersionCode in manifest.json to offer updates.
-        versionCode = 10602
-        versionName = "1.6.2"
+        // versionCode = (major * 10000 + minor * 100 + patch) * 100 (CI checks it); the last two
+        // digits are free for betas. The Karoo compares it with latestVersionCode in manifest.json
+        // to offer updates. (Up to 1.6.2 the code had no "* 100"; 1.6.2 = 10602.)
+        versionCode = 1070000
+        versionName = "1.7.0"
+        // Beta builds (karoo3.yml, manual run with beta=true) override both: name "<version>-beta.<run>",
+        // code = release − 100 + n (n-th beta of this version, 1..99): every beta installs over the
+        // one before, and the release of this version installs over all of them.
+        System.getenv("KAROO_BETA_NAME")?.takeIf { it.isNotBlank() }?.let { versionName = it }
+        System.getenv("KAROO_BETA_CODE")?.toIntOrNull()?.let { versionCode = it }
+        // Update channel the Karoo checks (AndroidManifest MANIFEST_URL): beta builds get their own.
+        manifestPlaceholders["manifestUrl"] =
+            if (System.getenv("KAROO_BETA_NAME").isNullOrBlank()) {
+                "https://github.com/mLihs/Homewind-Bike-Computer/releases/download/karoo3-latest/manifest.json"
+            } else {
+                "https://github.com/mLihs/Homewind-Bike-Computer/releases/download/karoo3-beta/manifest.json"
+            }
     }
 
     // Release signing from environment (GitHub secrets in CI). Without it the release

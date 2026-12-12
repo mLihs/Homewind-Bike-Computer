@@ -1,7 +1,10 @@
 package io.homewind.karoo
 
 import android.content.Context
+import io.homewind.karoo.core.FanMode
 import io.homewind.karoo.core.HostAddress
+import io.homewind.karoo.light.logic.FanConst
+import io.homewind.karoo.light.logic.HrRange
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -94,6 +97,122 @@ object Prefs {
     @Synchronized
     private fun steerFlow(context: Context): MutableStateFlow<Boolean> =
         steeringFlow ?: MutableStateFlow(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_STEERING, false)).also { steeringFlow = it }
+
+    // ---- Homewind Light: the Karoo controls the fans itself (no Homewind device) ---------------
+
+    private const val KEY_LIGHT = "light_mode"
+    private const val KEY_LIGHT_FAN_MODE = "light_fan_mode"
+    private const val KEY_LIGHT_HR_MIN = "light_hr_min"
+    private const val KEY_LIGHT_HR_MAX = "light_hr_max"
+    private const val KEY_LIGHT_COOLDOWN = "light_cooldown"
+    private const val KEY_LIGHT_ACTIVE = "light_engine_active"
+    private const val KEY_LIGHT_FTP = "light_ftp"
+    private const val KEY_LIGHT_OFF_RIDE = "light_fans_off_ride"
+    private var lightFtpFlow: MutableStateFlow<Int>? = null
+
+    private var light: MutableStateFlow<Boolean>? = null
+    private var lightFanModeFlow: MutableStateFlow<FanMode>? = null
+    private var lightRangeFlow: MutableStateFlow<HrRange?>? = null
+    private var lightCooldownFlow: MutableStateFlow<Int>? = null
+
+    private fun prefs(context: Context) = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    /** "Fans controlled by": false = a Homewind device (default), true = this Karoo (Homewind Light). */
+    fun lightMode(context: Context): StateFlow<Boolean> = lightFlow(context).asStateFlow()
+
+    fun setLightMode(context: Context, on: Boolean) {
+        prefs(context).edit().putBoolean(KEY_LIGHT, on).apply()
+        lightFlow(context).value = on
+    }
+
+    @Synchronized
+    private fun lightFlow(context: Context): MutableStateFlow<Boolean> =
+        light ?: MutableStateFlow(prefs(context).getBoolean(KEY_LIGHT, false)).also { light = it }
+
+    /** Fan mode in Light: Pure (default), Smart or Hybrid. */
+    fun lightFanMode(context: Context): StateFlow<FanMode> = lightFanModeState(context).asStateFlow()
+
+    fun setLightFanMode(context: Context, mode: FanMode) {
+        prefs(context).edit().putInt(KEY_LIGHT_FAN_MODE, mode.wire).apply()
+        lightFanModeState(context).value = mode
+    }
+
+    @Synchronized
+    private fun lightFanModeState(context: Context): MutableStateFlow<FanMode> =
+        lightFanModeFlow ?: MutableStateFlow(FanMode.fromWire(prefs(context).getInt(KEY_LIGHT_FAN_MODE, FanMode.PURE.wire)) ?: FanMode.PURE)
+            .also { lightFanModeFlow = it }
+
+    /**
+     * HR range in Light; null until it was set for the first time (from the Karoo profile's HR
+     * zones, or by the rider). A stored pair that breaks the rules (50..200, gap 10) counts as not set.
+     */
+    fun lightRange(context: Context): StateFlow<HrRange?> = lightRangeState(context).asStateFlow()
+
+    fun setLightRange(context: Context, range: HrRange) {
+        if (!HrRange.valid(range.min, range.max)) return
+        prefs(context).edit().putInt(KEY_LIGHT_HR_MIN, range.min).putInt(KEY_LIGHT_HR_MAX, range.max).apply()
+        lightRangeState(context).value = range
+    }
+
+    @Synchronized
+    private fun lightRangeState(context: Context): MutableStateFlow<HrRange?> =
+        lightRangeFlow ?: run {
+            val p = prefs(context)
+            val min = p.getInt(KEY_LIGHT_HR_MIN, 0)
+            val max = p.getInt(KEY_LIGHT_HR_MAX, 0)
+            MutableStateFlow(if (HrRange.valid(min, max)) HrRange(min, max) else null).also { lightRangeFlow = it }
+        }
+
+    /** Cool-down −2..+2 (XS..XL) of Smart and Hybrid in Light, default 0. */
+    fun lightCooldown(context: Context): StateFlow<Int> = lightCooldownState(context).asStateFlow()
+
+    fun setLightCooldown(context: Context, cooldown: Int) {
+        if (!FanConst.cooldownValid(cooldown)) return
+        prefs(context).edit().putInt(KEY_LIGHT_COOLDOWN, cooldown).apply()
+        lightCooldownState(context).value = cooldown
+    }
+
+    @Synchronized
+    private fun lightCooldownState(context: Context): MutableStateFlow<Int> =
+        lightCooldownFlow ?: MutableStateFlow(prefs(context).getInt(KEY_LIGHT_COOLDOWN, 0).takeIf { FanConst.cooldownValid(it) } ?: 0)
+            .also { lightCooldownFlow = it }
+
+    /**
+     * FTP for Hybrid in Light: 0 = from the Karoo profile (default), else a manual value in watts
+     * (100..500), which then wins over the profile (decision 4, revised 2026-12-12).
+     */
+    fun lightFtp(context: Context): StateFlow<Int> = lightFtpState(context).asStateFlow()
+
+    fun setLightFtp(context: Context, watts: Int) {
+        val v = if (watts <= 0) 0 else watts.coerceIn(FanConst.FTP_MIN_W, FanConst.FTP_MAX_W)
+        prefs(context).edit().putInt(KEY_LIGHT_FTP, v).apply()
+        lightFtpState(context).value = v
+    }
+
+    @Synchronized
+    private fun lightFtpState(context: Context): MutableStateFlow<Int> =
+        lightFtpFlow ?: MutableStateFlow(prefs(context).getInt(KEY_LIGHT_FTP, 0).let { if (it <= 0) 0 else it.coerceIn(FanConst.FTP_MIN_W, FanConst.FTP_MAX_W) })
+            .also { lightFtpFlow = it }
+
+    /**
+     * The rider switched fan control OFF in the ride that is being recorded. Survives a process
+     * kill (commit), so a restart in the same ride keeps OFF; cleared when the ride ends.
+     */
+    fun lightFansOffInRide(context: Context): Boolean = prefs(context).getBoolean(KEY_LIGHT_OFF_RIDE, false)
+
+    fun setLightFansOffInRide(context: Context, off: Boolean) {
+        if (lightFansOffInRide(context) != off) prefs(context).edit().putBoolean(KEY_LIGHT_OFF_RIDE, off).commit()
+    }
+
+    /**
+     * Set while the Light engine runs and until its fans were switched off; survives a process
+     * kill, so the next start knows that fans may still be running. Written at once (commit).
+     */
+    fun lightEngineActive(context: Context): Boolean = prefs(context).getBoolean(KEY_LIGHT_ACTIVE, false)
+
+    fun setLightEngineActive(context: Context, active: Boolean) {
+        if (lightEngineActive(context) != active) prefs(context).edit().putBoolean(KEY_LIGHT_ACTIVE, active).commit()
+    }
 
     /** OBC device id (mDNS TXT `id`): random, made once per install, then stable. */
     @Synchronized

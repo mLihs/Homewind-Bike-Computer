@@ -17,10 +17,11 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material">
 
-        <!-- Updates: the Karoo fetches this manifest and offers new versions in the Extension Library. -->
+        <!-- Updates: the Karoo fetches this manifest and offers new versions in the Extension Library.
+             Release builds: karoo3-latest; beta builds: karoo3-beta (manifestUrl in build.gradle.kts). -->
         <meta-data
             android:name="io.hammerhead.karooext.MANIFEST_URL"
-            android:value="https://github.com/mLihs/Homewind-Bike-Computer/releases/download/karoo3-latest/manifest.json" />
+            android:value="${manifestUrl}" />
 
         <activity
             android:name=".SettingsActivity"
@@ -33,6 +34,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Homewind Light: fan setup (brand, slots, cloud login), opened from the settings screen. -->
+        <activity
+            android:name=".light.setup.FansActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize"
+            android:label="@string/app_name" />
+
         <!-- QR code and Wi-Fi helper open from the ride screen: own task, so closing them returns to the ride
              and not to the setup screen. -->
         <activity
@@ -44,6 +53,17 @@
             android:excludeFromRecents="true"
             android:label="@string/app_name"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+
+        <!-- Homewind Light settings for the ride (opened by the "Homewind Light settings" field). -->
+        <activity
+            android:name=".light.setup.LightSettingsActivity"
+            android:exported="false"
+            android:taskAffinity="io.homewind.karoo.overlay"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <activity
             android:name=".WifiActivity"

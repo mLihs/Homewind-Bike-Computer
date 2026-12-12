@@ -1,12 +1,13 @@
 package io.homewind.karoo
 
 import io.homewind.karoo.core.FanMode
-import io.homewind.karoo.core.DemoRide
+import io.homewind.karoo.core.LocalSource
 import io.homewind.karoo.core.HrStep
 import io.homewind.karoo.core.Link
 import io.homewind.karoo.core.ModeCycle
 import io.homewind.karoo.core.NetError
 import io.homewind.karoo.core.StateParser
+import io.homewind.karoo.light.LightRuntime
 import io.homewind.karoo.net.HomewindHttp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,30 +37,84 @@ object HomewindActions {
     const val MODE_CYCLE = "/api/v1/action/fanmode/cycle"
 
     fun step(direction: HrStep.Direction) {
-        if (demo()) runDemo { it.step(direction) } else stepLive(direction)
+        when (localMode()) {
+            Local.DEMO -> runDemo { it.step(direction) }
+            Local.LIGHT -> runLight { it.step(direction) }
+            null -> stepLive(direction)
+        }
     }
 
     fun cycleMode() {
-        if (demo()) runDemo { it.cycleMode() } else cycleLive()
+        when (localMode()) {
+            Local.DEMO -> runDemo { it.cycleMode() }
+            Local.LIGHT -> runLight { it.cycleMode() }
+            null -> cycleLive()
+        }
     }
+
+    /**
+     * "Fans on/off" (field tap and bonus action). Homewind Light: one switch, OFF = fans off at
+     * once and they stay off, ON = normal control during a ride; a new ride starts with ON.
+     * With a Homewind device the command does not exist yet.
+     */
+    fun toggleFans() {
+        val context = HomewindRuntime.context() ?: return
+        if (Prefs.lightMode(context).value) {
+            try {
+                val on = LightRuntime.toggleFans()
+                val scope = if (LightRuntime.riding) "" else " (applies in a ride)"
+                HomewindRuntime.alert("Homewind Light", (if (on) "Fans ON" else "Fans OFF") + scope)
+            } catch (e: Exception) {
+                android.util.Log.e("HomewindLight", "fans switch failed", e)
+            }
+        } else {
+            HomewindRuntime.alert("Homewind", NEEDS_FIRMWARE)
+        }
+    }
+
+    const val NEEDS_FIRMWARE = "Needs Homewind firmware"
 
     /**
      * Demo mode. Without a running simulation (no field on screen, no ride) it is started for the
      * press, like the live path opens the connection, and kept the usual few seconds.
      */
-    private fun runDemo(action: (DemoRide) -> Unit) {
-        if (HomewindRuntime.demoAction(action)) return
+    private fun runDemo(action: (LocalSource) -> Unit) {
+        if (HomewindRuntime.localAction(action)) return
         val context = HomewindRuntime.context() ?: return
         scope.launch {
             HomewindRuntime.acquire(context, KEY)
             withTimeoutOrNull(CONNECT_TIMEOUT_MS) { HomewindRuntime.field.first { it.link == Link.CONNECTED } }
-            HomewindRuntime.demoAction(action)
+            HomewindRuntime.localAction(action)
             HomewindRuntime.release(KEY)
         }
     }
 
-    /** Demo mode: the keys act on the simulated ride, no HTTP. */
-    private fun demo(): Boolean = HomewindRuntime.context()?.let { Prefs.demoMode(it).value } == true
+    /**
+     * Homewind Light. With a running engine the press acts on it; without one (no field on
+     * screen, no ride) only the stored setting changes and the engine is not started for it,
+     * so a button press never switches fans on.
+     */
+    private fun runLight(action: (LocalSource) -> Unit) {
+        try {
+            if (HomewindRuntime.localAction(action)) return
+            val context = HomewindRuntime.context() ?: return
+            action(LightRuntime.stored(context))
+        } catch (e: Exception) {
+            android.util.Log.e("HomewindLight", "action failed", e)
+        }
+    }
+
+    private enum class Local { DEMO, LIGHT }
+
+    /** Which source on the Karoo itself takes the keys instead of HTTP; null = a Homewind device. Demo wins over Light. */
+    private fun localMode(): Local? {
+        val context = HomewindRuntime.context() ?: return null
+        return when {
+            Prefs.demoMode(context).value -> Local.DEMO
+            Prefs.lightMode(context).value -> Local.LIGHT
+            else -> null
+        }
+    }
 
     private fun stepLive(direction: HrStep.Direction) = run { host ->
         val state = HomewindRuntime.field.value

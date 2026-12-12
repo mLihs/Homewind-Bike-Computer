@@ -1,6 +1,7 @@
 package io.homewind.karoo
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -17,8 +18,14 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import io.homewind.karoo.core.FanDot
 import io.homewind.karoo.core.HostAddress
+import io.homewind.karoo.core.Link
 import io.homewind.karoo.core.SystemInfo
+import io.homewind.karoo.light.LightRuntime
+import io.homewind.karoo.light.setup.FanStore
+import io.homewind.karoo.light.setup.FansActivity
+import io.homewind.karoo.light.setup.LightControls
 import io.homewind.karoo.net.HomewindHttp
 import io.homewind.karoo.shift.ShiftLog
 import io.homewind.karoo.shift.ShiftRuntime
@@ -58,6 +65,20 @@ class SettingsActivity : Activity() {
     private lateinit var demoBanner: TextView
     private var shiftTick: Runnable? = null
 
+    // Homewind Light: "Fans controlled by" and its own section; the device sections hide while it is on.
+    private lateinit var deviceSection: LinearLayout
+    private lateinit var deviceDiagnosis: LinearLayout
+    private lateinit var lightSection: LinearLayout
+    private lateinit var modeButtons: LinearLayout
+    private var lightStatus: TextView? = null
+    private var lightControls: LightControls? = null
+    private var lightHeld = false
+    private var tilesShown: Any? = null
+    private var deviceState = State.NONE
+
+    /** Fans set up for Homewind Light (for the tile badge); read when the screen comes to the front. */
+    private var lightFans = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pad = dp(16)
@@ -95,17 +116,26 @@ class SettingsActivity : Activity() {
         }
         root.addView(demoBanner, block(top = 4))
         showDemoBanner()
-        root.addView(card, block(top = 4))
+
+        // Start: two mode tiles with a status badge each. A Homewind device controls the fans, or
+        // this Karoo itself (Homewind Light). Tapping a tile selects the mode; its settings follow below.
+        modeButtons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(modeButtons)
+
+        // Everything that needs a Homewind device; hidden while Homewind Light is on.
+        deviceSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(deviceSection)
+        deviceSection.addView(card, block(top = 12))
 
         // 1: search.
-        root.addView(heading("Find Homewind"))
-        root.addView(text("Karoo and Homewind must be on the same Wi-Fi network.", 13f, color = MUTED))
-        root.addView(button("Search", primary = true) { search() }, block(top = 6))
+        deviceSection.addView(heading("Find Homewind"))
+        deviceSection.addView(text("Karoo and Homewind must be on the same Wi-Fi network.", 13f, color = MUTED))
+        deviceSection.addView(button("Search", primary = true) { search() }, block(top = 6))
         found = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(found)
+        deviceSection.addView(found)
 
         // 2: type the address.
-        root.addView(heading("Or type the address"))
+        deviceSection.addView(heading("Or type the address"))
         hostField = EditText(this).apply {
             hint = "192.168.1.20"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
@@ -117,20 +147,32 @@ class SettingsActivity : Activity() {
             setPadding(dp(12), dp(10), dp(12), dp(10))
             setText(Prefs.host(this@SettingsActivity).orEmpty())
         }
-        root.addView(hostField, block(top = 6))
-        root.addView(button("Test and save", primary = false) { testAndSave(Prefs.normalize(hostField.text.toString()), null) }, block(top = 8))
+        deviceSection.addView(hostField, block(top = 6))
+        deviceSection.addView(button("Test and save", primary = false) { testAndSave(Prefs.normalize(hostField.text.toString()), null) }, block(top = 8))
         message = text("", 14f, color = ORANGE)
-        root.addView(message)
+        deviceSection.addView(message)
+
+        // Homewind Light: fans, mode, HR range, cool-down. Built when Light is switched on.
+        lightSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(lightSection)
+
+        // Extras (both modes) come before diagnosis and demo, which stay low on the page.
+        val extras = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(extras)
+        val low = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(low)
 
         // Diagnosis: live view of the same connection the data fields use.
-        root.addView(heading("Diagnosis"))
-        root.addView(text("Shows interface, mode, fan speed, HR range and fans for 12 s, or why the connection fails.", 13f, color = MUTED))
-        root.addView(button("Live test (12 s)", primary = false) { liveTest() }, block(top = 6))
+        low.addView(heading("Diagnosis and demo"))
+        deviceDiagnosis = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        low.addView(deviceDiagnosis)
+        deviceDiagnosis.addView(text("Shows interface, mode, fan speed, HR range and fans for 12 s, or why the connection fails.", 13f, color = MUTED))
+        deviceDiagnosis.addView(button("Live test (12 s)", primary = false) { liveTest() }, block(top = 6))
         diag = text("", 14f)
-        root.addView(diag)
+        deviceDiagnosis.addView(diag)
 
         // Demo mode: a simulated ride for demos and photos.
-        root.addView(
+        low.addView(
             Switch(this).apply {
                 text = "Demo mode (simulated Zwift ride)"
                 textSize = 17f
@@ -145,13 +187,14 @@ class SettingsActivity : Activity() {
             },
             block(top = 12),
         )
-        root.addView(
+        low.addView(
             text("All Homewind fields show a 10-minute ride with intervals and a sprint, for demos and photos. No Homewind or Wi-Fi needed. Plus, minus and mode work on it.", 13f, color = MUTED),
         )
 
         // Virtual Shifting (direct OBC mode): works without a Homewind; its own switch.
-        root.addView(heading("Virtual Shifting"))
-        root.addView(
+        extras.addView(heading("Extras"))
+        extras.addView(text("Virtual Shifting and Steering work in both modes.", 13f, color = MUTED))
+        extras.addView(
             Switch(this).apply {
                 text = "Virtual Shifting (direct)"
                 textSize = 17f
@@ -162,7 +205,7 @@ class SettingsActivity : Activity() {
             },
             block(top = 4),
         )
-        root.addView(
+        extras.addView(
             text(
                 "For MyWhoosh and other OpenBikeControl apps. Enable OpenBikeControl in the app and accept Homewind Karoo. " +
                     "Works with AXS bonus buttons and Blips, not with the plain shift paddles.",
@@ -170,12 +213,12 @@ class SettingsActivity : Activity() {
                 color = MUTED,
             ),
         )
-        root.addView(text("In a ride: open the ride app, turn Wi-Fi on, then connect in the app.", 13f, color = MUTED))
+        extras.addView(text("In a ride: open the ride app, turn Wi-Fi on, then connect in the app.", 13f, color = MUTED))
         shiftStatus = text("", 14f, bold = true)
-        root.addView(shiftStatus)
+        extras.addView(shiftStatus)
         // Steering with the Karoo (beta): bar angle → steer keys in the connected app.
         if (SteerRuntime.available(this)) {
-            root.addView(
+            extras.addView(
                 Switch(this).apply {
                     text = "Steering with the Karoo (beta)"
                     textSize = 17f
@@ -186,7 +229,7 @@ class SettingsActivity : Activity() {
                 },
                 block(top = 12),
             )
-            root.addView(
+            extras.addView(
                 text(
                     "Turn the bar about 10° to steer left or right in MyWhoosh. Straight is where the bar is when the app connects; " +
                         "it follows slowly while you ride straight. Needs Virtual Shifting and a connected app.",
@@ -195,10 +238,10 @@ class SettingsActivity : Activity() {
                 ),
             )
             steerStatus = text("", 14f, bold = true)
-            root.addView(steerStatus)
-            root.addView(button("Set straight", primary = false) { SteerRuntime.setStraight() }, block(top = 6))
+            extras.addView(steerStatus)
+            extras.addView(button("Set straight", primary = false) { SteerRuntime.setStraight() }, block(top = 6))
         }
-        root.addView(
+        low.addView(
             Switch(this).apply {
                 text = "Shift log to file (diagnosis)"
                 textSize = 14f
@@ -213,9 +256,186 @@ class SettingsActivity : Activity() {
         scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(root) }
         setContentView(scroll)
 
-        // Saved address: check it right away, so the card says whether it works.
+        showMode()
+        // Saved address: check it right away, so the card says whether it works (device mode only).
+        checkSaved() // in both modes: the Homewind tile shows whether the saved device answers
+    }
+
+    private fun checkSaved() {
         val saved = Prefs.host(this)
         if (saved == null) showCard(State.NONE) else testAndSave(saved, Prefs.name(this))
+    }
+
+    // ---- Modes: Homewind (device) and Homewind Light --------------------------------------------
+
+    /** The two mode tiles with their status badges, and the settings of the chosen mode below them. */
+    private fun showMode() {
+        val light = Prefs.lightMode(this).value
+        tilesShown = null
+        showTiles()
+        deviceSection.visibility = if (light) View.GONE else View.VISIBLE
+        deviceDiagnosis.visibility = deviceSection.visibility
+        lightSection.visibility = if (light) View.VISIBLE else View.GONE
+        if (light) {
+            buildLight()
+        } else {
+            lightSection.removeAllViews()
+            lightStatus = null
+            lightControls = null
+        }
+    }
+
+    /** Badge of the Homewind tile: is the saved device reachable? */
+    private fun deviceBadge(): Pair<String, Int> = when (deviceState) {
+        State.OK -> "Connected" to GREEN
+        State.FAIL -> "Not reachable" to ORANGE
+        State.CHECKING -> "Checking…" to BADGE_GREY
+        State.NONE -> "Not set up" to BADGE_GREY
+    }
+
+    /** Badge of the Homewind Light tile. */
+    private fun lightBadge(): Pair<String, Int> = when {
+        lightFans == 0 -> "No fans set up" to BADGE_GREY
+        Prefs.lightMode(this).value && LightRuntime.controlling -> "Controlling fans" to GREEN
+        else -> "Ready" to Color.WHITE
+    }
+
+    /** Redraws the tiles when the chosen mode or a badge changed. */
+    private fun showTiles() {
+        val light = Prefs.lightMode(this).value
+        val key = listOf(light, deviceBadge(), lightBadge())
+        if (key == tilesShown) return
+        tilesShown = key
+        modeButtons.removeAllViews()
+        modeButtons.addView(tile("Homewind", "A Homewind device controls the fans", deviceBadge(), !light) { setLight(false) }, block(top = 6))
+        modeButtons.addView(tile("Homewind Light", "This Karoo controls Xiaomi or Dyson fans", lightBadge(), light) { setLight(true) }, block(top = 8))
+    }
+
+    private fun setLight(on: Boolean) {
+        if (Prefs.lightMode(this).value == on) return
+        Prefs.setLightMode(this, on)
+        // Switch the source: device connection or the Light engine (its fans go off when it ends).
+        // Leaving Light: let go first, so no device connection is opened just for this screen.
+        if (on) {
+            HomewindRuntime.reconnect()
+            holdLight()
+        } else {
+            holdLight()
+            HomewindRuntime.reconnect()
+        }
+        showMode()
+        scroll.smoothScrollTo(0, 0)
+    }
+
+    /** In Light the open settings screen keeps the engine running, for the status only: fans are controlled in a ride. */
+    private fun holdLight() {
+        val want = Prefs.lightMode(this).value
+        if (want && !lightHeld) HomewindRuntime.acquire(this, LIGHT_SETTINGS)
+        if (!want && lightHeld) HomewindRuntime.release(LIGHT_SETTINGS)
+        lightHeld = want
+    }
+
+    /** A big mode tile: name and what it is on the left, the status badge on the right; the chosen one is framed. */
+    private fun tile(title: String, detail: String, badge: Pair<String, Int>, selected: Boolean, onClick: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = GradientDrawable().apply {
+            setColor(CONTROL)
+            cornerRadius = dp(10).toFloat()
+            if (selected) setStroke(dp(3), GREEN)
+        }
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        minimumHeight = dp(84)
+        val top = LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text(title, 19f, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(
+                text(badge.first, 13f, bold = true, color = Color.BLACK).apply {
+                    background = GradientDrawable().apply { setColor(badge.second); cornerRadius = dp(6).toFloat() }
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                },
+            )
+        }
+        addView(top)
+        addView(text(if (selected) "$detail · selected" else detail, 13f, color = MUTED))
+        isClickable = true
+        setOnClickListener { onClick() }
+    }
+
+    private fun buildLight() {
+        val section = lightSection
+        section.removeAllViews()
+        section.addView(heading("Homewind Light"))
+        lightStatus = text("", 14f, bold = true)
+        section.addView(lightStatus)
+        section.addView(
+            text(
+                "Fans are controlled while a ride is recorded (also while it is paused). After the ride they cool down and switch off. " +
+                    "The field or button \"Fans on/off\" switches fan control off and on; every ride starts with on.",
+                13f, color = MUTED,
+            ),
+        )
+        section.addView(button("Fans", primary = true) { startActivity(Intent(this, FansActivity::class.java)) }, block(top = 8))
+        section.addView(text("Brand, up to four fans, login to your Xiaomi or Dyson account, test.", 13f, color = MUTED))
+        section.addView(
+            text(
+                "If a Homewind device controls the same fans, turn it off or remove the fans there. Two controllers fight over the fan speed.",
+                13f, color = ORANGE,
+            ),
+        )
+
+        // Mode, HR range, FTP and cool-down; also on the ride page through the field "Homewind Light settings".
+        val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        section.addView(details)
+        lightControls = LightControls(this, details).also { it.refresh() }
+
+        section.addView(heading("Good to know"))
+        section.addView(
+            text(
+                "Wi-Fi: the Karoo turns Wi-Fi off when a ride starts. Tap a Homewind field that says Wi-Fi off to turn it back on; " +
+                    "the fans only get commands while Wi-Fi is on.\n" +
+                    "If the Karoo ends the app during a ride, the fans keep their last speed until Homewind starts again.\n" +
+                    "Fields for a Homewind device's sensors, apps and trainer show Homewind device in this mode.",
+                13f, color = MUTED,
+            ),
+        )
+        section.addView(
+            text(
+                "Xiaomi and Dyson are reached through unofficial cloud interfaces, for the login only; you log in yourself, there is no Homewind server in between. " +
+                    "In a ride the Karoo talks to the fans directly on your Wi-Fi.",
+                13f, color = MUTED,
+            ),
+        )
+    }
+
+    /** One line: what Homewind Light does right now; and the tile badges. */
+    private fun showLightStatus() {
+        showTiles()
+        val view = lightStatus ?: return
+        if (!Prefs.lightMode(this).value) return
+        lightControls?.refresh()
+        val f = HomewindRuntime.field.value
+        val hw = f.hw
+        val (label, color) = when {
+            Prefs.demoMode(this).value -> "Demo mode is on: Homewind Light is paused." to ORANGE
+            !f.light -> "Starting…" to MUTED
+            f.link == Link.NO_FANS -> "No fans set up yet. Tap Fans." to ORANGE
+            f.link == Link.WIFI_OFF -> "Wi-Fi off: the fans get no commands." to ORANGE
+            !f.fansOn -> "Fans switched off (field or button \"Fans on/off\")." to ORANGE
+            !LightRuntime.controlling -> {
+                val fans = hw.fans.count { it != FanDot.EMPTY }
+                "Ready: $fans fan" + (if (fans == 1) "" else "s") + ". Control starts with the ride." to Color.WHITE
+            }
+            else -> {
+                val fans = hw.fans.filter { it != FanDot.EMPTY }
+                val lost = fans.count { it == FanDot.ERROR }
+                val fanText = "Controlling ${fans.size} fan" + (if (fans.size == 1) "" else "s") + (if (lost > 0) " ($lost not reachable)" else "")
+                val hr = hw.heartRate?.let { "HR $it" } ?: "no heart rate"
+                "$fanText · ${hw.shownPct} % · $hr" to (if (lost > 0 || hw.heartRate == null) ORANGE else GREEN)
+            }
+        }
+        view.text = label
+        view.setTextColor(color)
     }
 
     private fun showDemoBanner() {
@@ -225,6 +445,8 @@ class SettingsActivity : Activity() {
     private enum class State { NONE, CHECKING, OK, FAIL }
 
     private fun showCard(state: State, host: String = "", info: String = "", device: SystemInfo? = null) {
+        deviceState = state
+        showTiles()
         val name = Prefs.name(this)?.let { "$it · " } ?: ""
         // Host name as the device reports it (Homewind 2.2 and later), then the IP address.
         val address = listOfNotNull(device?.mdnsName ?: Prefs.name(this), host).distinct().joinToString("\n")
@@ -387,8 +609,11 @@ class SettingsActivity : Activity() {
         ShiftRuntime.attach(this)
         SteerRuntime.attach(this)
         ShiftRuntime.acquire(ShiftRuntime.SETTINGS)
+        holdLight()
+        lightFans = FanStore.fanCount(this)
         val tick = object : Runnable {
             override fun run() {
+                showLightStatus()
                 showShiftStatus()
                 shiftStatus.postDelayed(this, if (Prefs.steering(this@SettingsActivity).value) 250 else 1_000)
             }
@@ -401,6 +626,8 @@ class SettingsActivity : Activity() {
         shiftTick?.let { shiftStatus.removeCallbacks(it) }
         shiftTick = null
         ShiftRuntime.release(ShiftRuntime.SETTINGS)
+        if (lightHeld) HomewindRuntime.release(LIGHT_SETTINGS)
+        lightHeld = false
         super.onStop()
     }
 
@@ -476,6 +703,7 @@ class SettingsActivity : Activity() {
 
     companion object {
         private const val LIVE_TEST = "settings-live-test"
+        private const val LIGHT_SETTINGS = "settings-light"
 
         /** QR code in the Connected card: small enough that the whole card fits the Karoo 3 screen without scrolling. */
         private const val QR_DP = 160
@@ -486,5 +714,6 @@ class SettingsActivity : Activity() {
         private const val PINK = 0xFFF00F66.toInt()
         private const val CONTROL = 0xFF1E1E2A.toInt()
         private const val MUTED = 0xB3FFFFFF.toInt()
+        private const val BADGE_GREY = 0xFF9A9AA6.toInt()
     }
 }
