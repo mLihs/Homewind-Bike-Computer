@@ -78,10 +78,11 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "tag=karoo3-v$name" >> "$GITHUB_OUTPUT"
           if git ls-remote --exit-code --tags origin "refs/tags/karoo3-v$name" > /dev/null; then
-            echo "new=false" >> "$GITHUB_OUTPUT"
+            new=false
           else
-            echo "new=true" >> "$GITHUB_OUTPUT"
+            new=true
           fi
+          echo "new=$new" >> "$GITHUB_OUTPUT"
           echo "Karoo 3 version $name ($code)"
           IFS=. read -r major minor patch <<< "$name"
           expected=$((major * 10000 + minor * 100 + patch))
@@ -91,6 +92,10 @@ jobs:
           fi
           # Beta (manual run): own name, tag and a code one below the release of this version.
           if [ "${{ github.event_name == 'workflow_dispatch' && inputs.beta }}" = "true" ]; then
+            if [ "$new" != "true" ]; then
+              echo "::error::$name is already released; a beta of it could not install over it. Bump versionName for a beta."
+              exit 1
+            fi
             if [ "$patch" != "0" ]; then
               echo "::error::Beta needs a versionName ending in .0 (code one below must stay below the release); got $name"
               exit 1
@@ -118,7 +123,7 @@ jobs:
             echo "file=$RUNNER_TEMP/homewind.jks" >> "$GITHUB_OUTPUT"
             echo "variant=release" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::No signing key (not a push to main, or no KAROO_KEYSTORE_BASE64 secret): debug build, not released."
+            echo "::warning::No signing key (not a push to main or a manual beta run, or no KAROO_KEYSTORE_BASE64 secret): debug build, not released."
             echo "variant=debug" >> "$GITHUB_OUTPUT"
           fi
 
