@@ -37,6 +37,33 @@ The Karoo's motion sensor (gyroscope + accelerometer, no magnetometer) measures 
 - The sensor measures turning in the room, not against the frame: on a rocker plate or with a front wheel stuck on a rubber mat the whole bike turns with it. A turntable under the front wheel helps.
 - Zwift steering would go through Homewind (Zwift Click/Ride emulation); that needs Homewind firmware and is not built.
 
+## Homewind Light (no Homewind device)
+
+Not released yet (branch `feature/homewind-light`). In this mode the Karoo itself controls up to four Xiaomi or Dyson fans over Wi-Fi, with the Homewind fan modes Pure, Smart and Hybrid, from the heart rate and power sensors paired on the Karoo. No ESP32 Homewind is needed. Concept and deviations: [`docs/KAROO_LIGHT_CONCEPT.md`](../docs/KAROO_LIGHT_CONCEPT.md).
+
+1. Settings › **Fans controlled by** › **This Karoo (Homewind Light)**. The settings of a Homewind device are hidden while it is on.
+2. **Fans**: choose the brand, add up to four fans, test, **Save**.
+   - Xiaomi: the Karoo shows a QR code, scan it with the Mi Home app; the Karoo then reads your fans and their tokens. Or add by hand (IP address and 32-character token).
+   - Dyson: e-mail, then the code Dyson mails you and your Dyson password; the Karoo then reads your fans. Or add by hand (serial, product type, local credential). Hot+Cool models: turn the heating off in the Dyson app first.
+3. Fan mode, heart rate range, cool-down in the settings. The range comes from the heart rate zones of the Karoo profile once (zone 2 start to zone 4 end, else 80 to 160); FTP for Hybrid always comes from the Karoo profile (100 to 500 W are used).
+4. Fields and bonus buttons work as with a Homewind device. Fields for a device's sensors, apps, trainer and speed show *Homewind device*.
+
+What the fields can show in this mode: *Wi-Fi off* (tap to turn it on), *No fans* (none set up), *No HR* (no heart rate, fans off), an orange dot per fan that does not answer. If all fans stop answering during a recording, one alert appears.
+
+**Never both.** If a Homewind device controls the same fans, turn it off or remove the fans there. Two controllers fight over the fan speed.
+
+**Limits**
+
+- **Wi-Fi is your step.** The Karoo turns Wi-Fi off when a ride starts and no app can keep it on (karoo-ext issue #103). Tap a field that says *Wi-Fi off*. The fans only get commands while Wi-Fi is on; a command that was due meanwhile (including "off") is sent when Wi-Fi is back.
+- **Stop.** After a ride (and 10 s after the last Homewind field closed) the fans cool down to their minimum at the cool-down's rate, at most 5 minutes, and then switch off. Switching Homewind Light off, demo mode on, or the Karoo ending the extension switches them off at once.
+- **Process kill.** If the Karoo kills the app while fans run, no "off" can be sent: the fans keep their last speed until the extension starts again. On that start it switches them off once, unless a ride is being recorded (then it takes over).
+- **Unofficial cloud interfaces.** The Xiaomi and Dyson logins use interfaces the makers do not document; they can change or stop working. Each user logs in on their own Karoo, there is no Homewind server in between. Passwords, login codes and session tokens are not stored or logged. The fan keys (miIO token, Dyson credential) are stored on the Karoo, encrypted with a key in the Android Keystore. In a ride the Karoo talks to the fans directly on the local network (Xiaomi: miIO over UDP 54321; Dyson: the fan's MQTT broker on TCP 1883, no TLS).
+- A fan that changes its IP address is searched on the network (Xiaomi: broadcast, Dyson: mDNS). The search may not cross Wi-Fi bands or a repeater; then use **Test** in the fan setup ("Find again") or enter the address.
+- Xiaomi Smart Standing Fan 2 Lite (`dmaker.fan.1c`) is not supported. Dyson: types 438, 527, 358 (520 untested); the Link models are not supported.
+- Sensor relay, trainer proxy and Zwift Click emulation need a Homewind device.
+
+Third-party notices for this mode: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
 ## Data fields
 
 Find them in the profile editor: tap a field → filter **Extensions** → Homewind. The previews in the field picker show animated example data (a ride building up and easing off), without connecting to Homewind. Look as the Karoo's own fields (icon top left, title in capitals top right, value bottom right), colours from the Homewind Touch.
@@ -195,6 +222,26 @@ Install: `adb install -r app/build/outputs/apk/debug/app-debug.apk` (Karoo via U
 7. Ride end: after stopping the ride and leaving the ride screen the Karoo disconnects within 10 s (web UI can take a second browser again).
 8. **Heap on the XIAO** (no PSRAM): ride with HR, trainer mirror, Zwift, Karoo connected and one browser. Measure as in Homewind `docs/HEAP_BENCHMARK.md` and compare with the 2026-11-20 rows.
 
+## Test checklist (Homewind Light, before a release)
+
+On the Karoo with real fans. Log: `adb logcat -s HomewindLight HomewindField HomewindExtension`.
+
+1. **Device mode unchanged** (Light off): short ride with a Homewind device; fields, plus/minus/mode, Virtual Shifting and Steering as in 1.6.2.
+2. **Setup Xiaomi:** Fans › Xiaomi › add from account (QR with Mi Home), test, Save. Add one by hand. Remove, replace, switch off one fan. Wrong token → *Key rejected* or *No answer*, nothing switched.
+3. **Setup Dyson (TP09):** e-mail code login, add, test (finds the address by mDNS), Save. Wrong code → message, second try works. Switch brand → the other brand's fans are gone after Save.
+4. **Ride 60 min** in Pure, Smart and Hybrid: fan follows HR; Hybrid reacts to power before HR; Smart/Hybrid cool down slowly. Plus, minus, mode from bonus buttons and from the fields; limits at 50/200 bpm; Hybrid is skipped without power sensor or FTP.
+5. **Wi-Fi off at ride start:** fields say *Wi-Fi off*; tap → Wi-Fi on → fans start within seconds.
+6. **HR strap off mid-ride:** fans off within 5 s (Hybrid: only when pedalling stops), field *No HR*; strap on → fans back.
+7. **A fan unplugged mid-ride:** orange dot within about a minute, the other fan keeps running; all fans unplugged → one alert. Plug in → fan gets the current speed within 15 to 60 s.
+8. **Fan IP change** (router): fan is found again, new address stored (check after an app restart).
+9. **Pause** the ride: fans keep running on the sensors. **End** the ride and leave the ride screen: fans cool down to 25 %, then off (at most 5 min). Start a ride during the cool-down: normal control takes over.
+10. **Process death:** `adb shell am force-stop io.homewind.karoo` while fans run → fans keep running. Reopen (not recording) → fans switch off once. Same during a recording → fans are taken over, no "off".
+11. **Wi-Fi off when "off" is due** (turn Wi-Fi off, end the ride): the fans switch off when Wi-Fi comes back.
+12. **Bands:** Karoo on 5 GHz, fans on 2.4 GHz, with and without the repeater: control works; note whether "Find again" finds a fan across bands.
+13. **Hot+Cool** (if available): heating off in the Dyson app before the ride.
+14. **Switch back** to *Homewind device*: fans switch off at once, device fields and settings are back.
+15. **Stream rate:** check in the log that HR and power arrive about once a second while steady (Hybrid treats power older than 3 s as missing).
+
 ## Project layout
 
 ```
@@ -211,9 +258,15 @@ app/src/main/kotlin/io/homewind/karoo/
 │   ├── SensorsRenderer.kt # Sensors field drawn as a bitmap (shared baseline)
 │   └── TapActions.kt     # tap callbacks (plus, minus, mode)
 ├── ui/                   # Glance building blocks and colours
+├── light/                # Homewind Light: the Karoo controls the fans (self-contained, own dispatcher)
+│   ├── logic/            # plain Kotlin: FanBlend, FanControl (Pure/Smart/Hybrid, command stage, fail-safe), HR range rules, stop ramp
+│   ├── fan/              # plain Kotlin: FanDriver, slots and retries; miio/ (Xiaomi, UDP), dyson/ (MQTT 3.1.1 client, STATE-SET)
+│   ├── setup/            # cloud logins (Xiaomi QR, Dyson e-mail code), encrypted fan store, Fans screen
+│   ├── LightEngine.kt    # one tick per second: sensors → logic → driver → HomewindState
+│   └── LightRuntime.kt   # engine lifetime, Karoo streams and profile, OFF that is still owed, alerts
 ├── HomewindExtension.kt  # KarooExtension: data types, bonus actions, ride state, alerts
-├── HomewindRuntime.kt    # WebSocket, shared state, graph history
-├── HomewindActions.kt    # plus, minus, mode over HTTP
+├── HomewindRuntime.kt    # one source per loop: Homewind device (state API / WebSocket), demo ride or Homewind Light; shared state, graph history
+├── HomewindActions.kt    # plus, minus, mode: over HTTP, or on the local source (demo, Light)
 ├── GraphRenderer.kt      # graph bitmap
 ├── SettingsActivity.kt   # setup screen on the Karoo
 ├── Discovery.kt          # mDNS search

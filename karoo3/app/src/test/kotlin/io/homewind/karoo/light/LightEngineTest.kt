@@ -321,6 +321,28 @@ class LightEngineTest {
     }
 
     @Test
+    fun fansLeftRunningFromBeforeAreSwitchedOffWhenNothingCallsForThem() {
+        // Process death in a ride, or an OFF still owed: the engine starts and nobody has a heart rate.
+        engine.assumeFansRunning()
+        assertTrue(engine.fansMaybeOn)
+        tick(4)
+        assertTrue(driver.calls.isEmpty()) // the sensors get a few seconds first
+        tick(3)
+        assertEquals(listOf(FakeDriver.Call(false, 0, true)), driver.calls.toList())
+        assertFalse(engine.fansMaybeOn)
+        tick(20)
+        assertEquals(1, driver.calls.size) // once
+    }
+
+    @Test
+    fun fansLeftRunningAreTakenOverWithoutAnOffWhenTheRideGoesOn() {
+        engine.assumeFansRunning()
+        sensors.hr(150)
+        tick(10)
+        assertEquals(listOf(FakeDriver.Call(true, 79, false)), driver.calls.toList())
+    }
+
+    @Test
     fun newDriverAfterSaveGetsTheTarget() {
         sensors.hr(130)
         tick(5)

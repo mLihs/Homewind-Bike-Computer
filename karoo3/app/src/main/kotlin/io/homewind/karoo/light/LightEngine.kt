@@ -119,6 +119,8 @@ class LightEngine(
     private var driven: Set<Int> = emptySet()
     private var allLost = false
 
+    private var reconcileAtMs: Long? = null
+
     // Stop ramp
     private var ramp: StopRamp? = null
     private var rampPct = 0
@@ -176,6 +178,16 @@ class LightEngine(
         unsent = null
     }
 
+    /**
+     * The fans may be running from before this engine (an OFF still owed, a restart of the
+     * engine, a process death during a ride): if the logic has not switched them by itself
+     * within [RECONCILE_MS], and its target is OFF, one forced OFF goes out.
+     */
+    fun assumeFansRunning() = synchronized(lock) {
+        reconcileAtMs = clock() + RECONCILE_MS
+        offConfirmed = false
+    }
+
     val fansPresent: Boolean get() = synchronized(lock) { driver != null && driven.isNotEmpty() }
 
     /** The fans may be running from a command of this engine. */
@@ -206,7 +218,19 @@ class LightEngine(
         if (r != null) {
             runRamp(r, now)
         } else {
-            control.loop(now, fanSettings, present)?.let { queue(it) }
+            val command = control.loop(now, fanSettings, present)
+            if (command != null) {
+                queue(command)
+                reconcileAtMs = null // every fan gets this command; nothing is left from before
+            }
+            val due = reconcileAtMs
+            if (due != null && now >= due) {
+                reconcileAtMs = null
+                if (present && !control.status(fanSettings).targetOn) {
+                    LightLog.d("fans may run from before and the target is off: OFF")
+                    queue(FanCommand(false, 0, force = true))
+                }
+            }
         }
         if (wifi && !lastWifi) driver?.retryNow()
         lastWifi = wifi
@@ -325,6 +349,9 @@ class LightEngine(
 
     companion object {
         const val APPLY_TIMEOUT_MS = 15_000L
+
+        /** Time the sensors get to deliver before fans left running are switched off. */
+        const val RECONCILE_MS = 5_000L
     }
 }
 

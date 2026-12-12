@@ -105,6 +105,7 @@ class MiioSession(
                     return null
                 }
             }
+            close() // the next try gets a fresh socket on the Wi-Fi network of that moment
             return MiioErr.TIMEOUT
         } catch (e: Exception) {
             LightLog.d("miio $ip: hello failed: ${e.javaClass.simpleName}")
