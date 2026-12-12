@@ -23,7 +23,7 @@ object FanDrivers {
         // Addresses of the other slots, so a search does not hand one fan's address to another slot.
         fun taken(self: Int): Set<String> = links.filterIndexed { i, l -> i != self && l != null }.mapNotNull { it?.ip }.toSet()
         links = List(FAN_SLOTS) { i ->
-            val f = fans.getOrNull(i)?.takeIf { it.enabled } ?: return@List null
+            val f = fans.getOrNull(i)?.takeIf { it.enabled && it.key.isNotEmpty() } ?: return@List null
             runCatching { link(brand, f, net, "${clientPrefix.take(21)}-$i") { taken(i) } }.getOrNull()
         }
         return SlotFanDriver(links, disabled, onIpFound)
@@ -37,5 +37,5 @@ object FanDrivers {
         }
     }
 
-    fun present(fans: List<FanConfig?>): Boolean = fans.any { it != null && it.enabled }
+    fun present(fans: List<FanConfig?>): Boolean = fans.any { it != null && it.enabled && it.key.isNotEmpty() }
 }

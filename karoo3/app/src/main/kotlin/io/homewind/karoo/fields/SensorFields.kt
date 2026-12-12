@@ -77,8 +77,10 @@ private val COMBINED = listOf(Kind.HR, Kind.POWER, Kind.CADENCE)
 
 /** "Homewind sensors": one line per set-up sensor: icon, source name, value in the sensor colour. */
 class SensorsField(extension: String) : HomewindGraphicField(extension, "homewind-sensors") {
+    override val deviceOnly = true // Homewind's sensors; Homewind Light reads the Karoo's own
+
     override fun renderKey(state: HomewindRuntime.FieldState): Any =
-        listOf(state.link, state.error, state.hw.sensors == null) + COMBINED.map { it.row(state.hw) }
+        listOf(state.link, state.error, state.light, state.hw.sensors == null) + COMBINED.map { it.row(state.hw) }
 
     @Composable
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {
@@ -107,8 +109,10 @@ class SensorsField(extension: String) : HomewindGraphicField(extension, "homewin
 /** One sensor as a Karoo-style card: "Homewind HR", "Homewind power", "Homewind cadence". */
 private class SingleSensorField(extension: String, typeId: String, private val kind: Kind) :
     HomewindGraphicField(extension, typeId) {
+    override val deviceOnly = true
+
     override fun renderKey(state: HomewindRuntime.FieldState): Any =
-        listOf(state.link, state.error, state.hw.sensors == null, kind.row(state.hw))
+        listOf(state.link, state.error, state.light, state.hw.sensors == null, kind.row(state.hw))
 
     @Composable
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {
@@ -145,8 +149,10 @@ private fun sensorValue(kind: Kind, r: SensorRow, hw: HomewindState): String = w
 private const val WIDE_DP = 240
 
 class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-apps") {
+    override val deviceOnly = true // apps and trainer exist with a Homewind device only
+
     override fun renderKey(state: HomewindRuntime.FieldState): Any =
-        listOf(state.link, state.error, state.hw.apps, state.hw.trainer, Display.appBadge(state.hw), Display.trainerBadge(state.hw), Display.speed(state.hw))
+        listOf(state.link, state.error, state.light, state.hw.apps, state.hw.trainer, Display.appBadge(state.hw), Display.trainerBadge(state.hw), Display.speed(state.hw))
 
     @Composable
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {

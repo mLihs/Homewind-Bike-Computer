@@ -1,0 +1,364 @@
+package io.homewind.karoo.light
+
+import io.homewind.karoo.core.DemoRide
+import io.homewind.karoo.core.FanDot
+import io.homewind.karoo.core.FanMode
+import io.homewind.karoo.core.HrLimit
+import io.homewind.karoo.core.HrStep
+import io.homewind.karoo.core.Link
+import io.homewind.karoo.light.fan.FanDriver
+import io.homewind.karoo.light.fan.FanTestResult
+import io.homewind.karoo.light.logic.HrRange
+import io.homewind.karoo.light.logic.HybridBlock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
+
+class LightEngineTest {
+    private class FakeDriver : FanDriver {
+        data class Call(val on: Boolean, val pct: Int, val force: Boolean)
+
+        val calls = CopyOnWriteArrayList<Call>()
+        override val dots = MutableStateFlow(listOf(FanDot.OFF, FanDot.OFF, FanDot.EMPTY, FanDot.EMPTY))
+        @Volatile var ack = true
+        @Volatile var retries = 0
+        @Volatile var stopped = false
+
+        override suspend fun apply(targetPct: Int, on: Boolean, force: Boolean): Boolean {
+            calls += Call(on, if (on) targetPct else 0, force)
+            if (ack) dots.value = dots.value.map { if (it == FanDot.EMPTY) it else if (on) FanDot.ON else FanDot.OFF }
+            return ack
+        }
+
+        override suspend fun test(slot: Int) = FanTestResult(true, "ok")
+        override fun retryNow() { retries++ }
+        override fun stop() { stopped = true }
+
+        val last: Call? get() = calls.lastOrNull()
+    }
+
+    private class Sensors : LightSensors {
+        @Volatile var hr = SensorReading()
+        @Volatile var pw = SensorReading(StreamStatus.NOT_AVAILABLE)
+        @Volatile var cad = SensorReading(StreamStatus.NOT_AVAILABLE)
+        override fun heartRate() = hr
+        override fun power() = pw
+        override fun cadence() = cad
+        fun hr(bpm: Int?) { hr = if (bpm == null) SensorReading(StreamStatus.SEARCHING) else SensorReading(StreamStatus.STREAMING, bpm) }
+        fun power(w: Int) { pw = SensorReading(StreamStatus.STREAMING, w) }
+    }
+
+    private class Store(@Volatile var value: LightSettings) : LightSettingsStore {
+        override fun settings() = value
+        override fun setRange(range: HrRange) { value = value.copy(range = range) }
+        override fun setMode(mode: FanMode) { value = value.copy(mode = mode) }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var now = 1_000_000L
+    private var wifi = true
+    private val sensors = Sensors()
+    private val store = Store(LightSettings(FanMode.PURE, HrRange(100, 160), 0, 250))
+    private val driver = FakeDriver()
+    private var lost = 0
+    private var rampDone = 0
+    private val engine = LightEngine(sensors, store, { wifi }, scope, { now }, object : LightEngine.Listener {
+        override fun onAllFansLost() { lost++ }
+        override fun onRampDone() { rampDone++ }
+    }).also { it.setDriver(driver, setOf(0, 1)) }
+
+    @After
+    fun tearDown() = scope.cancel()
+
+    /** One second: tick, then let the sender coroutine deliver. */
+    private fun tick(n: Int = 1) = repeat(n) {
+        engine.tick()
+        now += 1000
+        settle()
+    }
+
+    private fun settle() = runBlocking {
+        // The sender runs on another thread; give it a moment to drain.
+        var quiet = 0
+        var size = driver.calls.size
+        while (quiet < 3) {
+            kotlinx.coroutines.delay(2)
+            if (driver.calls.size == size) quiet++ else { quiet = 0; size = driver.calls.size }
+        }
+    }
+
+    @Test
+    fun followsHeartRateAndFillsTheState() {
+        sensors.hr(130)
+        tick(5)
+        val s = engine.state()
+        assertEquals(Link.CONNECTED, engine.link())
+        assertEquals(FanMode.PURE, s.mode)
+        assertEquals(FanMode.PURE, s.effective)
+        assertEquals(100, s.hrMin)
+        assertEquals(160, s.hrMax)
+        assertEquals(HrLimit.NONE, s.limit)
+        assertEquals(130, s.heartRate)
+        assertTrue(s.targetOn)
+        assertEquals(47, s.targetPct)
+        assertEquals(47, s.shownPct)
+        assertEquals(250, s.ftpW)
+        assertEquals(0, s.cooldown)
+        assertTrue(s.fansKnown)
+        assertEquals(listOf(FanDot.ON, FanDot.ON, FanDot.EMPTY, FanDot.EMPTY), s.fans)
+        assertEquals(FakeDriver.Call(true, 47, false), driver.last)
+        assertTrue(engine.fansMaybeOn)
+    }
+
+    @Test
+    fun linkStatesWifiFansHr() {
+        tick()
+        assertEquals(Link.NO_HR, engine.link()) // HR stream not streaming
+        assertTrue(driver.calls.isEmpty()) // fans nobody switched on are left alone
+        sensors.hr(150)
+        tick(4)
+        assertEquals(Link.CONNECTED, engine.link())
+        wifi = false
+        tick()
+        assertEquals(Link.WIFI_OFF, engine.link())
+        wifi = true
+        engine.setDriver(null, emptySet())
+        tick()
+        assertEquals(Link.NO_FANS, engine.link())
+        assertFalse(engine.fansPresent)
+    }
+
+    @Test
+    fun noCommandsWhileWifiIsDownThenTheLastOneIsSent() {
+        sensors.hr(120)
+        tick(4)
+        val before = driver.calls.size
+        wifi = false
+        sensors.hr(150)
+        tick(12)
+        assertEquals(before, driver.calls.size)
+        assertTrue(engine.hasUnsent)
+        wifi = true
+        tick()
+        assertEquals(before + 1, driver.calls.size)
+        assertEquals(1, driver.retries) // unreachable fans are tried at once
+        assertTrue(driver.last!!.on)
+        assertEquals(engine.state().targetPct, driver.last!!.pct)
+        assertFalse(engine.hasUnsent)
+    }
+
+    @Test
+    fun hrLossSwitchesOffAndAnOffOwedOverAWifiGapIsDelivered() {
+        sensors.hr(150)
+        tick(5)
+        assertTrue(engine.fansMaybeOn)
+        wifi = false
+        sensors.hr(null)
+        tick(8)
+        assertFalse(engine.state().targetOn)
+        assertTrue(engine.hasUnsent) // the OFF waits for Wi-Fi
+        assertTrue(engine.fansMaybeOn)
+        wifi = true
+        tick()
+        assertEquals(FakeDriver.Call(false, 0, true), driver.last)
+        assertFalse(engine.fansMaybeOn) // acknowledged: nothing owed any more
+        tick()
+        assertEquals(Link.NO_HR, engine.link())
+    }
+
+    @Test
+    fun offCountsOnlyWhenEveryFanAcknowledged() {
+        sensors.hr(150)
+        tick(5)
+        driver.ack = false
+        sensors.hr(null)
+        tick(8)
+        assertFalse(driver.last!!.on)
+        assertTrue(engine.fansMaybeOn)
+    }
+
+    @Test
+    fun plusMinusAndModeChangeTheStoredSettings() {
+        sensors.hr(130)
+        tick(4)
+        engine.step(HrStep.Direction.PLUS) // more wind: range down
+        assertEquals(HrRange(95, 155), store.value.range)
+        tick() // sent at once, not at the next 3 s tick
+        assertEquals(55, driver.last!!.pct)
+        engine.step(HrStep.Direction.MINUS)
+        engine.step(HrStep.Direction.MINUS)
+        assertEquals(HrRange(105, 165), store.value.range)
+
+        // No power source: Hybrid is skipped.
+        assertEquals(HybridBlock.NO_POWER_SOURCE, engine.hybridBlock())
+        engine.cycleMode()
+        assertEquals(FanMode.SMART, store.value.mode)
+        engine.cycleMode()
+        assertEquals(FanMode.PURE, store.value.mode)
+        sensors.power(200)
+        engine.cycleMode()
+        engine.cycleMode()
+        assertEquals(FanMode.HYBRID, store.value.mode)
+        tick(3)
+        assertEquals(FanMode.HYBRID, engine.state().effective)
+        // FTP gone from the profile: Hybrid runs as Smart and is blocked.
+        store.value = store.value.copy(profileFtp = 0)
+        tick(2)
+        assertEquals(FanMode.HYBRID, engine.state().mode)
+        assertEquals(FanMode.SMART, engine.state().effective)
+        assertNull(engine.state().ftpW)
+        assertEquals(HybridBlock.NO_FTP, engine.hybridBlock())
+        // Limits: at 50 bpm plus changes nothing.
+        store.value = store.value.copy(range = HrRange(52, 112))
+        engine.step(HrStep.Direction.PLUS)
+        assertEquals(HrRange(52, 112), store.value.range)
+        tick()
+        assertEquals(HrLimit.MIN, engine.state().limit)
+    }
+
+    @Test
+    fun actionsWithoutAnEngineOnlyChangeTheStoredSetting() {
+        val s = Store(LightSettings(FanMode.SMART, HrRange(100, 160), 0, 250))
+        LightActions.step(s, HrStep.Direction.MINUS)
+        assertEquals(HrRange(105, 165), s.value.range)
+        LightActions.cycleMode(s, null) // sensors unknown: only FTP and span are checked
+        assertEquals(FanMode.HYBRID, s.value.mode)
+        val narrow = Store(LightSettings(FanMode.SMART, HrRange(140, 160), 0, 250))
+        LightActions.cycleMode(narrow, null)
+        assertEquals(FanMode.PURE, narrow.value.mode)
+    }
+
+    @Test
+    fun stopRampCoolsDownThenSwitchesOff() {
+        store.value = store.value.copy(mode = FanMode.SMART, cooldown = 0)
+        sensors.hr(160)
+        tick(6)
+        assertEquals(95, engine.state().targetPct)
+        assertTrue(engine.beginStop())
+        assertTrue(engine.stopping)
+        val start = driver.calls.size
+        var seconds = 0
+        while (engine.stopping && seconds < 400) {
+            tick()
+            seconds++
+        }
+        // 95 % → 25 % at 19 points per minute: about 3.7 minutes.
+        assertTrue("$seconds s", seconds in 215..230)
+        assertEquals(1, rampDone)
+        val ramp = driver.calls.drop(start)
+        assertEquals(FakeDriver.Call(false, 0, true), ramp.last())
+        val speeds = ramp.dropLast(1)
+        assertTrue(speeds.all { it.on })
+        assertTrue(speeds.zipWithNext().all { (a, b) -> b.pct < a.pct && a.pct - b.pct <= 4 }) // small steps down
+        assertTrue(speeds.last().pct in 26..29)
+        assertFalse(engine.fansMaybeOn)
+        assertFalse(engine.state().targetOn)
+        assertFalse(engine.beginStop()) // fans are off: nothing to ramp
+    }
+
+    @Test
+    fun pureUsesCooldownZeroForTheRampAndLowSpeedsGoOffAtOnce() {
+        store.value = store.value.copy(cooldown = 2) // would be 10 %/min in Smart
+        sensors.hr(160)
+        tick(6)
+        assertTrue(engine.beginStop())
+        tick(61)
+        assertTrue(engine.state().targetPct in 76..78) // 95 − 19 after one minute, in 3-point steps
+        engine.cancelStop()
+
+        sensors.hr(110) // 15 %: under the fan minimum of the ramp
+        tick(10)
+        assertEquals(15, engine.state().targetPct)
+        assertTrue(engine.beginStop())
+        tick()
+        assertFalse(engine.stopping)
+        assertEquals(FakeDriver.Call(false, 0, true), driver.last)
+    }
+
+    @Test
+    fun aRideStartingDuringTheRampTakesOver() {
+        store.value = store.value.copy(mode = FanMode.SMART)
+        sensors.hr(160)
+        tick(6)
+        assertTrue(engine.beginStop())
+        tick(60)
+        val pct = engine.state().targetPct
+        assertTrue(pct in 74..78)
+        engine.cancelStop()
+        assertFalse(engine.stopping)
+        tick(2)
+        // HR still calls for 95 %: normal control goes back up from the ramp's speed.
+        assertEquals(95, engine.state().targetPct)
+        assertEquals(FakeDriver.Call(true, 95, false), driver.last)
+        assertEquals(0, rampDone)
+    }
+
+    @Test
+    fun allFansLostIsReportedOnce() {
+        sensors.hr(150)
+        tick(4)
+        driver.dots.value = listOf(FanDot.ERROR, FanDot.ON, FanDot.EMPTY, FanDot.EMPTY)
+        tick()
+        assertEquals(0, lost)
+        driver.dots.value = listOf(FanDot.ERROR, FanDot.ERROR, FanDot.EMPTY, FanDot.EMPTY)
+        tick(3)
+        assertEquals(1, lost)
+        driver.dots.value = listOf(FanDot.ON, FanDot.ERROR, FanDot.EMPTY, FanDot.EMPTY)
+        tick()
+        driver.dots.value = listOf(FanDot.ERROR, FanDot.ERROR, FanDot.EMPTY, FanDot.EMPTY)
+        tick()
+        assertEquals(2, lost)
+    }
+
+    @Test
+    fun newDriverAfterSaveGetsTheTarget() {
+        sensors.hr(130)
+        tick(5)
+        val second = FakeDriver()
+        engine.setDriver(second, setOf(0))
+        tick()
+        assertEquals(FakeDriver.Call(true, 47, false), second.last)
+    }
+
+    /** End to end with the demo ride as the rider: power and heart rate in, fan commands out. */
+    @Test
+    fun demoRideDrivesTheFansInHybrid() {
+        store.value = LightSettings(FanMode.HYBRID, HrRange(120, 160), 0, 250)
+        val ride = DemoRide(120, 160, FanMode.HYBRID)
+        val perSecond = ArrayList<Int>()
+        repeat(DemoRide.LOOP_S) { t ->
+            val rider = ride.tick()
+            sensors.hr(rider.heartRate)
+            sensors.power(rider.bike!!.powerW)
+            sensors.cad = SensorReading(StreamStatus.STREAMING, rider.bike!!.cadenceRpm)
+            engine.tick()
+            now += 1000
+            if (t % 20 == 0) settle()
+            perSecond += engine.state().shownPct
+        }
+        settle()
+        val s = engine.state()
+        assertEquals(FanMode.HYBRID, s.effective)
+        assertEquals(Link.CONNECTED, engine.link())
+        // Tempo: fans on in the middle of the range; intervals and the sprint push them up.
+        assertTrue(perSecond[140] in 25..80)
+        assertTrue(perSecond.subList(160, 390).max() >= 85)
+        assertTrue(perSecond.subList(420, 445).max() >= 90) // sprint
+        assertTrue(perSecond.all { it == 0 || it in 25..95 }) // Smart/Hybrid minimum 25 %, maximum 95 %
+        // Commands: never closer than 3 s, never a jump down faster than the cool-down allows (20 %/min ≈ 1 point/3 s + deadband).
+        val on = driver.calls.filter { it.on }
+        assertTrue(on.size in 20..200)
+        assertTrue(on.zipWithNext().all { (a, b) -> a.pct - b.pct <= 6 })
+        assertTrue(engine.fansMaybeOn)
+    }
+}

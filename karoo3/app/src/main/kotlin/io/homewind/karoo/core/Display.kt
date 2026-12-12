@@ -14,6 +14,21 @@ data class SensorRow(val status: RowStatus, val name: String?, val value: Int?)
  */
 object Display {
 
+    /** Short text a field shows instead of its content while [link] is not [Link.CONNECTED]. */
+    fun linkText(link: Link): String = when (link) {
+        Link.NOT_CONFIGURED -> "Set up"
+        Link.IDLE, Link.CONNECTING, Link.CONNECTED -> "…"
+        Link.WIFI_OFF -> "Wi-Fi off"
+        Link.UNREACHABLE -> "Offline"
+        Link.FULL -> "Web UI full"
+        Link.BUSY -> "Busy"
+        Link.NO_FANS -> "No fans"
+        Link.NO_HR -> "No HR"
+    }
+
+    /** Text of the fields that only exist with a Homewind device (apps, sensors, speed) while Homewind Light runs. */
+    const val DEVICE_ONLY = "Homewind device"
+
     /**
      * Trainer badge: green = mirrored and ready; orange = was ready while we were
      * connected, now not; grey = mirrored, not ready yet; hidden = no trainer set up,
