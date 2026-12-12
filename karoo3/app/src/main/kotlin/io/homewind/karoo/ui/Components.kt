@@ -38,6 +38,7 @@ import androidx.glance.unit.ColorProvider
 import io.hammerhead.karooext.models.ViewConfig
 import io.homewind.karoo.HomewindRuntime
 import io.homewind.karoo.core.Badge
+import io.homewind.karoo.core.Display
 import io.homewind.karoo.core.FanDot
 import io.homewind.karoo.core.HomewindState
 import io.homewind.karoo.core.Link
@@ -126,14 +127,7 @@ internal fun LinkBlock(state: HomewindRuntime.FieldState) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text("Homewind", style = small())
         Text(
-            text = when (state.link) {
-                Link.NOT_CONFIGURED -> "Set up"
-                Link.IDLE, Link.CONNECTING, Link.CONNECTED -> "…"
-                Link.WIFI_OFF -> "Wi-Fi off"
-                Link.UNREACHABLE -> "Offline"
-                Link.FULL -> "Web UI full"
-                Link.BUSY -> "Busy"
-            },
+            text = Display.linkText(state.link),
             style = bold(18),
             maxLines = 1,
         )

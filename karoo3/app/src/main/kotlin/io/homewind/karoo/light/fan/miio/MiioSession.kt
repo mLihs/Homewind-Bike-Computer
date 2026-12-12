@@ -218,7 +218,10 @@ class MiioSession(
          * Broadcast hello for [durationMs], repeated every 500 ms: every miIO device that answers.
          * Needs the multicast lock on Android. May not cross Wi-Fi bands or a repeater.
          */
-        fun discover(net: LightNet, port: Int = MiioCodec.PORT, durationMs: Long = DISCOVERY_MS, clock: () -> Long = { System.nanoTime() / 1_000_000 }): List<MiioCandidate> {
+        fun discover(net: LightNet, port: Int = MiioCodec.PORT, durationMs: Long = DISCOVERY_MS, clock: () -> Long = { System.nanoTime() / 1_000_000 }): List<MiioCandidate> =
+            net.withMulticast { discoverLocked(net, port, durationMs, clock) }
+
+        private fun discoverLocked(net: LightNet, port: Int, durationMs: Long, clock: () -> Long): List<MiioCandidate> {
             val found = LinkedHashMap<String, MiioCandidate>()
             var socket: DatagramSocket? = null
             try {

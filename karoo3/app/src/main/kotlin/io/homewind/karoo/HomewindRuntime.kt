@@ -6,10 +6,12 @@ import io.homewind.karoo.core.FrameParser
 import io.homewind.karoo.core.History
 import io.homewind.karoo.core.HomewindState
 import io.homewind.karoo.core.Link
+import io.homewind.karoo.core.LocalSource
 import io.homewind.karoo.core.NetError
 import io.homewind.karoo.core.Sample
 import io.homewind.karoo.core.SensorType
 import io.homewind.karoo.net.HomewindHttp
+import io.homewind.karoo.light.LightRuntime
 import io.homewind.karoo.net.WifiWatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +67,8 @@ object HomewindRuntime {
         val historyVersion: Int = 0,
         /** Graph data for the field preview (demo); null = use [history]. */
         val demoSamples: List<Sample>? = null,
+        /** Homewind Light runs: the Karoo controls the fans, there is no Homewind device (apps, sensors, trainer). */
+        val light: Boolean = false,
     )
 
     /** Fan speed and heart rate over the last 10 minutes, for the graph fields. */
@@ -112,10 +116,18 @@ object HomewindRuntime {
 
     fun context(): Context? = appContext
 
+    /**
+     * Need key of Homewind Light's stop ramp: after the last user left, the engine stays alive
+     * while the fans cool down to their minimum and go off ([LightRuntime]).
+     */
+    const val STOPPING = "stopping"
+
     /** [key] needs the connection (a view id, "ride", "action"). */
     fun acquire(context: Context, key: String) {
         attach(context)
         synchronized(lock) {
+            // Somebody needs the fans again during the stop ramp: normal control takes over.
+            if (users.remove(STOPPING)) LightRuntime.cancelStop()
             users += key
             pendingStop?.cancel()
             pendingStop = null
@@ -135,7 +147,11 @@ object HomewindRuntime {
                         // A newer acquire/release may have replaced this timer meanwhile.
                         if (pendingStop !== self) return@launch
                         pendingStop = null
-                        if (users.isEmpty()) stopLoopLocked()
+                        if (users.isEmpty()) {
+                            // Homewind Light with running fans: cool down first; the engine releases STOPPING when done.
+                            if (local != null && loop?.isActive == true && LightRuntime.beginStop()) users += STOPPING
+                            else stopLoopLocked()
+                        }
                     }
                 }
             }
@@ -145,6 +161,7 @@ object HomewindRuntime {
     /** The address changed in the settings: start over with empty state and history. */
     fun reconnect() {
         synchronized(lock) {
+            users.remove(STOPPING) // a stop ramp ends with its engine
             loop?.cancel()
             generation++
             history.clear()
@@ -165,8 +182,14 @@ object HomewindRuntime {
     }
 
     private fun startLoop(): Job = scope.launch {
-        if (appContext?.let { Prefs.demoMode(it).value } == true) {
+        // One source: demo, Homewind Light, or a Homewind device. Demo wins over Light (it needs no fans).
+        val context = appContext
+        if (context?.let { Prefs.demoMode(it).value } == true) {
             demoLoop()
+            return@launch
+        }
+        if (context != null && Prefs.lightMode(context).value) {
+            lightLoop(context) // no device connection in Light: connectLoop and sampleLoop do not run
             return@launch
         }
         api = Api.UNKNOWN // probe again: the firmware may have been updated meanwhile
@@ -407,8 +430,11 @@ object HomewindRuntime {
 
     // ---- demo mode --------------------------------------------------------------------------
 
-    /** The running simulated ride while demo mode is on and the loop runs; null otherwise. */
-    @Volatile private var demoRide: DemoRide? = null
+    /**
+     * The source that runs on the Karoo itself while the loop runs: the simulated ride of the
+     * demo mode or Homewind Light's engine; null in device mode.
+     */
+    @Volatile private var local: LocalSource? = null
 
     /**
      * Demo mode: a simulated Zwift ride instead of Homewind (no Wi-Fi, no address needed).
@@ -419,7 +445,7 @@ object HomewindRuntime {
         val gen = generation // reconnect()/stop bump it; a late tick of this loop must not write then
         history.clear()
         ride.prefill { history.add(it) }
-        demoRide = ride
+        local = ride
         try {
             var second = 0
             while (currentCoroutineContext().isActive) {
@@ -436,14 +462,76 @@ object HomewindRuntime {
                 delay(1_000)
             }
         } finally {
-            if (demoRide === ride) demoRide = null
+            if (local === ride) local = null
         }
     }
 
-    /** Runs a plus, minus or mode press on the simulated ride and shows the result at once. False when no demo ride runs. */
-    fun demoAction(action: (DemoRide) -> Unit): Boolean {
-        val ride = demoRide ?: return false
-        val hw = synchronized(ride) { action(ride); ride.state() }
+    // ---- Homewind Light -------------------------------------------------------------------------
+
+    /**
+     * Homewind Light: the Karoo controls the fans itself ([LightRuntime]). The engine is ticked
+     * once a second and its state shown like a Homewind device's; it writes the graph samples
+     * itself, like the demo. Ends with the loop: the fans are switched off then.
+     */
+    private suspend fun lightLoop(context: Context) {
+        val source = LightRuntime.start(context)
+        if (source == null) {
+            setError("Homewind Light could not start")
+            setLink(Link.UNREACHABLE)
+            awaitCancellation()
+        }
+        val gen = generation
+        history.clear()
+        local = source
+        try {
+            var second = 0
+            while (currentCoroutineContext().isActive) {
+                val ticked = try {
+                    synchronized(source) { source.tick() to source.link() }
+                } catch (e: Exception) {
+                    // A fault in Light must not end the loop (and with it the fields).
+                    android.util.Log.e("HomewindLight", "tick failed", e)
+                    null
+                }
+                if (ticked == null) {
+                    delay(1_000)
+                    continue
+                }
+                val (hw, link) = ticked
+                second++
+                val sample = second % 2 == 0
+                currentCoroutineContext().ensureActive()
+                if (gen != generation) break
+                if (sample) history.add(Sample(if (link == Link.CONNECTED) hw.shownPct else null, hw.heartRate))
+                _field.update {
+                    if (gen != generation) it
+                    else FieldState(
+                        link, hw,
+                        // Wi-Fi off: keep the "turning on" feedback of a tap, else the tap hint.
+                        error = if (link == Link.WIFI_OFF) (it.error?.takeIf { e -> it.link == Link.WIFI_OFF && e == WIFI_TURNING_ON } ?: WIFI_TAP) else null,
+                        api = Api.STATE, fresh = true,
+                        historyVersion = it.historyVersion + if (sample) 1 else 0,
+                        light = true,
+                    )
+                }
+                delay(1_000)
+            }
+        } finally {
+            if (local === source) local = null
+            LightRuntime.stop(context)
+        }
+    }
+
+    /** True while the demo ride or Homewind Light's engine is the running source. */
+    fun localRunning(): Boolean = local != null
+
+    /**
+     * Runs a plus, minus or mode press on the running local source (demo ride or Homewind Light)
+     * and shows the result at once. False when none runs.
+     */
+    fun localAction(action: (LocalSource) -> Unit): Boolean {
+        val source = local ?: return false
+        val hw = synchronized(source) { action(source); source.state() }
         _field.update { if (it.link == Link.CONNECTED) it.copy(hw = hw) else it }
         return true
     }

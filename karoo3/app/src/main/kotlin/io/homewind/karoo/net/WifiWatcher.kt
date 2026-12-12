@@ -21,6 +21,10 @@ object WifiWatcher {
     private var started = false
     private val networks = mutableSetOf<Network>()
 
+    /** The current Wi-Fi network, for sockets that must go over Wi-Fi (Homewind Light's fan drivers); null while Wi-Fi is down. */
+    @Volatile var network: Network? = null
+        private set
+
     @Synchronized
     fun start(context: Context) {
         if (started) return
@@ -39,6 +43,7 @@ object WifiWatcher {
             update()
             networks.firstOrNull()
         }
+        network = current
         HomewindHttp.bind(current)
         _up.value = current != null
     }

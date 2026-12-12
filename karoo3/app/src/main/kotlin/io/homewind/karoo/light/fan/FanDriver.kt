@@ -54,6 +54,9 @@ interface LightNet {
     /** Where a broadcast goes: 255.255.255.255 and the subnet's broadcast address. */
     fun broadcastAddresses(): List<InetAddress>
 
+    /** Runs [block] while multicast and broadcast packets are let through (Android: multicast lock). */
+    fun <T> withMulticast(block: () -> T): T = block()
+
     /**
      * Searches [serviceType] (e.g. `_dyson_mqtt._tcp`) with mDNS for up to [timeoutMs] and returns
      * the IPv4 address of the first instance whose name [match] accepts; null when none answers.

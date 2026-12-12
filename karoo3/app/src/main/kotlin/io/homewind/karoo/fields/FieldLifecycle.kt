@@ -19,10 +19,12 @@ import io.hammerhead.karooext.models.ViewConfig
 import io.homewind.karoo.HomewindRuntime
 import io.homewind.karoo.WifiActivity
 import io.homewind.karoo.core.Demo
+import io.homewind.karoo.core.Display
 import io.homewind.karoo.core.Link
 import io.homewind.karoo.shift.ShiftRuntime
 import io.homewind.karoo.ui.BACKGROUND
 import io.homewind.karoo.ui.LinkBlock
+import io.homewind.karoo.ui.Message
 import io.homewind.karoo.ui.Rounded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -86,6 +88,12 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
      */
     protected open fun renderKey(state: HomewindRuntime.FieldState): Any = state.copy(historyVersion = 0)
 
+    /**
+     * True for fields that only exist with a Homewind device (apps, sensors, sensor cards, speed):
+     * while Homewind Light runs they show "Homewind device" instead of content.
+     */
+    protected open val deviceOnly: Boolean = false
+
     override fun startView(context: Context, config: ViewConfig, emitter: ViewEmitter) {
         runCatching { emitter.onNext(UpdateGraphicConfig(showHeader = false)) }
         val key = "view:$typeId:${UUID.randomUUID()}"
@@ -134,7 +142,11 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
                 // Wi-Fi off (the Karoo turns it off at ride start): a tap opens [WifiActivity], the same way the Apps field opens the QR code.
                 val base = GlanceModifier.fillMaxSize()
                 Rounded(BACKGROUND, if (state.link == Link.WIFI_OFF) base.tap(actionStartActivity<WifiActivity>()) else base) {
-                    if (state.link != Link.CONNECTED) LinkBlock(state) else Content(config, state)
+                    when {
+                        state.light && deviceOnly && state.link != Link.WIFI_OFF -> Message(Display.DEVICE_ONLY)
+                        state.link != Link.CONNECTED -> LinkBlock(state)
+                        else -> Content(config, state)
+                    }
                 }
             } }
             emitter.updateView(result.remoteViews)

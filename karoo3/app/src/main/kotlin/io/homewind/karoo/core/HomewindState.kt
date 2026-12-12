@@ -110,4 +110,8 @@ enum class Link {
     FULL,
     /** Homewind answered 503: update, maintenance or fan setup running; present, only busy. */
     BUSY,
+    /** Homewind Light: no fan is set up on this Karoo. */
+    NO_FANS,
+    /** Homewind Light: no heart rate from the Karoo's sensors, so the fans are off. */
+    NO_HR,
 }

@@ -135,6 +135,17 @@ class FanControl(private val maxPct: Int = FanConst.MAX_SPEED_PCT) {
     }
 
     /**
+     * Normal control takes over again after the stop ramp was cancelled at [pct]: Smart and
+     * Hybrid continue from that speed, and the next [loop] sends the target at once.
+     */
+    fun resume(on: Boolean, pct: Int) {
+        assumeSent(on, pct)
+        if (on) switchedOn = true
+        blend.seed(sentOn, sentPct, maxPct)
+        sendNow = true
+    }
+
+    /**
      * One control step; call about once per second. [fansPresent]: at least one fan is set up.
      * Returns the command to send now, or null.
      */
