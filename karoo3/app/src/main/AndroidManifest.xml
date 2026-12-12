@@ -17,10 +17,11 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material">
 
-        <!-- Updates: the Karoo fetches this manifest and offers new versions in the Extension Library. -->
+        <!-- Updates: the Karoo fetches this manifest and offers new versions in the Extension Library.
+             Release builds: karoo3-latest; beta builds: karoo3-beta (manifestUrl in build.gradle.kts). -->
         <meta-data
             android:name="io.hammerhead.karooext.MANIFEST_URL"
-            android:value="https://github.com/mLihs/Homewind-Bike-Computer/releases/download/karoo3-latest/manifest.json" />
+            android:value="${manifestUrl}" />
 
         <activity
             android:name=".SettingsActivity"

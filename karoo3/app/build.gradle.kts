@@ -24,6 +24,13 @@ android {
         // code one below the release, so the release of this version later installs over the beta.
         System.getenv("KAROO_BETA_NAME")?.takeIf { it.isNotBlank() }?.let { versionName = it }
         System.getenv("KAROO_BETA_CODE")?.toIntOrNull()?.let { versionCode = it }
+        // Update channel the Karoo checks (AndroidManifest MANIFEST_URL): beta builds get their own.
+        manifestPlaceholders["manifestUrl"] =
+            if (System.getenv("KAROO_BETA_NAME").isNullOrBlank()) {
+                "https://github.com/mLihs/Homewind-Bike-Computer/releases/download/karoo3-latest/manifest.json"
+            } else {
+                "https://github.com/mLihs/Homewind-Bike-Computer/releases/download/karoo3-beta/manifest.json"
+            }
     }
 
     // Release signing from environment (GitHub secrets in CI). Without it the release
