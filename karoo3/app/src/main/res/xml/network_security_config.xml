@@ -2,4 +2,11 @@
 <!-- Homewind serves plain HTTP/WS on the local network (port 80, no TLS). -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="true" />
+    <!-- Homewind Light's cloud logins (Xiaomi, Dyson): HTTPS only. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">xiaomi.com</domain>
+        <domain includeSubdomains="true">mi.com</domain>
+        <domain includeSubdomains="true">dyson.com</domain>
+        <domain includeSubdomains="true">dyson.cn</domain>
+    </domain-config>
 </network-security-config>
