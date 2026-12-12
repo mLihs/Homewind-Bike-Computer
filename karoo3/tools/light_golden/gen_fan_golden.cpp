@@ -7,9 +7,13 @@
 //   c++ -std=c++17 -Wall -Wextra -Werror -I<Homewind>/src/core gen_fan_golden.cpp -o gen
 //   ./gen > ../../app/src/test/resources/light/fan_golden.txt
 //
-// HostAdapter below is the command stage of the firmware's FanHRAdapter.cpp (loop,
-// updateGlobalTarget, applyControl, sendTargets, blendLoop), taken over line by line with the
-// fan bus replaced by one fan that acknowledges at once. The HR model, the power profiles and
+// What is the firmware and what is not:
+// - FanBlend (the control law) is the firmware's own header, compiled unchanged.
+// - HostAdapter below is a HAND TRANSCRIPTION of the command stage of the firmware's
+//   FanHRAdapter.cpp (loop, updateGlobalTarget, applyControl, sendTargets, blendLoop), with the
+//   fan bus replaced by one fan that acknowledges at once. FanHRAdapter.cpp itself needs Arduino
+//   and is not compiled here. The traces therefore prove firmware parity for FanBlend; for the
+//   command stage they prove that the Kotlin port agrees with this transcription. The HR model, the power profiles and
 // the scenarios come from tests/fan_blend_test.cpp.
 
 #include "FanBlend.h"

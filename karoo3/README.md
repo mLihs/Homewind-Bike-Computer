@@ -56,7 +56,9 @@ What the fields can show in this mode: *Wi-Fi off* (tap to turn it on), *No fans
 
 - **Wi-Fi is your step.** The Karoo turns Wi-Fi off when a ride starts and no app can keep it on (karoo-ext issue #103). Tap a field that says *Wi-Fi off*. The fans only get commands while Wi-Fi is on; a command that was due meanwhile (including "off") is sent when Wi-Fi is back.
 - **Stop.** After a ride (and 10 s after the last Homewind field closed) the fans cool down to their minimum at the cool-down's rate, at most 5 minutes, and then switch off. Switching Homewind Light off, demo mode on, or the Karoo ending the extension switches them off at once.
-- **Process kill.** If the Karoo kills the app while fans run, no "off" can be sent: the fans keep their last speed until the extension starts again. On that start it switches them off once, unless a ride is being recorded (then it takes over).
+- **Process kill.** If the Karoo kills the app while fans run, no "off" can be sent: the fans keep their last speed until the extension starts again. On that start it switches them off, unless a ride is being recorded (then it takes over).
+- **A fan that does not answer at the stop** keeps getting the "off" for up to 15 minutes (as long as the app lives), and again at the next start. After switching to a Homewind device, the "off" is dropped once the device is connected.
+- **Sensors.** A heart rate or power stream without a new value for 5 s counts as lost (heart rate: fans off; power: Hybrid runs as Smart).
 - **Unofficial cloud interfaces.** The Xiaomi and Dyson logins use interfaces the makers do not document; they can change or stop working. Each user logs in on their own Karoo, there is no Homewind server in between. Passwords, login codes and session tokens are not stored or logged. The fan keys (miIO token, Dyson credential) are stored on the Karoo, encrypted with a key in the Android Keystore. In a ride the Karoo talks to the fans directly on the local network (Xiaomi: miIO over UDP 54321; Dyson: the fan's MQTT broker on TCP 1883, no TLS).
 - A fan that changes its IP address is searched on the network (Xiaomi: broadcast, Dyson: mDNS). The search may not cross Wi-Fi bands or a repeater; then use **Test** in the fan setup ("Find again") or enter the address.
 - Xiaomi Smart Standing Fan 2 Lite (`dmaker.fan.1c`) is not supported. Dyson: types 438, 527, 358 (520 untested); the Link models are not supported.
@@ -240,7 +242,9 @@ On the Karoo with real fans. Log: `adb logcat -s HomewindLight HomewindField Hom
 12. **Bands:** Karoo on 5 GHz, fans on 2.4 GHz, with and without the repeater: control works; note whether "Find again" finds a fan across bands.
 13. **Hot+Cool** (if available): heating off in the Dyson app before the ride.
 14. **Switch back** to *Homewind device*: fans switch off at once, device fields and settings are back.
-15. **Stream rate:** check in the log that HR and power arrive about once a second while steady (Hybrid treats power older than 3 s as missing).
+15. **Stream rate (do this first):** hold a steady heart rate and power for a minute. The fans must keep running: a stream without an event for 5 s counts as lost, which assumes the Karoo delivers about once a second also while the value does not change. If the fans drop out at steady values, `STREAM_STALE_MS` in `LightEngine` has to go up or away.
+16. **After the cool-down:** stay on the bike with a high heart rate after the ride ended; when the fans are off they stay off (no second start, no second cool-down).
+17. **Fan unreachable at the stop:** unplug one fan's Wi-Fi (or block it) at ride end, bring it back within 15 minutes: it switches off.
 
 ## Project layout
 

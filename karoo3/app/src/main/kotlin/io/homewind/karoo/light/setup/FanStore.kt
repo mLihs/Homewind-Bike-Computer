@@ -75,11 +75,15 @@ object FanStore {
         return e.commit()
     }
 
-    /** A fan was found at a new address. */
+    /**
+     * A fan was found at a new address. [key]: the key of the fan that was found; the address is
+     * only written while the slot still holds that fan (the list may have been saved meanwhile).
+     */
     @Synchronized
-    fun setIp(context: Context, slot: Int, ip: String) {
+    fun setIp(context: Context, slot: Int, ip: String, key: String?) {
         val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         if (slot !in 0 until FAN_SLOTS || !p.getBoolean("fan${slot}_used", false)) return
+        if (key == null || decrypt(p.getString("fan${slot}_key", null)) != key) return
         p.edit().putString("fan${slot}_ip", ip).apply()
     }
 

@@ -37,5 +37,27 @@ object FanDrivers {
         }
     }
 
+    /**
+     * Save of the setup draft: an address the engine found meanwhile ([stored], written when a
+     * fan answered at a new IP) is kept, unless the rider changed that fan's address in the draft.
+     * [baseline]: the list the draft was started from.
+     */
+    fun mergeFoundIps(draft: List<FanConfig?>, baseline: List<FanConfig?>, stored: List<FanConfig?>): List<FanConfig?> =
+        draft.mapIndexed { i, f ->
+            val base = baseline.getOrNull(i)
+            val now = stored.getOrNull(i)
+            if (f != null && base != null && now != null && f.key == base.key && f.key == now.key && f.ip == base.ip && now.ip != base.ip && isIpv4(now.ip)) {
+                f.copy(ip = now.ip)
+            } else {
+                f
+            }
+        }
+
+    /** Fans of [old] that [new] no longer drives (other brand, removed, replaced or switched off). */
+    fun removed(oldBrand: FanBrand, old: List<FanConfig?>, newBrand: FanBrand, new: List<FanConfig?>): List<FanConfig?> {
+        val kept = if (oldBrand == newBrand) new.filterNotNull().filter { it.enabled }.map { it.key }.toSet() else emptySet()
+        return old.map { f -> f?.takeIf { it.enabled && it.key.isNotEmpty() && it.key !in kept } }
+    }
+
     fun present(fans: List<FanConfig?>): Boolean = fans.any { it != null && it.enabled && it.key.isNotEmpty() }
 }

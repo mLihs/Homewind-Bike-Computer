@@ -25,6 +25,7 @@ import io.homewind.karoo.light.LightRuntime
 import io.homewind.karoo.light.fan.FAN_SLOTS
 import io.homewind.karoo.light.fan.FanBrand
 import io.homewind.karoo.light.fan.FanConfig
+import io.homewind.karoo.light.fan.FanDrivers
 import io.homewind.karoo.light.fan.FanTestResult
 import io.homewind.karoo.light.fan.dyson.DysonProtocol
 import io.homewind.karoo.light.fan.isIpv4
@@ -268,6 +269,9 @@ class FansActivity : Activity() {
         }
         notice = "Saving…"
         showMain()
+        // An address the engine found while this screen was open is kept, unless it was edited here.
+        val merged = if (brand == savedBrand) FanDrivers.mergeFoundIps(slots.toList(), savedSlots, FanStore.load(this).fans) else slots.toList()
+        merged.forEachIndexed { i, f -> slots[i] = f }
         val list = slots.toList()
         val b = brand
         scope.launch {

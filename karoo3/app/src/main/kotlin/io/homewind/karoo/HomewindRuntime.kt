@@ -158,6 +158,20 @@ object HomewindRuntime {
         }
     }
 
+    /**
+     * Homewind Light's stop ramp is over and the fans are off: end the loop now. Nothing happens
+     * when somebody needed the runtime again meanwhile (the ramp was cancelled then).
+     */
+    fun stopAfterRamp() {
+        synchronized(lock) {
+            if (users.size != 1 || STOPPING !in users) return
+            users.clear()
+            pendingStop?.cancel()
+            pendingStop = null
+            stopLoopLocked()
+        }
+    }
+
     /** The address changed in the settings: start over with empty state and history. */
     fun reconnect() {
         synchronized(lock) {

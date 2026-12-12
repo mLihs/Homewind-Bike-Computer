@@ -305,13 +305,13 @@ Where the code differs from the text above, and why:
 
 **Fan logic**
 
-5. Heart rate, power and cadence are sampled once a second from the latest stream value, not per stream event. karoo-ext does not document how often a stream delivers; this way the logic sees what a 1 Hz sensor would deliver. Power counts as fresh while the stream is `Streaming`. To check in work package 7 (checklist item 15).
+5. Heart rate, power and cadence are sampled once a second from the latest stream value, not per stream event (karoo-ext does not document how often a stream delivers). Every stream event is stamped with its arrival time; a stream that is `Streaming` but has delivered nothing for 5 s (`STREAM_STALE_MS`) counts as lost: heart rate goes the fail-safe way, power turns stale 3 s later (`BIKE_STALE_MS`) and Hybrid runs as Smart. This assumes that the Karoo delivers a stream event about once a second also while the value does not change. **If it only delivers on change, a steady heart rate would switch the fans off after 5 s**: check this first in work package 7 (checklist item 15) and raise or remove the limit if needed.
 6. Hybrid is also blocked when the HR stream is `NotAvailable` (the firmware's `no_hr_sensor`). Without a running engine (bonus action outside a ride) only FTP and HR span are checked, because the stream states are not known then.
 7. The firmware tracks what each fan acknowledged inside `FanHRAdapter`; here the logic keeps one sent state for all fans and the driver brings single fans back to it. The firmware's max-speed latch is not ported (it only suppresses repeats that the single sent state cannot produce).
 8. Pure without HR: as in the firmware, the fail-safe is checked every 5 s, so OFF comes within 5 s of the HR loss, and once more 10 s later.
-9. Stop ramp: fan minimum 25 % in all modes (Pure too); a speed at or under 25 % goes off at once; steps of 3 points, at most one per 3 s.
+9. Stop ramp: fan minimum 25 % in all modes (Pure too); a speed at or under 25 % goes off at once; steps of 3 points, at most one per 3 s. When the ramp is over the engine stays off (the logic does not run again, whatever the sensors say) and the loop ends at once, without the 10 s grace; only a new need (ride, field, settings) brings normal control back.
 10. *No HR* is shown when the logic is in its fail-safe (no heart rate and no Hybrid presence), not for every moment the HR stream is not streaming: in Hybrid the fans keep running while the rider pedals, and the field then keeps showing the fan speed.
-11. Golden traces come from the firmware's `FanBlend.h` plus a host harness that takes the command stage over from `FanHRAdapter.cpp` (`karoo3/tools/light_golden`); `FanHRAdapter.cpp` itself needs Arduino and cannot be built on a host.
+11. Golden traces: the `FanBlend` part is the firmware's own `FanBlend.h`, compiled unchanged. The command stage in the generator (`karoo3/tools/light_golden`) is a **hand transcription** of `FanHRAdapter.cpp`, which needs Arduino and cannot be built on a host. So the traces prove parity with the firmware for `FanBlend`; for the command stage they prove that the Kotlin port and a C++ transcription made by the same hand agree. A review of the transcription against `FanHRAdapter.cpp` is still worth doing.
 
 **Drivers**
 
@@ -323,8 +323,8 @@ Where the code differs from the text above, and why:
 **Engine lifetime**
 
 16. `light_engine_active` is set when the engine starts with at least one fan, as specified. In addition, an engine that starts while fans may still run from before (flag set, or a restart after a settings change) switches them off after 5 s if its own logic has no reason to run them. This covers "process death during a recording, HR gone".
-17. The final OFF (stop, owed OFF) waits up to 20 s for fans that do not answer; then the flag is cleared (an unplugged fan cannot acknowledge).
-18. Save in the fan setup switches the old list's fans off, then the new driver gets the current target (the fans may blip).
+17. An OFF that is owed (stop without all fans acknowledging, Wi-Fi down, process death) is retried with backoff (3 s doubling to 30 s) for up to 15 minutes while the process lives. `light_engine_active` is cleared only when every fan acknowledged or that window is over; a process that dies meanwhile retries at its next start. The OFF goes to the list the fans were driven from, so fans removed in the setup meanwhile get it too (kept in memory only: a process death loses the OFF for removed fans). It is dropped once device mode is on and connected to a Homewind, so it cannot switch off fans the device drives by then; the first OFF at the switch always goes out.
+18. Save in the fan setup switches the old list's fans off, then the new driver gets the current target (the fans may blip). Fans that left the list and did not acknowledge within 4 s are owed an OFF (see 17). An address the engine found while the Fans screen was open is kept at Save unless that fan's address was edited there.
 19. The alert `homewind-light` appears once per outage and at most every 5 minutes, only while recording.
 
 **Setup**

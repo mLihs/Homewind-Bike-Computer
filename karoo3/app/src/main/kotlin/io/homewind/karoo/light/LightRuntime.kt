@@ -13,6 +13,7 @@ import io.homewind.karoo.Prefs
 import io.homewind.karoo.core.FanMode
 import io.homewind.karoo.core.HomewindState
 import io.homewind.karoo.core.HrStep
+import io.homewind.karoo.core.Link
 import io.homewind.karoo.core.LocalSource
 import io.homewind.karoo.light.fan.FanBrand
 import io.homewind.karoo.light.fan.FanConfig
@@ -54,8 +55,15 @@ data class RiderProfile(val ftp: Int, val hrZones: List<Pair<Int, Int>>)
 object LightRuntime {
     private const val TAG = LightLog.TAG
 
-    /** How long a final OFF waits for fans that do not answer at once. */
-    private const val OFF_WAIT_MS = 20_000L
+    /**
+     * How long an OFF that is owed keeps being retried (with backoff) while the process lives.
+     * The `light_engine_active` flag stays set until every fan acknowledged or this window is
+     * over, so a process that dies meanwhile retries at its next start.
+     */
+    private const val OFF_WINDOW_MS = 15 * 60_000L
+
+    /** How long Save waits for the old list's fans before their OFF becomes an owed one. */
+    private const val SAVE_OFF_MS = 4_000L
     private const val ALERT_GAP_MS = 5 * 60_000L
 
     private val dispatcher = Executors.newSingleThreadExecutor { r -> Thread(r, "homewind-light").apply { isDaemon = true } }.asCoroutineDispatcher()
@@ -66,6 +74,9 @@ object LightRuntime {
     private val lock = Any()
     private var engine: LightEngine? = null
     private var driver: FanDriver? = null
+
+    /** Brand and fans the running driver was built from (the store may change under it). */
+    private var driverConfig: FanStore.Stored? = null
     private var offJob: Job? = null
 
     /** One fan I/O user at a time besides the engine's own commands: setup tests and the final OFF. */
@@ -153,7 +164,8 @@ object LightRuntime {
         synchronized(lock) {
             if (engine != null || offJob?.isActive == true) return
             LightLog.d("fans may still run from before a restart: sending OFF once")
-            offJob = scope.launch { owedOff(context.applicationContext, null) }
+            val app = context.applicationContext
+            offJob = scope.launch { owedOff(app, null, FanStore.load(app), clearFlag = true) }
         }
     }
 
@@ -173,15 +185,18 @@ object LightRuntime {
             driver?.stop()
             engine = null
             driver = null
+            driverConfig = null
             // Fans may still run from before: the previous engine's, or (flag set, no engine) an
             // OFF that is still owed or a process death during a ride.
             val fansFromBefore = previous?.fansMaybeOn ?: Prefs.lightEngineActive(app)
             sensors.reset()
             val e = LightEngine(sensors, PrefsStore(app), { WifiWatcher.up.value }, scope, { SystemClock.elapsedRealtime() }, EngineListener)
-            val d = buildDriver(app)
+            val config = FanStore.load(app)
+            val d = buildDriver(app, config)
             e.setDriver(d?.first, d?.second.orEmpty())
             if (fansFromBefore && d != null) e.assumeFansRunning()
             driver = d?.first
+            driverConfig = config.takeIf { d != null }
             engine = e
             Prefs.setLightEngineActive(app, d != null)
             subscribeLocked()
@@ -193,12 +208,12 @@ object LightRuntime {
         null
     }
 
-    private fun buildDriver(app: Context): Pair<FanDriver, Set<Int>>? {
-        val stored = FanStore.load(app)
+    /** [persistIps]: a found address is written to the store (only for a driver of the stored list). */
+    private fun buildDriver(app: Context, stored: FanStore.Stored, persistIps: Boolean = true): Pair<FanDriver, Set<Int>>? {
         if (stored.driven.isEmpty()) return null
         val d = FanDrivers.create(
             stored.brand, stored.fans, AndroidLightNet(app),
-            onIpFound = { slot, ip -> FanStore.setIp(app, slot, ip) },
+            onIpFound = { slot, ip -> if (persistIps) FanStore.setIp(app, slot, ip, stored.fans.getOrNull(slot)?.key) },
             clientPrefix = "hwk-" + Prefs.obcDeviceId(app),
         )
         return d to stored.driven
@@ -216,8 +231,10 @@ object LightRuntime {
                 val e = engine ?: return
                 if (e !== source) return // a newer loop already took over
                 val d = driver
+                val config = driverConfig
                 engine = null
                 driver = null
+                driverConfig = null
                 e.close()
                 unsubscribeLocked()
                 LightLog.d("engine stopped")
@@ -232,7 +249,7 @@ object LightRuntime {
                 }
                 offJob = scope.launch {
                     e.drain() // a command still on its way must not land after the OFF
-                    owedOff(app, d)
+                    owedOff(app, d, config, clearFlag = true)
                 }
             }
         } catch (e: Exception) {
@@ -240,8 +257,17 @@ object LightRuntime {
         }
     }
 
-    /** Sends the OFF that is owed, waiting for Wi-Fi if needed, then clears the flag. [open]: the engine's driver, if still open. */
-    private suspend fun owedOff(app: Context, open: FanDriver?) {
+    /**
+     * Sends an OFF that is owed to the fans of [config] (the list the fans were driven from, which
+     * may differ from the store by now). Waits for Wi-Fi, then retries with backoff for up to
+     * [OFF_WINDOW_MS]. With [clearFlag] the `light_engine_active` flag is cleared once every fan
+     * acknowledged or the window is over; until then it stays set, so the next service start
+     * retries after a process death. [open]: the engine's driver, if still open.
+     *
+     * Given up early when a Homewind device has taken over (device mode connected): its fans
+     * must not be switched off from here.
+     */
+    private suspend fun owedOff(app: Context, open: FanDriver?, config: FanStore.Stored?, clearFlag: Boolean) {
         var d = open
         try {
             if (!WifiWatcher.up.value) {
@@ -251,15 +277,27 @@ object LightRuntime {
                 LightLog.d("OFF is owed, waiting for Wi-Fi")
                 WifiWatcher.up.first { it }
             }
-            val use = d ?: buildDriver(app)?.first.also { d = it }
-            if (use != null) {
-                val ok = setupIo.withLock { FanOff.send(use, OFF_WAIT_MS) }
-                LightLog.d(if (ok) "OFF acknowledged by all fans" else "OFF not acknowledged by all fans")
+            if (deviceTookOver(app)) {
+                LightLog.d("OFF is owed, but a Homewind device controls the fans now: dropped")
+            } else {
+                // A driver built here is for a list that may no longer be the stored one: it does not write addresses.
+                val use = d ?: config?.let { buildDriver(app, it, persistIps = false) }?.first.also { d = it }
+                if (use != null) {
+                    val ok = FanOff.send(use, OFF_WINDOW_MS) { deviceTookOver(app) }
+                    LightLog.d(if (ok) "OFF acknowledged by all fans" else "OFF not acknowledged by all fans, given up")
+                }
             }
-            Prefs.setLightEngineActive(app, false)
+            if (clearFlag) Prefs.setLightEngineActive(app, false)
         } finally {
             d?.stop()
         }
+    }
+
+    /** Device mode is on and connected to a Homewind: from then on the fans are its business. */
+    private fun deviceTookOver(app: Context): Boolean {
+        if (Prefs.lightMode(app).value || Prefs.demoMode(app).value) return false
+        val f = HomewindRuntime.field.value
+        return !f.light && f.link == Link.CONNECTED
     }
 
     /** Nobody needs the engine any more: true when the stop ramp runs and the engine must stay alive for it. */
@@ -295,7 +333,8 @@ object LightRuntime {
         }
 
         override fun onRampDone() {
-            scope.launch { HomewindRuntime.release(HomewindRuntime.STOPPING) }
+            // The ramp is over: end the loop at once (no grace time in which the logic could run again).
+            scope.launch { HomewindRuntime.stopAfterRamp() }
         }
     }
 
@@ -322,13 +361,15 @@ object LightRuntime {
         k.addConsumer<OnStreamState>(OnStreamState.StartStreaming(type)) { event ->
             set(
                 when (val s = event.state) {
+                    // Stamped with the engine's clock: a stream that stops delivering counts as lost after a few seconds.
                     is StreamState.Streaming -> SensorReading(
                         StreamStatus.STREAMING,
                         (s.dataPoint.values[field] ?: s.dataPoint.singleValue)?.takeIf { it.isFinite() }?.roundToInt(),
+                        SystemClock.elapsedRealtime(),
                     )
-                    is StreamState.Searching -> SensorReading(StreamStatus.SEARCHING)
-                    is StreamState.NotAvailable -> SensorReading(StreamStatus.NOT_AVAILABLE)
-                    is StreamState.Idle -> SensorReading(StreamStatus.IDLE)
+                    is StreamState.Searching -> SensorReading(StreamStatus.SEARCHING, atMs = SystemClock.elapsedRealtime())
+                    is StreamState.NotAvailable -> SensorReading(StreamStatus.NOT_AVAILABLE, atMs = SystemClock.elapsedRealtime())
+                    is StreamState.Idle -> SensorReading(StreamStatus.IDLE, atMs = SystemClock.elapsedRealtime())
                 },
             )
         }
@@ -426,20 +467,31 @@ object LightRuntime {
         init(app)
         setupIo.withLock {
             if (!FanStore.save(app, brand, fans)) return@withLock false
-            val (e, old) = synchronized(lock) { engine to driver }
+            val (e, old, oldConfig) = synchronized(lock) { Triple(engine, driver, driverConfig) }
             if (e != null) {
+                val wereOn = e.fansMaybeOn
                 // Pause: no commands reach the old driver from here on.
                 e.setDriver(null, emptySet())
                 e.drain()
                 if (old != null) {
-                    if (WifiWatcher.up.value) FanOff.send(old, 4_000L)
+                    val off = !wereOn || (WifiWatcher.up.value && FanOff.send(old, SAVE_OFF_MS))
                     old.stop()
+                    // Fans that left the list and did not acknowledge (or Wi-Fi is down): their OFF stays
+                    // owed, sent from the old entries. Fans still in the list get the engine's target.
+                    val gone = oldConfig?.let { FanStore.Stored(it.brand, FanDrivers.removed(it.brand, it.fans, brand, fans)) }
+                    if (!off && gone != null && gone.driven.isNotEmpty()) {
+                        LightLog.d("OFF is owed to ${gone.driven.size} removed fan(s)")
+                        scope.launch { owedOff(app, null, gone, clearFlag = false) }
+                    }
                 }
-                val d = buildDriver(app)
+                val config = FanStore.load(app)
+                val d = buildDriver(app, config)
                 synchronized(lock) {
                     if (engine === e) {
                         driver = d?.first
+                        driverConfig = config.takeIf { d != null }
                         e.setDriver(d?.first, d?.second.orEmpty())
+                        if (wereOn && d != null) e.assumeFansRunning() // kept fans may still run: off unless the logic wants them
                         if (d != null) Prefs.setLightEngineActive(app, true)
                     } else {
                         d?.first?.stop()
