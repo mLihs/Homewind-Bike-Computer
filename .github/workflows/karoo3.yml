@@ -6,7 +6,8 @@ name: Karoo 3
 # So: bump versionName (and versionCode) → push → release.
 #
 # Beta: run this workflow by hand (Actions → Karoo 3 → Run workflow) on a branch with beta = true.
-# It builds the signed APK as "<versionName>-beta.<run number>" with versionCode one below the
+# It builds the signed APK as "<versionName>-beta.<run number>" with versionCode release − 100 + n
+# (n-th beta of that version), so each beta installs over the one before and below the
 # release and publishes it as a GitHub pre-release. A beta APK checks its own update channel
 # (karoo3-beta/manifest.json), which only beta runs and releases update; the release channel
 # (karoo3-latest) is not touched, so no released app updates to a beta by itself.
@@ -87,23 +88,25 @@ jobs:
           echo "new=$new" >> "$GITHUB_OUTPUT"
           echo "Karoo 3 version $name ($code)"
           IFS=. read -r major minor patch <<< "$name"
-          expected=$((major * 10000 + minor * 100 + patch))
+          expected=$(((major * 10000 + minor * 100 + patch) * 100))
           if [ "$code" != "$expected" ]; then
-            echo "::error::versionCode $code does not match versionName $name (expected $expected = major*10000 + minor*100 + patch)"
+            echo "::error::versionCode $code does not match versionName $name (expected $expected = (major*10000 + minor*100 + patch) * 100)"
             exit 1
           fi
-          # Beta (manual run): own name, tag and a code one below the release of this version.
+          # Beta (manual run): own name, tag and code release − 100 + n (n-th beta of this version).
           if [ "${{ github.event_name == 'workflow_dispatch' && inputs.beta }}" = "true" ]; then
             if [ "$new" != "true" ]; then
               echo "::error::$name is already released; a beta of it could not install over it. Bump versionName for a beta."
               exit 1
             fi
-            if [ "$patch" != "0" ]; then
-              echo "::error::Beta needs a versionName ending in .0 (code one below must stay below the release); got $name"
+            # n = number of earlier betas of this version + 1; their codes are release − 100 + 1..99.
+            n=$(( $(git ls-remote --tags origin "refs/tags/karoo3-v$name-beta.*" | grep -vc '\^{}$' || true) + 1 ))
+            if [ "$n" -gt 99 ]; then
+              echo "::error::99 betas of $name already; bump versionName"
               exit 1
             fi
             name="$name-beta.$GITHUB_RUN_NUMBER"
-            code=$((code - 1))
+            code=$((code - 100 + n))
             echo "name=$name" >> "$GITHUB_OUTPUT"
             echo "code=$code" >> "$GITHUB_OUTPUT"
             echo "tag=karoo3-v$name" >> "$GITHUB_OUTPUT"
