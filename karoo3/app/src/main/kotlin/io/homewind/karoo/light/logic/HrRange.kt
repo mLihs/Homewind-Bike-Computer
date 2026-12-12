@@ -80,14 +80,20 @@ enum class HybridBlock(val text: String) {
     NONE(""),
     NO_HR_SENSOR("No heart rate sensor"),
     NO_POWER_SOURCE("No power sensor"),
-    NO_FTP("Set FTP in your Karoo profile"),
+    NO_FTP("No FTP set"),
     HR_SPAN_TOO_SMALL("HR range under 30 bpm"),
 }
 
 object FanModeRules {
-    /** The Karoo profile's FTP as the fan logic uses it: 100..500 W; null when the profile has none. */
-    fun ftpUsed(profileFtp: Int?): Int? =
-        profileFtp?.takeIf { it > 0 }?.coerceIn(FanConst.FTP_MIN_W, FanConst.FTP_MAX_W)
+    /** An FTP as the fan logic uses it: 100..500 W; null when there is none. */
+    fun ftpUsed(ftp: Int?): Int? =
+        ftp?.takeIf { it > 0 }?.coerceIn(FanConst.FTP_MIN_W, FanConst.FTP_MAX_W)
+
+    /**
+     * Which FTP counts (decision 4, revised 2026-12-12): the manual value when one is set
+     * ([manualFtp] > 0), else the Karoo profile's.
+     */
+    fun ftpChoice(manualFtp: Int, profileFtp: Int?): Int? = if (manualFtp > 0) manualFtp else profileFtp
 
     /**
      * [hrSensor] / [powerSource]: a source is set up; null = not known (no engine running), not checked.

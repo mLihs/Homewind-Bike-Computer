@@ -54,6 +54,17 @@
             android:label="@string/app_name"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
 
+        <!-- Homewind Light settings for the ride (opened by the "Homewind Light settings" field). -->
+        <activity
+            android:name=".light.setup.LightSettingsActivity"
+            android:exported="false"
+            android:taskAffinity="io.homewind.karoo.overlay"
+            android:launchMode="singleInstance"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
         <activity
             android:name=".WifiActivity"
             android:exported="false"

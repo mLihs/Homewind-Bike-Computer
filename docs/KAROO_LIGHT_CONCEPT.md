@@ -342,3 +342,28 @@ Where the code differs from the text above, and why:
 **Clean room:** ported only from the Homewind firmware, SmartMiFanAsync, DysonFanAsync, FanCommon, this app, and the Android and karoo-ext documentation. No third-party fan-control or OBC implementation was opened, cloned, fetched or searched.
 
 **Not verified:** nothing ran on a Karoo or against a real fan or cloud. Unit tests cover the logic (parity with the firmware), the codecs, the drivers against a fake fan and a fake broker, the engine, and the cloud logins against a fake cloud with the firmware's vectors. The Android parts (settings and Fans screens, Keystore store, NSD, stream consumers, lifetime) are compiled by CI only.
+
+---
+
+## Decisions 2026-12-12 afternoon (after the first test on the Karoo, beta.80)
+
+Martin tested the beta on his Karoo: install, Xiaomi and Dyson setup, fans following heart rate work. These decisions change the concept above; where they differ, they win.
+
+A. **Start screen with two mode tiles.** "Homewind" (a Homewind device) and "Homewind Light", each with a status badge (Homewind: Connected / Not reachable / Not set up; Light: Controlling fans / Ready / No fans set up). Tapping a tile selects the mode and shows only its settings. "Extras" (Virtual Shifting, Steering) apply to both modes; diagnosis and demo sit low on the page. Mode switching keeps its rules (never both, OFF at once, `reconnect()`). Replaces "Fans controlled by".
+
+B. **Fans screen without draft.** Every add, edit, remove and on/off is saved at once (one commit per action; the engine gets the new list as Save did, including the OFF for removed fans). Only a brand switch that deletes fans asks first. Back just closes. Replaces "Everything is a draft until Save". Implementation: `FanSetupModel`; a save started just before the screen closes still completes.
+
+C. **Fans are controlled only while a ride is recorded** (paused counts). An open Homewind field or the settings screen no longer starts fan control; they show the status only (the engine still runs for that). "Test" in the setup works at any time. When the ride ends, the cool-down runs and the fans go off, also while a field stays open; they stay off until the next ride. Replaces the lifetime rule "ride OR field OR settings screen" for control (it still holds for the status).
+
+D. **One on/off switch for fan control** (no separate pause and stop): data field "Homewind fan · on off" (one tap) and bonus action "Homewind fans on/off". OFF = fans off at once, no ramp, and they stay off; ON = normal control during a ride. **The switch is set to ON at every new ride start** (a pause is not a new ride). It is not stored: after an app restart it is ON. With a Homewind device the field and the action show "Needs Homewind firmware" and do nothing (the firmware command comes later).
+
+E. **Field "Homewind Light settings".** One tap on a ride page opens a compact screen with the ride-relevant settings (fan mode, HR range with the 50..200 / gap-10 rules and "Take from Karoo profile", FTP, cool-down); back returns to the ride; changes apply at once. With a Homewind device the field shows "Homewind Light only". The same controls are used in the app's settings (`LightControls`).
+
+F. **Decision 4 revised: FTP.** The FTP defaults to the Karoo profile's value and can be overridden by a manual value in the Light settings ("From Karoo profile" or "Manual", 100..500 W). Hybrid uses the manual value when one is set, so Hybrid also works without an FTP in the profile.
+
+Implementation notes for these decisions:
+
+- The engine takes the ride state from the extension's `RideState` consumer; ride start, ride end and the switch are handled inside the engine's tick (`LightEngine`). The stop ramp starts at ride end by itself; the runtime's `stopping` key only keeps the engine alive for it when nobody else does.
+- Deviations 9, 16 and 24 above read with these rules: the cool-down starts at ride end (not when the last field closes); the takeover check (fans left running from before) also runs outside a ride and then always switches off; the settings and Fans screens keep the engine running for the status only.
+- Outside a ride the fields show the fan state with 0 % (not *No HR*).
+- Not verified on a Karoo: the new start screen, the two new fields, the compact settings screen and the ride-only rule are compiled by CI and unit-tested where they are plain Kotlin (engine, switch, fan list model, FTP rule).

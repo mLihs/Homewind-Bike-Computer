@@ -19,16 +19,13 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import io.homewind.karoo.core.FanDot
-import io.homewind.karoo.core.FanMode
 import io.homewind.karoo.core.HostAddress
 import io.homewind.karoo.core.Link
 import io.homewind.karoo.core.SystemInfo
 import io.homewind.karoo.light.LightRuntime
-import io.homewind.karoo.light.logic.FanConst
-import io.homewind.karoo.light.logic.FanModeRules
-import io.homewind.karoo.light.logic.HrRange
-import io.homewind.karoo.light.logic.HybridBlock
+import io.homewind.karoo.light.setup.FanStore
 import io.homewind.karoo.light.setup.FansActivity
+import io.homewind.karoo.light.setup.LightControls
 import io.homewind.karoo.net.HomewindHttp
 import io.homewind.karoo.shift.ShiftLog
 import io.homewind.karoo.shift.ShiftRuntime
@@ -74,9 +71,13 @@ class SettingsActivity : Activity() {
     private lateinit var lightSection: LinearLayout
     private lateinit var modeButtons: LinearLayout
     private var lightStatus: TextView? = null
-    private var lightDetails: LinearLayout? = null
-    private var lightShown: Any? = null
+    private var lightControls: LightControls? = null
     private var lightHeld = false
+    private var tilesShown: Any? = null
+    private var deviceState = State.NONE
+
+    /** Fans set up for Homewind Light (for the tile badge); read when the screen comes to the front. */
+    private var lightFans = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -116,8 +117,8 @@ class SettingsActivity : Activity() {
         root.addView(demoBanner, block(top = 4))
         showDemoBanner()
 
-        // Who controls the fans: a Homewind device (as before) or this Karoo itself (Homewind Light).
-        root.addView(heading("Fans controlled by"))
+        // Start: two mode tiles with a status badge each. A Homewind device controls the fans, or
+        // this Karoo itself (Homewind Light). Tapping a tile selects the mode; its settings follow below.
         modeButtons = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(modeButtons)
 
@@ -155,17 +156,23 @@ class SettingsActivity : Activity() {
         lightSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(lightSection)
 
+        // Extras (both modes) come before diagnosis and demo, which stay low on the page.
+        val extras = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(extras)
+        val low = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(low)
+
         // Diagnosis: live view of the same connection the data fields use.
-        root.addView(heading("Diagnosis"))
+        low.addView(heading("Diagnosis and demo"))
         deviceDiagnosis = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(deviceDiagnosis)
+        low.addView(deviceDiagnosis)
         deviceDiagnosis.addView(text("Shows interface, mode, fan speed, HR range and fans for 12 s, or why the connection fails.", 13f, color = MUTED))
         deviceDiagnosis.addView(button("Live test (12 s)", primary = false) { liveTest() }, block(top = 6))
         diag = text("", 14f)
         deviceDiagnosis.addView(diag)
 
         // Demo mode: a simulated ride for demos and photos.
-        root.addView(
+        low.addView(
             Switch(this).apply {
                 text = "Demo mode (simulated Zwift ride)"
                 textSize = 17f
@@ -180,13 +187,14 @@ class SettingsActivity : Activity() {
             },
             block(top = 12),
         )
-        root.addView(
+        low.addView(
             text("All Homewind fields show a 10-minute ride with intervals and a sprint, for demos and photos. No Homewind or Wi-Fi needed. Plus, minus and mode work on it.", 13f, color = MUTED),
         )
 
         // Virtual Shifting (direct OBC mode): works without a Homewind; its own switch.
-        root.addView(heading("Virtual Shifting"))
-        root.addView(
+        extras.addView(heading("Extras"))
+        extras.addView(text("Virtual Shifting and Steering work in both modes.", 13f, color = MUTED))
+        extras.addView(
             Switch(this).apply {
                 text = "Virtual Shifting (direct)"
                 textSize = 17f
@@ -197,7 +205,7 @@ class SettingsActivity : Activity() {
             },
             block(top = 4),
         )
-        root.addView(
+        extras.addView(
             text(
                 "For MyWhoosh and other OpenBikeControl apps. Enable OpenBikeControl in the app and accept Homewind Karoo. " +
                     "Works with AXS bonus buttons and Blips, not with the plain shift paddles.",
@@ -205,12 +213,12 @@ class SettingsActivity : Activity() {
                 color = MUTED,
             ),
         )
-        root.addView(text("In a ride: open the ride app, turn Wi-Fi on, then connect in the app.", 13f, color = MUTED))
+        extras.addView(text("In a ride: open the ride app, turn Wi-Fi on, then connect in the app.", 13f, color = MUTED))
         shiftStatus = text("", 14f, bold = true)
-        root.addView(shiftStatus)
+        extras.addView(shiftStatus)
         // Steering with the Karoo (beta): bar angle → steer keys in the connected app.
         if (SteerRuntime.available(this)) {
-            root.addView(
+            extras.addView(
                 Switch(this).apply {
                     text = "Steering with the Karoo (beta)"
                     textSize = 17f
@@ -221,7 +229,7 @@ class SettingsActivity : Activity() {
                 },
                 block(top = 12),
             )
-            root.addView(
+            extras.addView(
                 text(
                     "Turn the bar about 10° to steer left or right in MyWhoosh. Straight is where the bar is when the app connects; " +
                         "it follows slowly while you ride straight. Needs Virtual Shifting and a connected app.",
@@ -230,10 +238,10 @@ class SettingsActivity : Activity() {
                 ),
             )
             steerStatus = text("", 14f, bold = true)
-            root.addView(steerStatus)
-            root.addView(button("Set straight", primary = false) { SteerRuntime.setStraight() }, block(top = 6))
+            extras.addView(steerStatus)
+            extras.addView(button("Set straight", primary = false) { SteerRuntime.setStraight() }, block(top = 6))
         }
-        root.addView(
+        low.addView(
             Switch(this).apply {
                 text = "Shift log to file (diagnosis)"
                 textSize = 14f
@@ -250,7 +258,7 @@ class SettingsActivity : Activity() {
 
         showMode()
         // Saved address: check it right away, so the card says whether it works (device mode only).
-        if (!Prefs.lightMode(this).value) checkSaved() else showCard(State.NONE)
+        checkSaved() // in both modes: the Homewind tile shows whether the saved device answers
     }
 
     private fun checkSaved() {
@@ -258,14 +266,13 @@ class SettingsActivity : Activity() {
         if (saved == null) showCard(State.NONE) else testAndSave(saved, Prefs.name(this))
     }
 
-    // ---- Homewind Light ---------------------------------------------------------------------
+    // ---- Modes: Homewind (device) and Homewind Light --------------------------------------------
 
-    /** The two choices of "Fans controlled by", and the sections that belong to the chosen one. */
+    /** The two mode tiles with their status badges, and the settings of the chosen mode below them. */
     private fun showMode() {
         val light = Prefs.lightMode(this).value
-        modeButtons.removeAllViews()
-        modeButtons.addView(choice("Homewind device", "A Homewind on your Wi-Fi controls the fans.", !light) { setLight(false) }, block(top = 6))
-        modeButtons.addView(choice("This Karoo (Homewind Light)", "The Karoo controls Xiaomi or Dyson fans itself. No Homewind needed.", light) { setLight(true) }, block(top = 8))
+        tilesShown = null
+        showTiles()
         deviceSection.visibility = if (light) View.GONE else View.VISIBLE
         deviceDiagnosis.visibility = deviceSection.visibility
         lightSection.visibility = if (light) View.VISIBLE else View.GONE
@@ -274,8 +281,34 @@ class SettingsActivity : Activity() {
         } else {
             lightSection.removeAllViews()
             lightStatus = null
-            lightDetails = null
+            lightControls = null
         }
+    }
+
+    /** Badge of the Homewind tile: is the saved device reachable? */
+    private fun deviceBadge(): Pair<String, Int> = when (deviceState) {
+        State.OK -> "Connected" to GREEN
+        State.FAIL -> "Not reachable" to ORANGE
+        State.CHECKING -> "Checking…" to BADGE_GREY
+        State.NONE -> "Not set up" to BADGE_GREY
+    }
+
+    /** Badge of the Homewind Light tile. */
+    private fun lightBadge(): Pair<String, Int> = when {
+        lightFans == 0 -> "No fans set up" to BADGE_GREY
+        Prefs.lightMode(this).value && LightRuntime.controlling -> "Controlling fans" to GREEN
+        else -> "Ready" to Color.WHITE
+    }
+
+    /** Redraws the tiles when the chosen mode or a badge changed. */
+    private fun showTiles() {
+        val light = Prefs.lightMode(this).value
+        val key = listOf(light, deviceBadge(), lightBadge())
+        if (key == tilesShown) return
+        tilesShown = key
+        modeButtons.removeAllViews()
+        modeButtons.addView(tile("Homewind", "A Homewind device controls the fans", deviceBadge(), !light) { setLight(false) }, block(top = 6))
+        modeButtons.addView(tile("Homewind Light", "This Karoo controls Xiaomi or Dyson fans", lightBadge(), light) { setLight(true) }, block(top = 8))
     }
 
     private fun setLight(on: Boolean) {
@@ -291,10 +324,10 @@ class SettingsActivity : Activity() {
             HomewindRuntime.reconnect()
         }
         showMode()
-        if (!on) checkSaved()
+        scroll.smoothScrollTo(0, 0)
     }
 
-    /** In Light the open settings screen keeps the engine running (same rule as a visible field). */
+    /** In Light the open settings screen keeps the engine running, for the status only: fans are controlled in a ride. */
     private fun holdLight() {
         val want = Prefs.lightMode(this).value
         if (want && !lightHeld) HomewindRuntime.acquire(this, LIGHT_SETTINGS)
@@ -302,16 +335,29 @@ class SettingsActivity : Activity() {
         lightHeld = want
     }
 
-    private fun choice(title: String, detail: String, selected: Boolean, onClick: () -> Unit) = LinearLayout(this).apply {
+    /** A big mode tile: name and what it is on the left, the status badge on the right; the chosen one is framed. */
+    private fun tile(title: String, detail: String, badge: Pair<String, Int>, selected: Boolean, onClick: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         background = GradientDrawable().apply {
             setColor(CONTROL)
-            cornerRadius = dp(8).toFloat()
-            if (selected) setStroke(dp(2), GREEN)
+            cornerRadius = dp(10).toFloat()
+            if (selected) setStroke(dp(3), GREEN)
         }
-        setPadding(dp(12), dp(8), dp(12), dp(8))
-        addView(text((if (selected) "●  " else "○  ") + title, 16f, bold = true, color = if (selected) GREEN else Color.WHITE))
-        addView(text(detail, 13f, color = MUTED))
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        minimumHeight = dp(84)
+        val top = LinearLayout(this@SettingsActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(text(title, 19f, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(
+                text(badge.first, 13f, bold = true, color = Color.BLACK).apply {
+                    background = GradientDrawable().apply { setColor(badge.second); cornerRadius = dp(6).toFloat() }
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                },
+            )
+        }
+        addView(top)
+        addView(text(if (selected) "$detail · selected" else detail, 13f, color = MUTED))
         isClickable = true
         setOnClickListener { onClick() }
     }
@@ -319,32 +365,36 @@ class SettingsActivity : Activity() {
     private fun buildLight() {
         val section = lightSection
         section.removeAllViews()
+        section.addView(heading("Homewind Light"))
+        lightStatus = text("", 14f, bold = true)
+        section.addView(lightStatus)
+        section.addView(
+            text(
+                "Fans are controlled while a ride is recorded (also while it is paused). After the ride they cool down and switch off. " +
+                    "The field or button \"Fans on/off\" switches fan control off and on; every ride starts with on.",
+                13f, color = MUTED,
+            ),
+        )
+        section.addView(button("Fans", primary = true) { startActivity(Intent(this, FansActivity::class.java)) }, block(top = 8))
+        section.addView(text("Brand, up to four fans, login to your Xiaomi or Dyson account, test.", 13f, color = MUTED))
         section.addView(
             text(
                 "If a Homewind device controls the same fans, turn it off or remove the fans there. Two controllers fight over the fan speed.",
                 13f, color = ORANGE,
             ),
-            block(top = 8),
         )
-        lightStatus = text("", 14f, bold = true)
-        section.addView(lightStatus, block(top = 4))
-        section.addView(button("Fans", primary = true) { startActivity(Intent(this, FansActivity::class.java)) }, block(top = 6))
-        section.addView(text("Brand, up to four fans, login to your Xiaomi or Dyson account, test.", 13f, color = MUTED))
 
-        // Mode, HR range, FTP and cool-down are redrawn when a value changes (also by plus, minus, mode in a ride).
+        // Mode, HR range, FTP and cool-down; also on the ride page through the field "Homewind Light settings".
         val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        lightDetails = details
         section.addView(details)
-        lightShown = null
-        showLightDetails()
+        lightControls = LightControls(this, details).also { it.refresh() }
 
         section.addView(heading("Good to know"))
         section.addView(
             text(
                 "Wi-Fi: the Karoo turns Wi-Fi off when a ride starts. Tap a Homewind field that says Wi-Fi off to turn it back on; " +
                     "the fans only get commands while Wi-Fi is on.\n" +
-                    "Stop: after a ride the fans cool down to their minimum and then switch off. If the Karoo ends the app first, " +
-                    "the fans keep their last speed until Homewind starts again.\n" +
+                    "If the Karoo ends the app during a ride, the fans keep their last speed until Homewind starts again.\n" +
                     "Fields for a Homewind device's sensors, apps and trainer show Homewind device in this mode.",
                 13f, color = MUTED,
             ),
@@ -356,148 +406,30 @@ class SettingsActivity : Activity() {
                 13f, color = MUTED,
             ),
         )
-        section.addView(
-            button("Fan setup preview (sample data)", primary = false) {
-                startActivity(Intent(this, FansActivity::class.java).putExtra(FansActivity.EXTRA_SAMPLE, true))
-            },
-            block(top = 8),
-        )
     }
 
-    /** Mode, HR range, FTP, cool-down. Rebuilt only when one of them changed. */
-    private fun showLightDetails() {
-        val box = lightDetails ?: return
-        val s = LightRuntime.settings(this)
-        val hybrid = LightRuntime.hybridBlock(this)
-        val rangeSet = Prefs.lightRange(this).value != null
-        val profile = LightRuntime.profile.value
-        val key = listOf(s, hybrid, rangeSet, profile)
-        if (key == lightShown) return
-        lightShown = key
-        box.removeAllViews()
-
-        box.addView(heading("Fan mode"))
-        val modes = FanMode.entries.toList()
-        box.addView(
-            segments(modes.map { it.label }, modes.indexOf(s.mode)) { i ->
-                // Hybrid stays unselected while it is blocked; the reason is shown below.
-                if (!(modes[i] == FanMode.HYBRID && LightRuntime.hybridBlock(this) != HybridBlock.NONE)) Prefs.setLightFanMode(this, modes[i])
-                showLightDetails()
-            },
-            block(top = 4),
-        )
-        box.addView(
-            text(
-                when (s.mode) {
-                    FanMode.PURE -> "Pure: the fan follows your heart rate directly."
-                    FanMode.SMART -> "Smart: follows heart rate, and cools down slowly after hard efforts."
-                    FanMode.HYBRID -> "Hybrid: like Smart, and power raises the fan before the heart rate follows."
-                },
-                13f, color = MUTED,
-            ),
-        )
-        if (hybrid != HybridBlock.NONE) {
-            box.addView(text("Hybrid is not available: ${hybrid.text}." + (if (s.mode == FanMode.HYBRID) " It runs as Smart." else ""), 13f, bold = true, color = ORANGE))
-        }
-
-        box.addView(heading("Heart rate range"))
-        box.addView(text("The fan starts at the lower value and reaches full speed at the upper one. Plus and minus in a ride shift both by 5 bpm.", 13f, color = MUTED))
-        box.addView(stepper("From", s.range.min, "bpm", { setRange(s.range.withMin(s.range.min - 5)) }, { setRange(s.range.withMin(s.range.min + 5)) }), block(top = 6))
-        box.addView(stepper("To", s.range.max, "bpm", { setRange(s.range.withMax(s.range.max - 5)) }, { setRange(s.range.withMax(s.range.max + 5)) }), block(top = 6))
-        if (!rangeSet) box.addView(text("Not set yet: taken from the heart rate zones of your Karoo profile as soon as the profile is read (else 80 to 160).", 13f, color = MUTED))
-        if (!s.range.hybridSpanOk) box.addView(text("Under 30 bpm between the two values: Hybrid is not available.", 13f, color = ORANGE))
-        box.addView(
-            button("Take from Karoo profile", primary = false) {
-                LightRuntime.rangeFromProfile(this)
-                showLightDetails()
-            },
-            block(top = 6),
-        )
-        box.addView(
-            text(
-                if (profile == null) "Karoo profile not read yet." else "Zone 2 start to zone 4 end of the heart rate zones in your Karoo profile.",
-                13f, color = MUTED,
-            ),
-        )
-
-        box.addView(heading("FTP (Hybrid)"))
-        val ftp = profile?.ftp ?: 0
-        val used = LightRuntime.ftpUsed()
-        box.addView(
-            text(
-                when {
-                    profile == null -> "Karoo profile not read yet."
-                    used == null -> "Set FTP in your Karoo profile."
-                    used != ftp -> "$used W is used (your Karoo profile says $ftp W; the range is 100 to 500 W)."
-                    else -> "$used W, from your Karoo profile."
-                },
-                14f, color = if (profile != null && used == null) ORANGE else Color.WHITE,
-            ),
-        )
-
-        box.addView(heading("Cool-down (Smart, Hybrid)"))
-        box.addView(
-            segments(FanModeRules.COOLDOWN_LABELS, s.cooldown - FanConst.COOLDOWN_MIN) { i ->
-                Prefs.setLightCooldown(this, i + FanConst.COOLDOWN_MIN)
-                showLightDetails()
-            },
-            block(top = 4),
-        )
-        box.addView(text("How slowly the fan falls after an effort: XS fast (30 percent per minute) to XL slow (10 percent per minute). Also the speed of the cool-down after a ride.", 13f, color = MUTED))
-    }
-
-    private fun setRange(range: HrRange) {
-        Prefs.setLightRange(this, range)
-        showLightDetails()
-    }
-
-    /** One row of equal buttons, one selected. */
-    private fun segments(labels: List<String>, selected: Int, onPick: (Int) -> Unit) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        labels.forEachIndexed { i, label ->
-            addView(
-                TextView(this@SettingsActivity).apply {
-                    text = label
-                    textSize = 16f
-                    setTextColor(Color.WHITE)
-                    setTypeface(typeface, Typeface.BOLD)
-                    gravity = Gravity.CENTER
-                    background = rounded(if (i == selected) GREEN else CONTROL)
-                    minHeight = dp(48)
-                    isClickable = true
-                    setOnClickListener { onPick(i) }
-                },
-                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(6) },
-            )
-        }
-    }
-
-    /** "From   −  110 bpm  +". */
-    private fun stepper(label: String, value: Int, unit: String, onMinus: () -> Unit, onPlus: () -> Unit) = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        addView(text(label, 16f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        addView(button("−", primary = false) { onMinus() }, LinearLayout.LayoutParams(dp(56), WRAP_CONTENT))
-        addView(text("$value $unit", 17f, bold = true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(110), WRAP_CONTENT))
-        addView(button("+", primary = false) { onPlus() }, LinearLayout.LayoutParams(dp(56), WRAP_CONTENT))
-    }
-
-    /** One line: what the engine does right now. */
+    /** One line: what Homewind Light does right now; and the tile badges. */
     private fun showLightStatus() {
+        showTiles()
         val view = lightStatus ?: return
         if (!Prefs.lightMode(this).value) return
-        showLightDetails()
+        lightControls?.refresh()
         val f = HomewindRuntime.field.value
         val hw = f.hw
         val (label, color) = when {
             Prefs.demoMode(this).value -> "Demo mode is on: Homewind Light is paused." to ORANGE
             !f.light -> "Starting…" to MUTED
-            f.link == Link.WIFI_OFF -> "Wi-Fi off: the fans get no commands." to ORANGE
             f.link == Link.NO_FANS -> "No fans set up yet. Tap Fans." to ORANGE
+            f.link == Link.WIFI_OFF -> "Wi-Fi off: the fans get no commands." to ORANGE
+            !f.fansOn -> "Fans switched off (field or button \"Fans on/off\")." to ORANGE
+            !LightRuntime.controlling -> {
+                val fans = hw.fans.count { it != FanDot.EMPTY }
+                "Ready: $fans fan" + (if (fans == 1) "" else "s") + ". Control starts with the ride." to Color.WHITE
+            }
             else -> {
                 val fans = hw.fans.filter { it != FanDot.EMPTY }
                 val lost = fans.count { it == FanDot.ERROR }
-                val fanText = "${fans.size} fan" + (if (fans.size == 1) "" else "s") + (if (lost > 0) " ($lost not reachable)" else "")
+                val fanText = "Controlling ${fans.size} fan" + (if (fans.size == 1) "" else "s") + (if (lost > 0) " ($lost not reachable)" else "")
                 val hr = hw.heartRate?.let { "HR $it" } ?: "no heart rate"
                 "$fanText · ${hw.shownPct} % · $hr" to (if (lost > 0 || hw.heartRate == null) ORANGE else GREEN)
             }
@@ -513,6 +445,8 @@ class SettingsActivity : Activity() {
     private enum class State { NONE, CHECKING, OK, FAIL }
 
     private fun showCard(state: State, host: String = "", info: String = "", device: SystemInfo? = null) {
+        deviceState = state
+        showTiles()
         val name = Prefs.name(this)?.let { "$it · " } ?: ""
         // Host name as the device reports it (Homewind 2.2 and later), then the IP address.
         val address = listOfNotNull(device?.mdnsName ?: Prefs.name(this), host).distinct().joinToString("\n")
@@ -676,6 +610,7 @@ class SettingsActivity : Activity() {
         SteerRuntime.attach(this)
         ShiftRuntime.acquire(ShiftRuntime.SETTINGS)
         holdLight()
+        lightFans = FanStore.fanCount(this)
         val tick = object : Runnable {
             override fun run() {
                 showLightStatus()
@@ -779,5 +714,6 @@ class SettingsActivity : Activity() {
         private const val PINK = 0xFFF00F66.toInt()
         private const val CONTROL = 0xFF1E1E2A.toInt()
         private const val MUTED = 0xB3FFFFFF.toInt()
+        private const val BADGE_GREY = 0xFF9A9AA6.toInt()
     }
 }

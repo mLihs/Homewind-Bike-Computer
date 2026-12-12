@@ -11,6 +11,8 @@
     <DataType typeId="homewind-control" displayName="@string/field_control" description="@string/field_control_description" graphical="true" icon="@drawable/ic_homewind" />
     <DataType typeId="homewind-keys" displayName="@string/field_keys" description="@string/field_keys_description" graphical="true" icon="@drawable/ic_plus" />
     <DataType typeId="homewind-mode" displayName="@string/field_mode" description="@string/field_mode_description" graphical="true" icon="@drawable/ic_homewind" />
+    <DataType typeId="homewind-fans-switch" displayName="@string/field_fans_switch" description="@string/field_fans_switch_description" graphical="true" icon="@drawable/ic_fan" />
+    <DataType typeId="homewind-light-settings" displayName="@string/field_light_settings" description="@string/field_light_settings_description" graphical="true" icon="@drawable/ic_homewind" />
     <DataType typeId="homewind-fan" displayName="@string/field_fan" description="@string/field_fan_description" graphical="false" icon="@drawable/ic_homewind" />
 
     <!-- Apps and trainer -->
@@ -34,6 +36,7 @@
     <BonusAction actionId="plus" displayName="@string/action_plus" />
     <BonusAction actionId="minus" displayName="@string/action_minus" />
     <BonusAction actionId="mode" displayName="@string/action_mode" />
+    <BonusAction actionId="fans_toggle" displayName="@string/action_fans" />
 
     <!-- Virtual Shifting (direct OBC mode) -->
     <BonusAction actionId="shift_up" displayName="@string/action_shift_up" />
