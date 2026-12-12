@@ -124,7 +124,11 @@ object LightRuntime {
     fun onKarooConnection(service: KarooSystemService, connected: Boolean) {
         karoo = service
         _karooConnected.value = connected
-        if (connected) synchronized(lock) { if (engine != null) subscribeLocked() }
+        if (connected) {
+            synchronized(lock) { if (engine != null) subscribeLocked() }
+        } else {
+            sensors.reset() // no stream events arrive any more: old values must not keep the fans running
+        }
     }
 
     /** The extension service is being destroyed. */
@@ -132,6 +136,7 @@ object LightRuntime {
         synchronized(lock) { unsubscribeLocked() }
         karoo = null
         _karooConnected.value = false
+        sensors.reset()
     }
 
     /**
@@ -161,14 +166,24 @@ object LightRuntime {
         synchronized(lock) {
             offJob?.cancel() // the engine takes over; the flag stays set
             offJob = null
-            engine?.let { return it }
+            // An engine of a loop that is just ending (restart after a settings change): close it
+            // without an OFF; the new engine takes its fans over.
+            val previous = engine
+            previous?.close()
+            driver?.stop()
+            engine = null
+            driver = null
+            // Fans may still run from before: the previous engine's, or (flag set, no engine) an
+            // OFF that is still owed or a process death during a ride.
+            val fansFromBefore = previous?.fansMaybeOn ?: Prefs.lightEngineActive(app)
             sensors.reset()
             val e = LightEngine(sensors, PrefsStore(app), { WifiWatcher.up.value }, scope, { SystemClock.elapsedRealtime() }, EngineListener)
             val d = buildDriver(app)
             e.setDriver(d?.first, d?.second.orEmpty())
+            if (fansFromBefore && d != null) e.assumeFansRunning()
             driver = d?.first
             engine = e
-            if (d != null) Prefs.setLightEngineActive(app, true)
+            Prefs.setLightEngineActive(app, d != null)
             subscribeLocked()
             LightLog.d("engine started, ${d?.second?.size ?: 0} fan(s)")
             e
@@ -194,11 +209,12 @@ object LightRuntime {
      * (Wi-Fi down, a fan not answering), the OFF stays owed: it is sent when Wi-Fi is back, and
      * the `light_engine_active` flag stays set until then.
      */
-    fun stop(context: Context) {
+    fun stop(context: Context, source: LocalSource) {
         try {
             val app = context.applicationContext
             synchronized(lock) {
                 val e = engine ?: return
+                if (e !== source) return // a newer loop already took over
                 val d = driver
                 engine = null
                 driver = null
@@ -381,6 +397,13 @@ object LightRuntime {
         val app = context.applicationContext
         init(app)
         setupIo.withLock {
+            // A fan the engine already drives is checked through the engine's driver (one connection per fan).
+            val running = synchronized(lock) { driver }
+            if (running != null) {
+                val stored = FanStore.load(app)
+                val slot = stored.fans.indexOfFirst { it != null && it.copy(name = "", enabled = true) == fan.copy(name = "", enabled = true) }
+                if (stored.brand == brand && slot in stored.driven) return@withLock running.test(slot)
+            }
             val d = try {
                 FanDrivers.create(brand, listOf(fan.copy(enabled = true)), AndroidLightNet(app), clientPrefix = "hwk-" + Prefs.obcDeviceId(app) + "-t")
             } catch (e: Exception) {

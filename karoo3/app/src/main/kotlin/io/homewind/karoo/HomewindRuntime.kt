@@ -518,7 +518,7 @@ object HomewindRuntime {
             }
         } finally {
             if (local === source) local = null
-            LightRuntime.stop(context)
+            LightRuntime.stop(context, source)
         }
     }
 

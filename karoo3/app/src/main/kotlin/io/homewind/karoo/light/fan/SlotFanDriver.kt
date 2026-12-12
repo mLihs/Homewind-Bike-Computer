@@ -173,8 +173,13 @@ internal class SlotFanDriver(
         if (stopped) return FanTestResult(false, "Stopped")
         return withContext(executor) {
             s.mutex.withLock {
+                val wasLost = s.reachable == false
                 val result = s.link.check()
-                if (result.ok) markReachable(s)
+                if (result.ok) {
+                    markReachable(s)
+                    // A fan that was lost and answers the test is back: it gets the target like after a retry.
+                    if (wasLost) target?.let { send(s, it, force = true) }
+                }
                 result
             }
         }
