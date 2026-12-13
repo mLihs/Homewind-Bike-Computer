@@ -180,7 +180,9 @@ object LightRuntime {
                 profileConsumer?.let { id -> runCatching { service.removeConsumer(id) } }
                 profileConsumer = service.addConsumer<UserProfile> { p -> onProfile(RiderProfile(p.ftp, p.heartRateZones.map { it.min to it.max })) }
                 if (engine != null) subscribeLocked()
-                savedConsumer = null // ids of the old connection are gone
+                // karoo-ext registers its listeners again on a reconnect: remove the old one first, or it stays as a second consumer.
+                savedConsumer?.let { id -> runCatching { service.removeConsumer(id) } }
+                savedConsumer = null
                 syncSavedLocked()
             }
         } else {
