@@ -1,5 +1,10 @@
 # Homewind Karoo — fan control on the Karoo 3, no Homewind hardware
 
+> **Current state at a glance (2026-12-13; later decisions below override earlier sections):**
+> - **When fans run:** only while a ride is recorded (paused counts). An open Homewind field or the settings screen shows status but never starts the fans. Ride end: cool-down, then off. The "Homewind control" field / bonus action stops them at once; every new ride starts with control on.
+> - **FTP:** from the Karoo profile by default, or a manual value (100..500 W) in the settings. Same for the HR range: "Use from Karoo" or "Manual".
+> - **Hybrid available:** a heart rate sensor and a power meter (or trainer) saved and enabled on the Karoo, switched on in the ride profile, and FTP > 0; silent power during a ride → runs as Smart.
+>
 > **Names (decision 2026-12-13):** the mode described here is called **Homewind Karoo** (until then: "Homewind Light"); the mode with a Homewind device is **Homewind Companion**. This text was renamed throughout. Identifiers keep the old word: branch `feature/homewind-light`, package `light`, prefs keys `light_*`, field type id `homewind-light-settings`, log tag `HomewindLight`.
 
 For: a fresh Claude Opus agent working in `mLihs/Homewind-Bike-Computer` (`karoo3/`).
@@ -74,6 +79,9 @@ Facts from karoo-ext (`3cc9537`) the design relies on:
 
 ## Engine lifetime
 
+*(Superseded for fan control by decision C of 2026-12-12 afternoon: fans are controlled only while a
+ride is recorded. The rule below still decides when the engine runs to show status.)*
+
 Same rule as the device connection today: the engine runs while **Light is on AND (ride recording
 or paused, OR a Homewind field / the settings screen is open)**, and stops 10 s after the last need
 ends. Fans are only sent commands while Wi-Fi is up.
@@ -122,7 +130,7 @@ Settings in Light (stored in `Prefs`, each with a process-wide `StateFlow` like 
 |---|---|
 | Mode | Pure |
 | HR min / max | from the Karoo profile HR zones (decision 2026-12-12): zone 2 start / zone 4 end, read **once** when Light is first set up (later profile changes do not move the range; a "Take from Karoo profile" button reads them again). Zones missing or invalid → firmware defaults 80/160. Clamp to 50..200, enforce `MIN_GAP` 10. Span < 30 → the setup shows that Hybrid is blocked. Then editable and shifted by plus/minus |
-| FTP (Hybrid) | **only** the Karoo profile `ftp`, read live, no own value (decision 2026-12-12). Clamped to the firmware range 100..500 W (`kFanFtpMinW`/`kFanFtpMaxW`, used for the `maxW` clamp in `FanBlend`); the setup shows the value actually used. If it is 0: Hybrid is blocked (like no power source) and the setup shows "Set FTP in your Karoo profile" |
+| FTP (Hybrid) | *(Revised by decision F, 2026-12-12 afternoon: Karoo profile value by default, or a manual value 100..500 W.)* Original: **only** the Karoo profile `ftp`, read live, no own value (decision 2026-12-12). Clamped to the firmware range 100..500 W (`kFanFtpMinW`/`kFanFtpMaxW`, used for the `maxW` clamp in `FanBlend`); the setup shows the value actually used. If it is 0: Hybrid is blocked (like no power source) and the setup shows "Set FTP in your Karoo profile" |
 | Cool-down | `cooldown` 0 (firmware range −2..+2, shown as XS…XL) |
 
 Not a setting: the update interval is the firmware constant `FANHR_UPDATE_INTERVAL_MS` (3000 ms);
@@ -221,7 +229,7 @@ New screen **Fans** (from Settings, only in Light). Same rules as `FAN_SETUP_MOD
 | `hrMin`, `hrMax`, `limit` (`HrLimit?`) | settings, limits 50/200 |
 | `heartRate` | HR stream |
 | `targetOn`, `targetPct` | engine |
-| `ftpW` | `UserProfile.ftp` |
+| `ftpW` | manual FTP if set, else `UserProfile.ftp` |
 | `cooldown` | settings |
 | `fans`, `fansKnown` | driver dots |
 
@@ -277,7 +285,7 @@ into the app's notices (README / about screen) with the port.
 1. UI name: **Homewind Karoo**.
 2. Every stop: cool-down to the fan minimum, then off.
 3. HR range: initial values from the Karoo profile HR zones.
-4. FTP: only from the Karoo profile, no own setting.
+4. FTP: only from the Karoo profile, no own setting. *(Revised 2026-12-12 afternoon, decision F: manual value possible.)*
 5. Built into the existing Homewind Karoo app, not a separate app. Confirmed after a separate check
    (2026-12-12): field and bonus-action ids contain the extension id (`TYPE_EXT::<extensionId>::<typeId>`),
    so only one app keeps field layouts and button mappings when a user moves from Light to a
