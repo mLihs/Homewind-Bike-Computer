@@ -285,7 +285,6 @@ class CompanionPort(context: Context) : SettingsPort {
     private companion object {
         val WRITER: java.util.concurrent.ExecutorService =
             Executors.newSingleThreadExecutor { r -> Thread(r, "homewind-companion-write").apply { isDaemon = true } }
-    private companion object {
         const val POLL_MS = 2_000L
     }
 }
