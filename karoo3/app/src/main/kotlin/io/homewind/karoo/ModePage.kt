@@ -16,6 +16,7 @@ import io.homewind.karoo.light.LightRuntime
 import io.homewind.karoo.light.setup.FanStore
 import io.homewind.karoo.light.setup.FansActivity
 import io.homewind.karoo.shift.ShiftRuntime
+import io.homewind.karoo.ui.Info
 import io.homewind.karoo.ui.ViewKit
 
 /**
@@ -34,7 +35,7 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
     private val box = kit.column()
     private val foot = kit.column()
     private lateinit var scroll: ScrollView
-    private val controls = SettingsControls(kit, box, port) { overlay ->
+    private val controls = SettingsControls(kit, box, port, explain = full) { overlay ->
         val v = if (overlay) View.GONE else View.VISIBLE
         head.visibility = v
         foot.visibility = v
@@ -44,6 +45,9 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
     private var footShown: Any? = null
     private var held = false
     private var tick: Runnable? = null
+
+    /** "Use this mode" was tapped: the page asks first, with what the switch does. */
+    private var confirming = false
 
     /** Own keys: a page that closes must not take the hold of the one that opens. */
     private val holdKey = "settings-page-" + System.identityHashCode(this)
@@ -90,8 +94,24 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         held = false
     }
 
-    /** Back closes an open overlay first. */
-    fun back(): Boolean = controls.back()
+    /** Back closes the confirm or an open overlay first. */
+    fun back(): Boolean {
+        if (confirming) {
+            confirm(false)
+            return true
+        }
+        return controls.back()
+    }
+
+    private fun confirm(open: Boolean) {
+        confirming = open
+        val v = if (open) View.GONE else View.VISIBLE
+        box.visibility = v
+        foot.visibility = v
+        headShown = null
+        scroll.scrollTo(0, 0)
+        refresh()
+    }
 
     /** While the Karoo page is open the engine runs, for the fans' state only: it controls them in a ride. */
     private fun hold() {
@@ -147,30 +167,39 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         val demo = Prefs.demoMode(activity).value
         val switchOn = LightRuntime.fansOn.value
         val riding = LightRuntime.riding
-        val key = listOf(status, use, demo, switchOn, riding)
+        val key = listOf(status, use, demo, switchOn, riding, confirming)
         if (key == headShown) return
         headShown = key
         head.removeAllViews()
-        head.addView(kit.title(title))
+        if (confirming) {
+            // The consequences show at the moment of the action, not as permanent text.
+            head.addView(kit.title("Use $title?"))
+            head.addView(
+                kit.text(
+                    if (karoo) "$COMPANION is in use now. This Karoo then controls the fans itself; the connection to the device ends."
+                    else "$KAROO is in use now. Its fans are switched off at once; the device controls the fans then.",
+                    15f,
+                ),
+                kit.block(8),
+            )
+            head.addView(kit.warn("Only one controls the fans. If both drive the same fans, remove them in one place: two controllers fight over the fan speed."), kit.block(8))
+            head.addView(
+                kit.button("Use $title", primary = true) {
+                    Modes.use(activity, karoo)
+                    hold()
+                    confirm(false)
+                },
+                kit.block(14),
+            )
+            head.addView(kit.button("Cancel") { confirm(false) }, kit.block(8))
+            return
+        }
+        head.addView(kit.infoRow(title, if (!full) null else if (karoo) Info.KAROO else Info.COMPANION, size = 20f, top = 0))
         head.addView(kit.text(status.first, 15f, bold = true, color = kit.color(status.second)))
         if (karoo && status.first == "No HR") head.addView(kit.hint("Check that the sensor is on in your ride profile."))
         if (demo) head.addView(kit.banner("DEMO MODE ON · fields show a simulated ride"), kit.block(4))
         if (!use) {
-            head.addView(
-                kit.button("Use this mode", primary = true) {
-                    Modes.use(activity, karoo)
-                    hold()
-                    headShown = null
-                    refresh()
-                },
-                kit.block(10),
-            )
-            head.addView(
-                kit.hint(
-                    if (karoo) "$COMPANION is in use. Only one controls the fans: switching ends the connection to the device."
-                    else "$KAROO is in use. Switching turns its fans off at once; the device controls the fans then.",
-                ),
-            )
+            head.addView(kit.button("Use this mode", primary = true) { confirm(true) }, kit.block(10))
         } else if (karoo) {
             head.addView(
                 kit.segments(listOf("Fans ON", "Fans OFF"), if (switchOn) 0 else 1) { i ->
@@ -178,12 +207,6 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
                     refresh()
                 },
                 kit.block(10),
-            )
-            head.addView(
-                kit.hint(
-                    (if (switchOn) "OFF switches the fans off at once; they stay off." else "Fans stay off until you switch them on.") +
-                        " Every ride starts with ON." + (if (riding) "" else " Outside a ride the fans are off: they start with your ride."),
-                ),
             )
         }
     }
@@ -209,18 +232,17 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         footShown = key
         foot.removeAllViews()
         // The Karoo's own sensors, read-only: what Hybrid's preconditions are judged by.
-        foot.addView(kit.heading("Sensors"))
+        foot.addView(kit.infoRow("Sensors", Info.SENSORS))
         for ((kind, text, missing) in sensorRows) {
             foot.addView(
                 kit.card(kind.label, text, detailColor = if (missing) ViewKit.ORANGE else Color.WHITE, dot = if (missing) ViewKit.ORANGE else if (text.endsWith("connected")) ViewKit.GREEN else ViewKit.BADGE_GREY, onClick = null),
                 kit.block(8),
             )
         }
-        foot.addView(kit.hint("Sensors are added in the Karoo's sensor settings and must be switched on in the ride profile you use with Homewind. Hybrid needs a heart rate sensor and a power meter (or trainer); they connect when you ride."))
         foot.addView(kit.heading("Fans"))
         val set = entries.withIndex().filter { it.value != null }
         if (set.isEmpty()) {
-            foot.addView(kit.warn("No fans set up yet. Add up to four Xiaomi or Dyson fans."))
+            foot.addView(kit.warn("No fans set up yet."))
         }
         for ((i, e) in set) {
             val (label, tone) = SettingsRules.fanStatus(e!!.enabled, engine, dots.getOrNull(i))
@@ -231,16 +253,8 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         }
         foot.addView(kit.button("Setup fans", primary = set.isEmpty()) { openFans() }, kit.block(10))
         if (set.any { SettingsRules.fanStatus(it.value!!.enabled, engine, dots.getOrNull(it.index)).first == "Not reachable" }) {
-            foot.addView(kit.warn("A fan does not answer: is it plugged in and on the same Wi-Fi? Tap it to test or find it again."))
+            foot.addView(kit.warn("A fan does not answer. Tap it to test."))
         }
-
-        foot.addView(kit.heading("Good to know"))
-        foot.addView(kit.hint("Fans start when a ride is recorded (also while it is paused). After the ride they cool down and switch off."))
-        foot.addView(kit.hint("The Karoo turns Wi-Fi off when a ride starts. Tap a Homewind field that says Wi-Fi off to turn it back on; without Wi-Fi the fans get no commands."))
-        foot.addView(kit.hint("Without heart rate the fans go off. If a field says No HR in a ride, check that the sensor is on in your ride profile."))
-        foot.addView(kit.warn("If a $COMPANION drives the same fans, remove them there. Two controllers fight over the fan speed."))
-        foot.addView(kit.hint("If the Karoo ends the app during a ride, the fans keep their last speed until Homewind starts again."))
-        foot.addView(kit.hint("The fields for sensors, apps and trainer need a $COMPANION."))
     }
 
     private fun device() {
@@ -251,7 +265,7 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         if (key == footShown) return
         footShown = key
         foot.removeAllViews()
-        foot.addView(kit.heading("Homewind Device"))
+        foot.addView(kit.infoRow("Homewind Device", Info.DEVICE))
         if (host == null) {
             foot.addView(kit.warn("No device set up yet."))
         } else {
@@ -261,7 +275,6 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
             )
             if (p.reachable) {
                 val size = kit.dp(QR_DP)
-                foot.addView(kit.hint("Scan to open the device's web UI on your phone: sensors, fans, updates."), kit.block(6))
                 foot.addView(
                     ImageView(activity).apply { setImageBitmap(Qr.bitmap(Qr.webUiUrl(host), size)) },
                     LinearLayout.LayoutParams(size, size).apply { topMargin = kit.dp(6); gravity = Gravity.CENTER_HORIZONTAL },
@@ -269,12 +282,6 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
             }
         }
         foot.addView(kit.button("Setup", primary = host == null) { activity.startActivity(Intent(activity, ConnectActivity::class.java)) }, kit.block(10))
-        foot.addView(kit.hint("Search for a device or type its address."))
-
-        foot.addView(kit.heading("Good to know"))
-        foot.addView(kit.hint("Karoo and device must be on the same Wi-Fi. The Karoo turns Wi-Fi off when a ride starts; tap a Homewind field that says Wi-Fi off to turn it back on."))
-        foot.addView(kit.hint("Changes made here go to the device at once. Its web UI and touch display show them too."))
-        foot.addView(kit.warn("If $KAROO drives the same fans, only use one of the two. Two controllers fight over the fan speed."))
     }
 
     companion object {

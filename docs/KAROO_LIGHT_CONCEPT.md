@@ -418,3 +418,11 @@ Bug on beta.98 and its fix (Martin, 2026-12-13):
 - At run time nothing changed: a power source that does not deliver makes Hybrid run as Smart; without heart rate the fans are off.
 - The page "Homewind Karoo" has a read-only section **Sensors** (heart rate, power, cadence if there is one).
 - The `SavedDevices` consumer is registered only while the engine runs or the Homewind Karoo page is open, and removed after.
+
+Texts on the Karoo (Martin, 2026-12-13, evening): on-screen text is cut by moving explanations into info overlays.
+
+- Inline stays, one line each: status lines, why something is disabled (Hybrid reasons, "Check that the sensor is on in your ride profile"), errors.
+- Warnings with consequences are confirms at the moment of the action: "Use this mode" (other mode's fans off, two controllers) and the brand switch.
+- Everything else is in one reusable info overlay (`ui/Info.kt`: `Info` with all texts, `InfoActivity`), opened by the whole heading row with an ⓘ at its right (`ViewKit.infoRow`, at least 48 dp high). The ⓘ is drawn, not a font glyph.
+- The ride page (field "Homewind settings") has no ⓘ and no explanations.
+- No text was dropped; `Info` holds what the pages said before.

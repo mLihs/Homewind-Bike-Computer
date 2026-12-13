@@ -18,6 +18,7 @@ import io.homewind.karoo.shift.ShiftRuntime
 import io.homewind.karoo.shift.ShiftState
 import io.homewind.karoo.shift.SteerDir
 import io.homewind.karoo.shift.SteerRuntime
+import io.homewind.karoo.ui.Info
 import io.homewind.karoo.ui.ViewKit
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
@@ -50,46 +51,31 @@ class SettingsActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val root = kit.root()
-        root.addView(kit.title("Homewind"))
+        root.addView(kit.infoRow("Homewind", Info.START, size = 20f, top = 0))
 
         // Demo mode on: say so at the very top, the fields do not show Homewind then.
-        demoBanner = kit.banner("DEMO MODE ON · fields show a simulated ride. Turn it off under Diagnosis & Demo.")
+        demoBanner = kit.banner("DEMO MODE ON · no fans are controlled")
         root.addView(demoBanner, kit.block(4))
         showDemoBanner()
 
         tiles = kit.column()
         root.addView(tiles)
-        root.addView(kit.hint("Tap a tile for its settings. The framed one controls your fans."), kit.block(4))
 
         // Extras (both modes).
-        root.addView(kit.heading("Extras"))
-        root.addView(kit.hint("Virtual Shifting and Steering work in both modes."))
+        root.addView(kit.infoRow("Extras", Info.EXTRAS))
         root.addView(switch("Virtual Shifting (direct)", Prefs.virtualShifting(this).value) { Prefs.setVirtualShifting(this, it) }, kit.block(4))
-        root.addView(
-            kit.hint(
-                "For MyWhoosh and other OpenBikeControl apps. Enable OpenBikeControl in the app; in MyWhoosh, accept the controller \"Homewind Karoo\" (that is this Karoo, in both modes). " +
-                    "Works with AXS bonus buttons and Blips, not with the plain shift paddles.",
-            ),
-        )
-        root.addView(kit.hint("In a ride: open the ride app, turn Wi-Fi on, then connect in the app."))
         shiftStatus = kit.text("", 14f, bold = true)
         root.addView(shiftStatus)
         // Steering with the Karoo (beta): bar angle → steer keys in the connected app.
         if (SteerRuntime.available(this)) {
             root.addView(switch("Steering with the Karoo (beta)", Prefs.steering(this).value) { Prefs.setSteering(this, it) }, kit.block(12))
-            root.addView(
-                kit.hint(
-                    "Turn the bar about 10° to steer left or right in MyWhoosh. Straight is where the bar is when the app connects; " +
-                        "it follows slowly while you ride straight. Needs Virtual Shifting and a connected app.",
-                ),
-            )
             steerStatus = kit.text("", 14f, bold = true)
             root.addView(steerStatus)
             root.addView(kit.button("Set straight") { SteerRuntime.setStraight() }, kit.block(6))
         }
 
         // Diagnosis & Demo stay low on the page.
-        root.addView(kit.heading("Diagnosis & Demo"))
+        root.addView(kit.infoRow("Diagnosis & Demo", Info.DIAGNOSIS))
         root.addView(
             switch("Demo mode (simulated Zwift ride)", Prefs.demoMode(this).value) { on ->
                 Prefs.setDemoMode(this, on)
@@ -98,14 +84,10 @@ class SettingsActivity : Activity() {
             },
             kit.block(4),
         )
-        root.addView(kit.hint("All Homewind fields show a 10-minute ride with intervals and a sprint, for demos and photos. No fans, device or Wi-Fi needed. Plus, minus and mode work on it."))
-        if (Prefs.demoMode(this).value) root.addView(kit.warn("While demo mode is on, no fans are controlled."))
-
         // Live view of the same connection the data fields use (Homewind Companion only).
         deviceDiagnosis = kit.column()
         root.addView(deviceDiagnosis)
         deviceDiagnosis.addView(kit.button("Live test (12 s)") { liveTest() }, kit.block(12))
-        deviceDiagnosis.addView(kit.hint("Homewind Companion: shows interface, mode, fan speed, HR range and fans for 12 s, or why the connection fails."))
         diag = kit.text("", 14f)
         deviceDiagnosis.addView(diag)
         root.addView(switch("Shift log to file (diagnosis)", Prefs.shiftLogToFile(this).value, small = true) { Prefs.setShiftLogToFile(this, it) }, kit.block(4))
@@ -151,11 +133,11 @@ class SettingsActivity : Activity() {
         tilesShown = key
         tiles.removeAllViews()
         tiles.addView(
-            kit.tile(ModePage.COMPANION, "A Homewind device on your Wi-Fi controls the fans.", companionBadge(), !karoo) { open(companionTile = true) },
+            kit.tile(ModePage.COMPANION, "", companionBadge(), !karoo) { open(companionTile = true) },
             kit.block(6),
         )
         tiles.addView(
-            kit.tile(ModePage.KAROO, "This Karoo controls your Xiaomi or Dyson fans.", karooBadge(), karoo) { open(companionTile = false) },
+            kit.tile(ModePage.KAROO, "", karooBadge(), karoo) { open(companionTile = false) },
             kit.block(8),
         )
         deviceDiagnosis.visibility = if (karoo) View.GONE else View.VISIBLE

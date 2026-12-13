@@ -85,7 +85,12 @@ class KarooPort(context: Context) : SettingsPort {
         val profile = LightRuntime.profile.value
         return SettingsPort.Values(
             mode = s.mode,
-            runsAs = if (s.mode == FanMode.HYBRID && hybrid != HybridBlock.NONE) FanMode.SMART else s.mode,
+            runsAs = when {
+                s.mode != FanMode.HYBRID -> s.mode
+                hybrid != HybridBlock.NONE -> FanMode.SMART
+                // In a ride: what the engine really runs (Smart while the power meter does not deliver).
+                else -> HomewindRuntime.field.value.takeIf { it.light && LightRuntime.riding }?.hw?.effective ?: s.mode
+            },
             cooldown = s.cooldown,
             range = s.range,
             ftp = FanModeRules.ftpUsed(s.ftpW),

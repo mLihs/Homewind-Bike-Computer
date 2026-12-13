@@ -1,0 +1,180 @@
+package io.homewind.karoo.ui
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.widget.ScrollView
+
+/**
+ * Explanations live in info overlays, not on the pages: a page shows values, status and what
+ * needs an action now; the "why" and "how" open from the section heading (ⓘ at its right).
+ * One overlay for all of them: title, short paragraphs, a big Close button.
+ */
+class Info(val title: String, val paragraphs: List<String>) {
+    fun show(context: Context) {
+        context.startActivity(
+            Intent(context, InfoActivity::class.java)
+                .putExtra(InfoActivity.EXTRA_TITLE, title)
+                .putStringArrayListExtra(InfoActivity.EXTRA_TEXT, ArrayList(paragraphs)),
+        )
+    }
+
+    /** The texts. Wording moved here from the pages (2026-12-13); nothing was dropped. */
+    companion object {
+        private const val TWO_CONTROLLERS = "Use only one of the two modes for the same fans: two controllers fight over the fan speed. If a Homewind Companion drives the same fans as this Karoo, remove them in one place."
+        private const val WIFI = "The Karoo turns Wi-Fi off when a ride starts. Tap a Homewind field that says Wi-Fi off to turn it back on."
+
+        val START = Info(
+            "Homewind",
+            listOf(
+                "Homewind Companion: a Homewind device on your Wi-Fi controls the fans. The Karoo shows and changes its settings.",
+                "Homewind Karoo: this Karoo controls your Xiaomi or Dyson fans itself, from the sensors paired on the Karoo. No device needed.",
+                "Tap a tile for its settings. The framed one controls your fans; you switch with \"Use this mode\" on the other tile's page.",
+                TWO_CONTROLLERS,
+            ),
+        )
+
+        val EXTRAS = Info(
+            "Extras",
+            listOf(
+                "Virtual Shifting and Steering work in both modes.",
+                "Virtual Shifting: for MyWhoosh and other OpenBikeControl apps. Enable OpenBikeControl in the app; in MyWhoosh, accept the controller \"Homewind Karoo\" (that is this Karoo, in both modes). Works with AXS bonus buttons and Blips, not with the plain shift paddles.",
+                "In a ride: open the ride app, turn Wi-Fi on, then connect in the app.",
+                "Steering with the Karoo (beta): turn the bar about 10° to steer left or right in MyWhoosh. Straight is where the bar is when the app connects; it follows slowly while you ride straight. Needs Virtual Shifting and a connected app.",
+            ),
+        )
+
+        val DIAGNOSIS = Info(
+            "Diagnosis & Demo",
+            listOf(
+                "Demo mode: all Homewind fields show a 10-minute ride with intervals and a sprint, for demos and photos. No fans, device or Wi-Fi needed. Plus, minus and mode work on it. While demo mode is on, no fans are controlled.",
+                "Live test (Homewind Companion): shows interface, mode, fan speed, HR range and fans for 12 s, or why the connection fails.",
+                "Shift log to file: writes the Virtual Shifting log to a file, for diagnosis.",
+            ),
+        )
+
+        fun mode(companion: Boolean) = Info(
+            "Mode",
+            listOf(
+                "Pure: the fan follows your heart rate directly.",
+                "Smart: follows heart rate and falls slowly after hard efforts.",
+                "Hybrid: like Smart, and power raises the fan before the heart rate follows.",
+                if (companion) "Hybrid needs a heart rate sensor and a power sensor or trainer paired with the device, an FTP, and HR min and HR max at least 30 bpm apart."
+                else "Hybrid needs a heart rate sensor and a power meter or trainer saved on the Karoo (Karoo sensor settings, and switched on in your ride profile), an FTP (below or in your Karoo profile), and HR min and HR max at least 30 bpm apart.",
+                if (companion) "Without power data Hybrid runs as Smart."
+                else "In a ride Hybrid runs as Smart while the power meter does not deliver. Check that the sensor is on in your ride profile.",
+            ),
+        )
+
+        fun cooldown(companion: Boolean) = Info(
+            "Cooldown",
+            listOfNotNull(
+                "How slowly the fan falls after an effort (Smart, Hybrid): XS fast, XL slow.",
+                if (companion) "The device does not report its value to the Karoo; tap one to set it." else "Also the cool-down after a ride: the fans fall to their minimum at this rate, then switch off.",
+            ),
+        )
+
+        fun hr(companion: Boolean) = Info(
+            "Heart rate",
+            listOfNotNull(
+                "The fan starts at Min HR and reaches full speed at Max HR. 50 to 200 bpm, at least 10 apart; Hybrid needs 30.",
+                "Use from Karoo: from the heart rate zones of your Karoo profile, start of zone 2 to end of zone 4. Copied once; later changes in the profile are not followed. \"Take from profile again\" copies again.",
+                if (companion) "Use from Karoo copies into the device. A range set in its web UI or on its touch display is overwritten." else null,
+            ),
+        )
+
+        fun ftp(companion: Boolean) = Info(
+            "FTP",
+            listOf(
+                "100 to 500 W. Hybrid uses it to judge your power; without an FTP Hybrid is not available.",
+                if (companion) "Use from Karoo copies the FTP of your Karoo profile into the device once. An FTP set in its web UI or on its touch display is overwritten."
+                else "Use from Karoo follows the FTP of your Karoo profile. Manual is used instead of it.",
+            ),
+        )
+
+        val SENSORS = Info(
+            "Sensors",
+            listOf(
+                "These are the Karoo's own sensors. Homewind only reads them.",
+                "Sensors are added in the Karoo's sensor settings and must be switched on in the ride profile you use with Homewind.",
+                "Hybrid needs a heart rate sensor and a power meter (or trainer); a trainer counts as a power source. They connect when you ride.",
+                "Without heart rate the fans go off. If a field says No HR in a ride, check that the sensor is on in your ride profile.",
+            ),
+        )
+
+        val KAROO = Info(
+            "Homewind Karoo",
+            listOf(
+                "Fans start when a ride is recorded (also while it is paused). After the ride they cool down and switch off. Outside a ride the fans are off.",
+                "Fans ON / OFF: OFF switches the fans off at once and they stay off until you switch them on. Every ride starts with ON.",
+                "$WIFI Without Wi-Fi the fans get no commands.",
+                "A fan that does not answer: is it plugged in and on the same Wi-Fi? Tap it to test or find it again.",
+                "If the Karoo ends the app during a ride, the fans keep their last speed until Homewind starts again.",
+                "The fields for sensors, apps and trainer need a Homewind Companion.",
+                TWO_CONTROLLERS,
+            ),
+        )
+
+        val COMPANION = Info(
+            "Homewind Companion",
+            listOf(
+                "Changes made here go to the device at once. Its web UI and touch display show them too.",
+                "Karoo and device must be on the same Wi-Fi. $WIFI",
+                "While Homewind Karoo is in use, the device's settings are shown only: \"Use this mode\" comes first.",
+                TWO_CONTROLLERS,
+            ),
+        )
+
+        val DEVICE = Info(
+            "Homewind Device",
+            listOf(
+                "Scan the QR code to open the device's web UI on your phone: sensors, fans, updates.",
+                "Setup: search for a device or type its address.",
+            ),
+        )
+
+        val CONNECT = Info(
+            "Connect Homewind",
+            listOf(
+                "Karoo and Homewind must be on the same Wi-Fi network.",
+                "Search finds the device on the network; tap it to connect. If nothing is found (some routers block the search), type its IP address. The device's web UI or your router shows the address.",
+                "An address that does not answer is not saved.",
+            ),
+        )
+
+        val FAN_SETUP = Info(
+            "Fan Setup",
+            listOf(
+                "Up to four fans of one brand. Tap a slot to add a fan from your Xiaomi or Dyson account or by hand. Every change is saved at once.",
+                "The Xiaomi and Dyson logins use unofficial cloud interfaces. You log in yourself on this Karoo; there is no Homewind server in between. Passwords and login codes are not stored; the fan keys are stored encrypted on this Karoo.",
+                "Dyson Hot+Cool models: turn the heating off in the Dyson app first. Homewind only sets the airflow.",
+                "Xiaomi: standing and tower fans of Xiaomi, Mi and Smartmi (zhimi.fan, dmaker.fan, xiaomi.fan). The Smart Standing Fan 2 Lite is not supported.",
+                "Test checks the connection and searches the fan on the network if its address changed. The fan is not switched.",
+                "Adding by hand: without a model the Karoo asks the fan for it at the test.",
+                TWO_CONTROLLERS,
+            ),
+        )
+    }
+}
+
+/** The one info overlay: title, short paragraphs, Close. */
+class InfoActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val kit = ViewKit(this)
+        val root = kit.root()
+        root.addView(kit.title(intent?.getStringExtra(EXTRA_TITLE).orEmpty()))
+        for (p in intent?.getStringArrayListExtra(EXTRA_TEXT).orEmpty()) {
+            root.addView(kit.text(p, 15f), kit.block(8))
+        }
+        root.addView(kit.button("Close") { finish() }, kit.block(20))
+        setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(root) })
+    }
+
+    companion object {
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_TEXT = "text"
+    }
+}

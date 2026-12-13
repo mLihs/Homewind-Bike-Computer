@@ -14,6 +14,7 @@ import io.homewind.karoo.core.HostAddress
 import io.homewind.karoo.net.HomewindHttp
 import io.homewind.karoo.net.WifiWatcher
 import io.homewind.karoo.shift.ShiftRuntime
+import io.homewind.karoo.ui.Info
 import io.homewind.karoo.ui.ViewKit
 import kotlin.concurrent.thread
 
@@ -38,11 +39,10 @@ class ConnectActivity : Activity() {
         super.onCreate(savedInstanceState)
         HomewindRuntime.attach(this) // Wi-Fi state
         val root = kit.root()
-        root.addView(kit.title("Connect Homewind"))
+        root.addView(kit.infoRow("Connect Homewind", Info.CONNECT, size = 20f, top = 0))
         status = kit.text("", 15f, bold = true)
         root.addView(status)
         showSaved()
-        root.addView(kit.hint("Karoo and Homewind must be on the same Wi-Fi network."))
 
         root.addView(kit.button("Search", primary = true) { search() }, kit.block(10))
         found = kit.column()
@@ -61,7 +61,6 @@ class ConnectActivity : Activity() {
             setText(Prefs.host(this@ConnectActivity).orEmpty())
         }
         root.addView(hostField, kit.block(6))
-        root.addView(kit.hint("The device's web UI or your router shows the address."))
         root.addView(kit.button("Test and save") { testAndSave(hostField.text.toString(), null) }, kit.block(8))
         message = kit.text("", 14f, bold = true, color = ViewKit.ORANGE)
         root.addView(message)
