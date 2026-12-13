@@ -130,7 +130,7 @@ class SettingsControls(
             box.addView(kit.warn("Runs as ${v.runsAs.label}: no power data." + (if (port.companion) "" else " Check that the sensor is on in your ride profile.")))
         }
 
-        box.addView(kit.infoRow("Cooldown", info(Info.cooldown(port.companion))))
+        box.addView(kit.infoRow("Cooldown", info(Info.cooldown(port.companion, unknown = v.cooldown == null))))
         box.addView(
             kit.segments(FanModeRules.COOLDOWN_LABELS, v.cooldown?.let { it - FanConst.COOLDOWN_MIN } ?: -1) { i ->
                 act { port.setCooldown(i + FanConst.COOLDOWN_MIN) }

@@ -392,6 +392,7 @@ class FansActivity : Activity() {
                 block(12),
             )
         } else {
+            root.addView(text(HOT_COOL, 13f, bold = true, color = ORANGE))
             val serial = field("e.g. K3G-EU-PNA4034A", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS)
             val type = field("e.g. 438E", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS)
             val cred = field("88 characters", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD).secret()
@@ -698,6 +699,7 @@ class FansActivity : Activity() {
         val all = dysonDevices.orEmpty()
         val fans = all.filter { it.usable }
         page("Your Dyson fans")
+        if (fans.isNotEmpty()) root.addView(text(HOT_COOL, 13f, bold = true, color = ORANGE))
         if (fans.isEmpty()) {
             root.addView(
                 text(
@@ -799,6 +801,9 @@ class FansActivity : Activity() {
 
         /** Slot (0..3) of a fan to open right away. */
         const val EXTRA_SLOT = "slot"
+
+        /** Shown wherever a Dyson fan is chosen or added: Homewind only sets the airflow. */
+        private const val HOT_COOL = "Hot+Cool: switch the heating off in the Dyson app first."
         private const val KEY = "fans-setup"
         private const val QR_DP = 200
 
