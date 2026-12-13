@@ -34,7 +34,25 @@
             </intent-filter>
         </activity>
 
-        <!-- Homewind Light: fan setup (brand, slots, cloud login), opened from the settings screen. -->
+        <!-- Pages of the two modes and "Connect Homewind", opened from the start screen. -->
+        <activity
+            android:name=".KarooActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:label="@string/app_name" />
+        <activity
+            android:name=".CompanionActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:label="@string/app_name" />
+        <activity
+            android:name=".ConnectActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:windowSoftInputMode="adjustResize"
+            android:label="@string/app_name" />
+
+        <!-- Homewind Karoo: fan setup (brand, slots, cloud login), opened from the Homewind Karoo page. -->
         <activity
             android:name=".light.setup.FansActivity"
             android:exported="false"
@@ -54,7 +72,7 @@
             android:label="@string/app_name"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
 
-        <!-- Homewind Light settings for the ride (opened by the "Homewind Light settings" field). -->
+        <!-- Compact settings of the mode in use for the ride (opened by the "Homewind settings" field). -->
         <activity
             android:name=".light.setup.LightSettingsActivity"
             android:exported="false"

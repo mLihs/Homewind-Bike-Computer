@@ -492,7 +492,7 @@ object HomewindRuntime {
     private suspend fun lightLoop(context: Context) {
         val source = LightRuntime.start(context)
         if (source == null) {
-            setError("Homewind Light could not start")
+            setError("Homewind Karoo could not start")
             setLink(Link.UNREACHABLE)
             awaitCancellation()
         }

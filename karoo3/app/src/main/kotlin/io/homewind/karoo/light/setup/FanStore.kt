@@ -55,6 +55,22 @@ object FanStore {
         return Stored(brand, fans)
     }
 
+    /** Name and on/off of a set-up fan, for lists; holds no key. */
+    data class Entry(val name: String, val model: String, val enabled: Boolean) {
+        val label: String get() = name.ifEmpty { model.ifEmpty { "Fan" } }
+    }
+
+    /** The fans by slot (null = free) with the brand; reads no keys, so it is cheap enough for a screen. */
+    @Synchronized
+    fun entries(context: Context): Pair<FanBrand, List<Entry?>> {
+        val p = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        val brand = FanBrand.fromId(p.getString(KEY_BRAND, null)) ?: FanBrand.XIAOMI
+        return brand to List(FAN_SLOTS) { i ->
+            if (!p.getBoolean("fan${i}_used", false)) null
+            else Entry(p.getString("fan${i}_name", null).orEmpty(), p.getString("fan${i}_model", null).orEmpty(), p.getBoolean("fan${i}_enabled", true))
+        }
+    }
+
     /** How many fans are set up and switched on; reads no keys. */
     @Synchronized
     fun fanCount(context: Context): Int {
