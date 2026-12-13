@@ -76,6 +76,8 @@ object LightRuntime {
     /** Brand and fans the running driver was built from (the store may change under it). */
     private var driverConfig: FanStore.Stored? = null
     private var offJob: Job? = null
+    /** The fans the pending [offJob] is for (guarded by [lock]). */
+    private var owedConfig: FanStore.Stored? = null
 
     /** One fan I/O user at a time besides the engine's own commands: setup tests and the final OFF. */
     private val setupIo = Mutex()
@@ -190,8 +192,9 @@ object LightRuntime {
      */
     fun onRideState(context: Context, recording: Boolean) {
         init(context)
-        this.recording = recording
+        // The switch first: a restart mid-ride with the stored OFF must not tick once with "recording, switch ON".
         fanSwitch.onRide(recording) // a ride that starts sets the switch to ON
+        this.recording = recording
         HomewindRuntime.showFansOn(fanSwitch.on.value)
         if (firstRideStateSeen) return
         firstRideStateSeen = true
@@ -200,7 +203,9 @@ object LightRuntime {
             if (engine != null || offJob?.isActive == true) return
             LightLog.d("fans may still run from before a restart: sending OFF once")
             val app = context.applicationContext
-            offJob = scope.launch { owedOff(app, null, FanStore.load(app), clearFlag = true) }
+            val stored = FanStore.load(app)
+            owedConfig = stored
+            offJob = scope.launch { owedOff(app, null, stored, clearFlag = true) }
         }
     }
 
@@ -211,8 +216,12 @@ object LightRuntime {
         init(context)
         val app = context.applicationContext
         synchronized(lock) {
-            offJob?.cancel() // the engine takes over; the flag stays set
+            // An OFF that is still owed: the engine takes over the fans of the list it starts with
+            // (below); the rest of the owed list is kept.
+            val owed = owedConfig.takeIf { offJob?.isActive == true }
+            offJob?.cancel()
             offJob = null
+            owedConfig = null
             // An engine of a loop that is just ending (restart after a settings change): close it
             // without an OFF; the new engine takes its fans over.
             val previous = engine
@@ -236,7 +245,19 @@ object LightRuntime {
             driver = d?.first
             driverConfig = config.takeIf { d != null }
             engine = e
-            Prefs.setLightEngineActive(app, d != null)
+            // Fans the owed OFF was for and this engine does not drive (removed meanwhile, or no usable fan at all,
+            // e.g. keys lost): their OFF goes on. Without a driver the flag stays set until that OFF is through.
+            val rest = owed?.let { FanStore.Stored(it.brand, FanDrivers.removed(it.brand, it.fans, config.brand, if (d != null) config.fans else emptyList())) }
+                ?.takeIf { it.driven.isNotEmpty() }
+            if (rest != null) {
+                LightLog.d("OFF still owed to ${rest.driven.size} fan(s) the engine does not drive")
+                val job = scope.launch { owedOff(app, null, rest, clearFlag = d == null) }
+                if (d == null) {
+                    offJob = job
+                    owedConfig = rest
+                }
+            }
+            if (d != null) Prefs.setLightEngineActive(app, true) else if (rest == null) Prefs.setLightEngineActive(app, false)
             subscribeLocked()
             LightLog.d("engine started, ${d?.second?.size ?: 0} fan(s)")
             e
@@ -285,6 +306,7 @@ object LightRuntime {
                     Prefs.setLightEngineActive(app, false)
                     return
                 }
+                owedConfig = config
                 offJob = scope.launch {
                     e.drain() // a command still on its way must not land after the OFF
                     owedOff(app, d, config, clearFlag = true)
@@ -302,8 +324,8 @@ object LightRuntime {
      * acknowledged or the window is over; until then it stays set, so the next service start
      * retries after a process death. [open]: the engine's driver, if still open.
      *
-     * Given up early when a Homewind device has taken over (device mode connected): its fans
-     * must not be switched off from here.
+     * The first OFF is always sent. The retries are given up when a Homewind device has taken
+     * over (device mode connected): from then on its fans must not be switched off from here.
      */
     private suspend fun owedOff(app: Context, open: FanDriver?, config: FanStore.Stored?, clearFlag: Boolean) {
         var d = open
@@ -315,15 +337,13 @@ object LightRuntime {
                 LightLog.d("OFF is owed, waiting for Wi-Fi")
                 WifiWatcher.up.first { it }
             }
-            if (deviceTookOver(app)) {
-                LightLog.d("OFF is owed, but a Homewind device controls the fans now: dropped")
-            } else {
-                // A driver built here is for a list that may no longer be the stored one: it does not write addresses.
-                val use = d ?: config?.let { buildDriver(app, it, persistIps = false) }?.first.also { d = it }
-                if (use != null) {
-                    val ok = FanOff.send(use, OFF_WINDOW_MS) { deviceTookOver(app) }
-                    LightLog.d(if (ok) "OFF acknowledged by all fans" else "OFF not acknowledged by all fans, given up")
-                }
+            // A driver built here is for a list that may no longer be the stored one: it does not write addresses.
+            val use = d ?: config?.let { buildDriver(app, it, persistIps = false) }?.first.also { d = it }
+            if (use != null) {
+                // One forced OFF always goes out, also when a Homewind Companion is connected by now: it may not
+                // drive these fans. Only the retries end once the device has taken over.
+                val ok = FanOff.send(use, OFF_WINDOW_MS) { deviceTookOver(app) }
+                LightLog.d(if (ok) "OFF acknowledged by all fans" else if (deviceTookOver(app)) "OFF sent once; a Homewind device controls the fans now" else "OFF not acknowledged by all fans, given up")
             }
             if (clearFlag) Prefs.setLightEngineActive(app, false)
         } finally {

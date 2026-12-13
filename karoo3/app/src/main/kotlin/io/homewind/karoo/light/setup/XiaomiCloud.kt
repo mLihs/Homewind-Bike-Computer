@@ -176,6 +176,8 @@ class XiaomiCloud(
             if (stopRequested) return "Cancelled"
             val host = CloudUrl.host(url)
             if (!CloudUrl.isHttps(url) || host == null) return "Xiaomi serviceToken: unusable address"
+            // The login cookies only ever go to Xiaomi: a redirect that leaves its domains is not followed.
+            if (!CloudUrl.isHttpsIn(url, REDIRECT_DOMAINS)) return "Xiaomi login: redirect to an address outside xiaomi.com / mi.com refused"
             val headers = mutableListOf(
                 "User-Agent" to LOGIN_AGENT, "Accept-Encoding" to "identity", "Content-Type" to "application/x-www-form-urlencoded",
             )
@@ -312,6 +314,8 @@ class XiaomiCloud(
         const val MAX_FANS = 20
         private const val MAX_HOMES = 16
         private const val MAX_HOPS = 6
+        /** Where the redirects after the login may lead (the host itself or a subdomain). */
+        val REDIRECT_DOMAINS = listOf("xiaomi.com", "mi.com")
         private const val MAX_LOGIN_BODY = 8192
         private const val URL_MAX = 512
         private const val LP_MAX = 1024

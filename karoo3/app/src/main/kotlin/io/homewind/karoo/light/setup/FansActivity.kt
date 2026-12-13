@@ -386,7 +386,7 @@ class FansActivity : Activity() {
         root.addView(label(if (brand == FanBrand.XIAOMI) "IP address" else "IP address (empty: searched on the network)"))
         root.addView(ip, block(2))
         if (brand == FanBrand.XIAOMI) {
-            val token = field("32 characters, 0-9 a-f", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+            val token = field("32 characters, 0-9 a-f", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD).secret()
             val model = field("e.g. zhimi.fan.za5 (optional)", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
             root.addView(label("Token"))
             root.addView(token, block(2))
@@ -412,7 +412,7 @@ class FansActivity : Activity() {
         } else {
             val serial = field("e.g. K3G-EU-PNA4034A", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS)
             val type = field("e.g. 438E", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS)
-            val cred = field("88 characters", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+            val cred = field("88 characters", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD).secret()
             root.addView(label("Serial number"))
             root.addView(serial, block(2))
             root.addView(label("Product type"))
@@ -637,8 +637,8 @@ class FansActivity : Activity() {
     private fun showDysonCode(i: Int, error: String = "") {
         page("Dyson login")
         root.addView(text("Dyson mailed a code to $dysonEmail.", 14f, color = MUTED))
-        val code = field("Code from the mail", "", InputType.TYPE_CLASS_NUMBER)
-        val password = field("Dyson password", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val code = field("Code from the mail", "", InputType.TYPE_CLASS_NUMBER).secret()
+        val password = field("Dyson password", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD).secret()
         root.addView(label("Code"))
         root.addView(code, block(2))
         root.addView(label("Password"))
@@ -788,6 +788,9 @@ class FansActivity : Activity() {
         setPadding(dp(12), dp(10), dp(12), dp(10))
         setText(value)
     }
+
+    /** Keys, codes and passwords: the view's text is not written into the saved instance state. */
+    private fun EditText.secret(): EditText = apply { isSaveEnabled = false }
 
     private fun button(labelText: String, primary: Boolean, onClick: () -> Unit) = TextView(this).apply {
         text = labelText
