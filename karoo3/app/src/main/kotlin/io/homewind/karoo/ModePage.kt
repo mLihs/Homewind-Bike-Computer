@@ -153,6 +153,7 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         head.removeAllViews()
         head.addView(kit.title(title))
         head.addView(kit.text(status.first, 15f, bold = true, color = kit.color(status.second)))
+        if (karoo && status.first == "No HR") head.addView(kit.hint("Check that the sensor is on in your ride profile."))
         if (demo) head.addView(kit.banner("DEMO MODE ON · fields show a simulated ride"), kit.block(4))
         if (!use) {
             head.addView(
@@ -215,7 +216,7 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
                 kit.block(8),
             )
         }
-        foot.addView(kit.hint("Sensors are added in the Karoo's sensor settings. Hybrid needs a saved heart rate sensor and power meter (or trainer); they connect when you ride."))
+        foot.addView(kit.hint("Sensors are added in the Karoo's sensor settings and must be switched on in the ride profile you use with Homewind. Hybrid needs a heart rate sensor and a power meter (or trainer); they connect when you ride."))
         foot.addView(kit.heading("Fans"))
         val set = entries.withIndex().filter { it.value != null }
         if (set.isEmpty()) {
@@ -236,7 +237,7 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         foot.addView(kit.heading("Good to know"))
         foot.addView(kit.hint("Fans start when a ride is recorded (also while it is paused). After the ride they cool down and switch off."))
         foot.addView(kit.hint("The Karoo turns Wi-Fi off when a ride starts. Tap a Homewind field that says Wi-Fi off to turn it back on; without Wi-Fi the fans get no commands."))
-        foot.addView(kit.hint("Without heart rate the fans go off. Pair a heart rate sensor with the Karoo; Hybrid also needs a power meter or trainer."))
+        foot.addView(kit.hint("Without heart rate the fans go off. If a field says No HR in a ride, check that the sensor is on in your ride profile."))
         foot.addView(kit.warn("If a $COMPANION drives the same fans, remove them there. Two controllers fight over the fan speed."))
         foot.addView(kit.hint("If the Karoo ends the app during a ride, the fans keep their last speed until Homewind starts again."))
         foot.addView(kit.hint("The fields for sensors, apps and trainer need a $COMPANION."))
