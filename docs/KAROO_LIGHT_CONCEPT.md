@@ -411,3 +411,10 @@ Review of the whole branch, 2026-12-13 (changes to the notes above):
 - "OFF confirmed" is decided under the engine lock, so an ON queued at the same moment wins. At a ride state the switch is updated before the recording flag. The mode is written with `commit()`.
 - Fan Setup: token, credential, code and password fields are not written into the saved instance state.
 - Xiaomi login redirects: as in the firmware (`src/fansetup`), followed by hand, HTTPS only, with the hop limit and the domain-scoped cookie jar; no domain list. A domain allowlist (`xiaomi.com` / `mi.com`) was added in this review and reverted the same day (Martin, 2026-12-13): it could block legitimate regional login hosts.
+
+Bug on beta.98 and its fix (Martin, 2026-12-13):
+
+- **Hybrid availability follows the firmware rule** (decision 2026-11-08): Hybrid can be chosen when a heart-rate source and a power source are *configured* and FTP > 0 (and the HR range spans 30 bpm). On the Karoo "configured" is an enabled entry of karoo-ext `SavedDevices` (since 1.1.5) whose `supportedDataTypes` has `TYPE_HEART_RATE_ID`, and one with `TYPE_POWER_ID` (power meter or trainer). Before, the live stream state decided, and streams only run in a ride, so the page said "No heart rate sensor" outside one. A source that delivers right now also counts. Saved list not known yet: not checked.
+- At run time nothing changed: a power source that does not deliver makes Hybrid run as Smart; without heart rate the fans are off.
+- The page "Homewind Karoo" has a read-only section **Sensors** (heart rate, power, cadence if there is one).
+- The `SavedDevices` consumer is registered only while the engine runs or the Homewind Karoo page is open, and removed after.

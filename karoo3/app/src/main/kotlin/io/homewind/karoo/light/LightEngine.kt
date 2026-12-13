@@ -59,6 +59,12 @@ interface LightSensors {
     fun heartRate(): SensorReading
     fun power(): SensorReading
     fun cadence(): SensorReading
+
+    /** A heart-rate source is set up on the Karoo (saved and enabled; it need not be connected). Null = not known. */
+    fun hrConfigured(): Boolean? = null
+
+    /** A power source (power meter or trainer) is set up on the Karoo. Null = not known. */
+    fun powerConfigured(): Boolean? = null
 }
 
 /** The stored Light settings. [ftpW]: the FTP to use, the manual value or else the Karoo profile's (null or 0 = none). */
@@ -77,9 +83,13 @@ interface LightSettingsStore {
 
 /** Plus, minus and mode on the stored settings; the same rules with and without a running engine. */
 object LightActions {
-    /** [sensors]: null = no engine runs, the sensor preconditions of Hybrid are not checked. */
+    /**
+     * Whether Hybrid can be chosen: by what is set up on the Karoo, not by what streams right now
+     * (streams only run in a ride). [sensors] null: the sensor preconditions are not checked.
+     * In a ride a source that does not deliver makes Hybrid run as Smart ([LightEngine.tick]).
+     */
     fun hybridBlock(s: LightSettings, sensors: LightSensors?): HybridBlock =
-        FanModeRules.hybridBlock(s.range, s.ftpW, sensors?.heartRate()?.present, sensors?.power()?.present)
+        FanModeRules.hybridBlock(s.range, s.ftpW, sensors?.hrConfigured(), sensors?.powerConfigured())
 
     fun step(store: LightSettingsStore, direction: HrStep.Direction) {
         val steps = if (direction == HrStep.Direction.PLUS) -1 else 1

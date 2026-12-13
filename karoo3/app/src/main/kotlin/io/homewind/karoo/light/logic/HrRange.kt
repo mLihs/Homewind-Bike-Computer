@@ -75,6 +75,46 @@ data class HrRange(val min: Int, val max: Int) {
     }
 }
 
+/** A sensor saved in the Karoo's sensor list (karoo-ext `SavedDevices`), reduced to what Homewind needs. */
+data class SavedSensor(val name: String, val enabled: Boolean, val hr: Boolean = false, val power: Boolean = false, val cadence: Boolean = false)
+
+enum class SensorKind(val label: String) { HR("Heart rate"), POWER("Power"), CADENCE("Cadence") }
+
+/**
+ * Which sources are set up on the Karoo. As in the firmware (decision 2026-11-08) Hybrid asks
+ * for configured sources, not connected ones: a saved, enabled sensor counts also while it is
+ * asleep. What is missing at run time only makes Hybrid behave like Smart.
+ */
+object SavedSensors {
+    /** Names of the enabled saved sensors that deliver [kind]; null while the Karoo's list is not known. */
+    fun names(saved: List<SavedSensor>?, kind: SensorKind): List<String>? = saved?.filter {
+        it.enabled && when (kind) {
+            SensorKind.HR -> it.hr
+            SensorKind.POWER -> it.power
+            SensorKind.CADENCE -> it.cadence
+        }
+    }?.map { it.name.ifBlank { "Sensor" } }
+
+    /**
+     * A source for [kind] is set up: an enabled saved sensor, or one that delivers right now
+     * ([streaming]). Null = the list is not known (not checked then).
+     */
+    fun configured(saved: List<SavedSensor>?, kind: SensorKind, streaming: Boolean = false): Boolean? = when {
+        streaming -> true
+        else -> names(saved, kind)?.isNotEmpty()
+    }
+
+    /** Line of the "Sensors" section: the names with "connected" (delivering in a ride) or "saved"; true = something is missing. */
+    fun row(saved: List<SavedSensor>?, kind: SensorKind, streaming: Boolean): Pair<String, Boolean> {
+        val names = names(saved, kind)
+        return when {
+            names == null -> (if (streaming) "connected" else "Reading the Karoo's sensors…") to false
+            names.isEmpty() -> (if (streaming) "connected" else "none saved – add it in the Karoo sensor settings") to !streaming
+            else -> names.joinToString(", ") + (if (streaming) " · connected" else " · saved") to false
+        }
+    }
+}
+
 /** Why Hybrid cannot be selected; the mode switch skips it then (firmware `hybridBlockReason`). */
 enum class HybridBlock(val text: String) {
     NONE(""),
@@ -96,7 +136,8 @@ object FanModeRules {
     fun ftpChoice(manualFtp: Int, profileFtp: Int?): Int? = if (manualFtp > 0) manualFtp else profileFtp
 
     /**
-     * [hrSensor] / [powerSource]: a source is set up; null = not known (no engine running), not checked.
+     * [hrSensor] / [powerSource]: a source is set up on the Karoo ([SavedSensors.configured]: saved
+     * and enabled, it need not be connected); null = not known, not checked.
      */
     fun hybridBlock(range: HrRange, profileFtp: Int?, hrSensor: Boolean?, powerSource: Boolean?): HybridBlock = when {
         hrSensor == false -> HybridBlock.NO_HR_SENSOR

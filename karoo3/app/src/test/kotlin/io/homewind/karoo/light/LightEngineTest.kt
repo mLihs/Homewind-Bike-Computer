@@ -63,6 +63,11 @@ class LightEngineTest {
         override fun heartRate() = stamp("hr", hr)
         override fun power() = stamp("pw", pw)
         override fun cadence() = stamp("cad", cad)
+        // What is saved on the Karoo (null = not known).
+        @Volatile var hrSaved: Boolean? = true
+        @Volatile var powerSaved: Boolean? = false
+        override fun hrConfigured() = hrSaved
+        override fun powerConfigured() = powerSaved
         fun hr(bpm: Int?) { hr = if (bpm == null) SensorReading(StreamStatus.SEARCHING) else SensorReading(StreamStatus.STREAMING, bpm) }
         fun power(w: Int) { pw = SensorReading(StreamStatus.STREAMING, w) }
     }
@@ -217,18 +222,30 @@ class LightEngineTest {
         engine.step(HrStep.Direction.MINUS)
         assertEquals(HrRange(105, 165), store.value.range)
 
-        // No power source: Hybrid is skipped.
+        // No power source saved on the Karoo: Hybrid is skipped.
         assertEquals(HybridBlock.NO_POWER_SOURCE, engine.hybridBlock())
         engine.cycleMode()
         assertEquals(FanMode.SMART, store.value.mode)
         engine.cycleMode()
         assertEquals(FanMode.PURE, store.value.mode)
-        sensors.power(200)
+        // A power meter is saved but does not deliver (asleep, or no ride yet): Hybrid can be chosen and runs as Smart.
+        sensors.powerSaved = true
+        assertEquals(HybridBlock.NONE, engine.hybridBlock())
         engine.cycleMode()
         engine.cycleMode()
         assertEquals(FanMode.HYBRID, store.value.mode)
         tick(3)
+        assertEquals(FanMode.SMART, engine.state().effective)
+        // It delivers: Hybrid runs.
+        sensors.power(200)
+        tick(3)
         assertEquals(FanMode.HYBRID, engine.state().effective)
+        // The heart rate strap is saved but silent: still selectable (the fans are off without heart rate, as before).
+        sensors.hrSaved = true
+        assertEquals(HybridBlock.NONE, engine.hybridBlock())
+        sensors.hrSaved = false
+        assertEquals(HybridBlock.NO_HR_SENSOR, engine.hybridBlock())
+        sensors.hrSaved = true
         // FTP gone from the profile: Hybrid runs as Smart and is blocked.
         store.value = store.value.copy(ftpW = 0)
         tick(2)

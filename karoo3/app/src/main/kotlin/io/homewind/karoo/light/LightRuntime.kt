@@ -6,6 +6,7 @@ import android.util.Log
 import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.models.DataType
 import io.hammerhead.karooext.models.OnStreamState
+import io.hammerhead.karooext.models.SavedDevices
 import io.hammerhead.karooext.models.StreamState
 import io.hammerhead.karooext.models.UserProfile
 import io.homewind.karoo.HomewindRuntime
@@ -23,6 +24,9 @@ import io.homewind.karoo.light.fan.FanTestResult
 import io.homewind.karoo.light.logic.FanModeRules
 import io.homewind.karoo.light.logic.HrRange
 import io.homewind.karoo.light.logic.HybridBlock
+import io.homewind.karoo.light.logic.SavedSensor
+import io.homewind.karoo.light.logic.SavedSensors
+import io.homewind.karoo.light.logic.SensorKind
 import io.homewind.karoo.light.setup.FanStore
 import io.homewind.karoo.net.WifiWatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -98,6 +102,10 @@ object LightRuntime {
     @Volatile private var appContext: Context? = null
     private var consumers: List<String> = emptyList()
     private var profileConsumer: String? = null
+
+    /** `SavedDevices` consumer: only while the engine runs or a page shows the sensors ([watchSensors]). */
+    private var savedConsumer: String? = null
+    private val sensorWatchers = HashSet<String>()
     private val sensors = KarooSensors()
 
     /** Set by the extension service; shows an in-ride alert with the id `homewind-light`. */
@@ -131,9 +139,14 @@ object LightRuntime {
         @Volatile var hr = SensorReading()
         @Volatile var pw = SensorReading()
         @Volatile var cad = SensorReading()
+
+        /** The Karoo's saved sensors; null until the list arrived. Kept when the streams are reset. */
+        @Volatile var saved: List<SavedSensor>? = null
         override fun heartRate() = hr
         override fun power() = pw
         override fun cadence() = cad
+        override fun hrConfigured() = SavedSensors.configured(saved, SensorKind.HR, hr.streaming)
+        override fun powerConfigured() = SavedSensors.configured(saved, SensorKind.POWER, pw.streaming)
         fun reset() {
             hr = SensorReading()
             pw = SensorReading()
@@ -167,6 +180,8 @@ object LightRuntime {
                 profileConsumer?.let { id -> runCatching { service.removeConsumer(id) } }
                 profileConsumer = service.addConsumer<UserProfile> { p -> onProfile(RiderProfile(p.ftp, p.heartRateZones.map { it.min to it.max })) }
                 if (engine != null) subscribeLocked()
+                savedConsumer = null // ids of the old connection are gone
+                syncSavedLocked()
             }
         } else {
             sensors.reset() // no stream events arrive any more: old values must not keep the fans running
@@ -179,6 +194,8 @@ object LightRuntime {
             unsubscribeLocked()
             profileConsumer?.let { id -> runCatching { karoo?.removeConsumer(id) } }
             profileConsumer = null
+            savedConsumer?.let { id -> runCatching { karoo?.removeConsumer(id) } }
+            savedConsumer = null
         }
         karoo = null
         _karooConnected.value = false
@@ -259,6 +276,7 @@ object LightRuntime {
             }
             if (d != null) Prefs.setLightEngineActive(app, true) else if (rest == null) Prefs.setLightEngineActive(app, false)
             subscribeLocked()
+            syncSavedLocked()
             LightLog.d("engine started, ${d?.second?.size ?: 0} fan(s)")
             e
         }
@@ -296,6 +314,7 @@ object LightRuntime {
                 driverConfig = null
                 e.close()
                 unsubscribeLocked()
+                syncSavedLocked()
                 LightLog.d("engine stopped")
                 if (d == null) {
                     Prefs.setLightEngineActive(app, false)
@@ -405,6 +424,72 @@ object LightRuntime {
         consumers = emptyList()
     }
 
+    /**
+     * The Karoo's saved sensors are read only while somebody needs them: the engine (Hybrid
+     * preconditions) or an open Homewind Karoo page. Call with [lock] held after either changed.
+     */
+    private fun syncSavedLocked() {
+        val k = karoo
+        val want = k != null && _karooConnected.value && (engine != null || sensorWatchers.isNotEmpty())
+        if (want && savedConsumer == null) {
+            savedConsumer = k!!.addConsumer<SavedDevices> { event ->
+                sensors.saved = event.devices.map { d ->
+                    val types = d.supportedDataTypes
+                    SavedSensor(
+                        name = d.name,
+                        enabled = d.enabled,
+                        hr = DataType.Type.HEART_RATE in types,
+                        power = DataType.Type.POWER in types,
+                        cadence = DataType.Type.CADENCE in types || DataType.Source.CADENCE in types,
+                    )
+                }
+            }
+        } else if (!want && savedConsumer != null) {
+            val id = savedConsumer
+            if (k != null && id != null) runCatching { k.removeConsumer(id) }
+            savedConsumer = null
+        }
+    }
+
+    /** A page shows the Karoo's sensors: the saved list is read until [unwatchSensors]. */
+    fun watchSensors(key: String) {
+        try {
+            synchronized(lock) {
+                sensorWatchers.add(key)
+                syncSavedLocked()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "saved sensors: watch failed", e)
+        }
+    }
+
+    fun unwatchSensors(key: String) {
+        try {
+            synchronized(lock) {
+                sensorWatchers.remove(key)
+                syncSavedLocked()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "saved sensors: unwatch failed", e)
+        }
+    }
+
+    /** The "Sensors" lines of the Homewind Karoo page: kind, text, and whether something is missing. Cadence only when there is one. */
+    fun sensorRows(): List<Triple<SensorKind, String, Boolean>> {
+        val saved = sensors.saved
+        val live = recording && running
+        return SensorKind.entries.mapNotNull { kind ->
+            val streaming = live && when (kind) {
+                SensorKind.HR -> sensors.hr.streaming
+                SensorKind.POWER -> sensors.pw.streaming
+                SensorKind.CADENCE -> sensors.cad.streaming
+            }
+            if (kind == SensorKind.CADENCE && !streaming && SavedSensors.names(saved, kind).isNullOrEmpty()) return@mapNotNull null
+            val (text, missing) = SavedSensors.row(saved, kind, streaming)
+            Triple(kind, text, missing)
+        }
+    }
+
     private fun stream(k: KarooSystemService, type: String, field: String, set: (SensorReading) -> Unit): String {
         // Interval between Streaming events, logged once a minute (maintainer test: stream rate).
         val stats = StreamStats(type.removePrefix("TYPE_").removeSuffix("_ID"))
@@ -463,7 +548,7 @@ object LightRuntime {
 
     /** Why Hybrid cannot run; with a running engine the sensors count too. */
     fun hybridBlock(context: Context): HybridBlock =
-        synchronized(lock) { engine }?.hybridBlock() ?: LightActions.hybridBlock(settings(context), null)
+        synchronized(lock) { engine }?.hybridBlock() ?: LightActions.hybridBlock(settings(context), sensors)
 
     /** FTP the fan logic uses (100..500 W): the manual value, else the Karoo profile's; null when there is none. */
     fun ftpUsed(context: Context): Int? = FanModeRules.ftpUsed(settings(context).ftpW)
