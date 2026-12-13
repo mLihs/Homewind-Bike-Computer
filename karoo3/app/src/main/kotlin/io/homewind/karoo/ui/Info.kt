@@ -68,11 +68,13 @@ class Info(val title: String, val paragraphs: List<String>) {
             ),
         )
 
-        fun cooldown(companion: Boolean) = Info(
+        /** [unknown]: the device has not reported its cool-down (Companion with the state API, nothing set from here yet). */
+        fun cooldown(companion: Boolean, unknown: Boolean = false) = Info(
             "Cooldown",
             listOfNotNull(
                 "How slowly the fan falls after an effort (Smart, Hybrid): XS fast, XL slow.",
-                if (companion) "The device does not report its value to the Karoo; tap one to set it." else "Also the cool-down after a ride: the fans fall to their minimum at this rate, then switch off.",
+                if (companion) null else "Also the cool-down after a ride: the fans fall to their minimum at this rate, then switch off.",
+                if (unknown) "The device does not report its value to the Karoo; tap one to set it." else null,
             ),
         )
 
