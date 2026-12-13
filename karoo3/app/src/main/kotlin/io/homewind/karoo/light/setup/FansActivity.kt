@@ -95,6 +95,9 @@ class FansActivity : Activity() {
             FanSetupModel(stored.brand, stored.fans) { b, list, baseline -> store(b, list, baseline) }
         }
         showMain()
+        // Opened from a fan in the list of the Homewind Karoo page: straight to that fan.
+        val slot = intent?.getIntExtra(EXTRA_SLOT, -1) ?: -1
+        if (slot in 0 until FAN_SLOTS && slots[slot] != null) showSlot(slot)
     }
 
     /** One commit per action: brand and list are written, and the running engine gets the new list. */
@@ -159,7 +162,7 @@ class FansActivity : Activity() {
     }
 
     private fun showMain() {
-        page("Fans", main = true)
+        page("Fan Setup", main = true)
         root.addView(heading("Brand"))
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (b in FanBrand.entries) {
@@ -174,6 +177,8 @@ class FansActivity : Activity() {
         }
 
         root.addView(heading("Fans (up to $FAN_SLOTS)"))
+        if (slots.all { it == null }) root.addView(text("No fans yet. Tap a slot to add one from your ${brand.label} account or by hand.", 13f, color = MUTED))
+        if (!sample && !io.homewind.karoo.net.WifiWatcher.up.value) root.addView(text("Wi-Fi off: login and test need Wi-Fi.", 13f, bold = true, color = ORANGE))
         for (i in 0 until FAN_SLOTS) root.addView(slotRow(i), block(8))
 
         root.addView(text(notice.ifEmpty { "Every change is saved at once." }, 14f, bold = notice.isNotEmpty(), color = if (notice.startsWith("Not saved")) ORANGE else MUTED), block(8))
@@ -181,8 +186,8 @@ class FansActivity : Activity() {
 
         root.addView(
             text(
-                "If a Homewind device controls the same fans, turn it off or remove the fans there. Two controllers fight over the fan speed.",
-                13f, color = MUTED,
+                "If a Homewind Companion drives the same fans, remove them there. Two controllers fight over the fan speed.",
+                13f, bold = true, color = ORANGE,
             ),
             block(12),
         )
@@ -204,12 +209,12 @@ class FansActivity : Activity() {
             isClickable = true
         }
         if (f == null) {
-            entry.addView(text("${i + 1}  Free", 16f, bold = true, color = MUTED))
+            entry.addView(text("Fan ${i + 1}", 16f, bold = true, color = MUTED))
             entry.addView(text("Tap to add a fan", 14f, bold = true, color = PINK))
             entry.setOnClickListener { showAdd(i) }
             return entry
         }
-        entry.addView(text("${i + 1}  ${f.name.ifEmpty { f.model.ifEmpty { "Fan" } }}", 16f, bold = true))
+        entry.addView(text(f.name.ifEmpty { f.model.ifEmpty { "Fan ${i + 1}" } }, 16f, bold = true))
         entry.addView(text(listOf(f.model, f.ip.ifEmpty { "address not known yet" }).filter { it.isNotEmpty() }.joinToString(" · "), 14f, color = MUTED))
         val t = tests[i]
         val (status, color) = when {
@@ -234,7 +239,7 @@ class FansActivity : Activity() {
             return
         }
         page("Switch to ${b.label}?")
-        root.addView(text("Homewind Light drives one brand at a time. Switching deletes your ${brand.label} fans now.", 15f), block(8))
+        root.addView(text("Homewind Karoo drives one brand at a time. Switching deletes your ${brand.label} fans now; you add them again with a new login.", 15f), block(8))
         root.addView(
             button("Delete ${brand.label} fans and switch", primary = true) {
                 for (i in 0 until FAN_SLOTS) tests[i] = null
@@ -804,6 +809,9 @@ class FansActivity : Activity() {
     companion object {
         /** Boolean extra: click dummy with sample data (no login, no fan I/O, nothing saved). */
         const val EXTRA_SAMPLE = "sample"
+
+        /** Slot (0..3) of a fan to open right away. */
+        const val EXTRA_SLOT = "slot"
         private const val KEY = "fans-setup"
         private const val QR_DP = 200
 

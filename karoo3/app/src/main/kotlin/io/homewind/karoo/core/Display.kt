@@ -27,7 +27,7 @@ object Display {
     }
 
     /** Text of the fields that only exist with a Homewind device (apps, sensors, speed) while Homewind Light runs. */
-    const val DEVICE_ONLY = "Homewind device"
+    const val DEVICE_ONLY = "Companion only"
 
     /**
      * Trainer badge: green = mirrored and ready; orange = was ready while we were

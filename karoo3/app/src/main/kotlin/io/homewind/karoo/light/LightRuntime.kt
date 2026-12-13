@@ -95,6 +95,7 @@ object LightRuntime {
     @Volatile private var karoo: KarooSystemService? = null
     @Volatile private var appContext: Context? = null
     private var consumers: List<String> = emptyList()
+    private var profileConsumer: String? = null
     private val sensors = KarooSensors()
 
     /** Set by the extension service; shows an in-ride alert with the id `homewind-light`. */
@@ -159,7 +160,12 @@ object LightRuntime {
         karoo = service
         _karooConnected.value = connected
         if (connected) {
-            synchronized(lock) { if (engine != null) subscribeLocked() }
+            synchronized(lock) {
+                // The rider profile is read in both modes: "Use from Karoo" also copies it into a Homewind Companion.
+                profileConsumer?.let { id -> runCatching { service.removeConsumer(id) } }
+                profileConsumer = service.addConsumer<UserProfile> { p -> onProfile(RiderProfile(p.ftp, p.heartRateZones.map { it.min to it.max })) }
+                if (engine != null) subscribeLocked()
+            }
         } else {
             sensors.reset() // no stream events arrive any more: old values must not keep the fans running
         }
@@ -167,7 +173,11 @@ object LightRuntime {
 
     /** The extension service is being destroyed. */
     fun onKarooGone() {
-        synchronized(lock) { unsubscribeLocked() }
+        synchronized(lock) {
+            unsubscribeLocked()
+            profileConsumer?.let { id -> runCatching { karoo?.removeConsumer(id) } }
+            profileConsumer = null
+        }
         karoo = null
         _karooConnected.value = false
         sensors.reset()
@@ -347,7 +357,7 @@ object LightRuntime {
                 if (!recording || (lastAlertMs != 0L && now - lastAlertMs < ALERT_GAP_MS)) return@launch
                 lastAlertMs = now
                 LightLog.d("all fans unreachable")
-                alertSink?.invoke("Homewind Light", "Fans not reachable")
+                alertSink?.invoke("Homewind Karoo", "Fans not reachable")
             }
         }
 
@@ -366,7 +376,6 @@ object LightRuntime {
             stream(k, DataType.Type.HEART_RATE, DataType.Field.HEART_RATE) { sensors.hr = it },
             stream(k, DataType.Type.POWER, DataType.Field.POWER) { sensors.pw = it },
             stream(k, DataType.Type.CADENCE, DataType.Field.CADENCE) { sensors.cad = it },
-            k.addConsumer<UserProfile> { p -> onProfile(RiderProfile(p.ftp, p.heartRateZones.map { it.min to it.max })) },
         )
     }
 

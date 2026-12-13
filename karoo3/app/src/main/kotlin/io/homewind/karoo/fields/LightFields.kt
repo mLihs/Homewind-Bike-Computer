@@ -37,7 +37,7 @@ private fun Hint(title: String, text: String) {
 }
 
 /**
- * "Homewind fan · on off": the one switch of fan control in Homewind Light. One tap toggles.
+ * "Homewind fan · on off": the one switch of fan control in Homewind Karoo. One tap toggles.
  * OFF = the fans go off at once and stay off; ON = normal control during a ride. Every new ride
  * starts with ON. With a Homewind device it shows "Needs Homewind firmware" and does nothing.
  */
@@ -68,8 +68,10 @@ class FansSwitchField(extension: String) : HomewindGraphicField(extension, "home
 }
 
 /**
- * "Homewind Light settings": one tap opens the compact settings screen (fan mode, heart rate
- * range, FTP, cool-down) from a ride page. With a Homewind device it shows "Homewind Light only".
+ * "Homewind settings": one tap opens the compact settings screen (mode, cooldown, heart rate
+ * range, FTP) of the mode in use from a ride page: Homewind Karoo, or the Homewind Companion
+ * (the Karoo sets the device through its API). The type id is still `homewind-light-settings`,
+ * so ride pages keep the field.
  */
 class LightSettingsField(extension: String) : HomewindGraphicField(extension, "homewind-light-settings") {
     override val alwaysContent = true
@@ -80,11 +82,14 @@ class LightSettingsField(extension: String) : HomewindGraphicField(extension, "h
     @Composable
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {
         val context = LocalContext.current
-        if (!Prefs.lightMode(context).value) {
-            Hint("Light settings", "Homewind Light only")
-            return
+        val value = if (Prefs.lightMode(context).value) {
+            val s = LightRuntime.settings(context)
+            "${s.mode.label} ${s.range.min}–${s.range.max}"
+        } else {
+            // Companion: what the device reports; before it answers the field still opens the screen.
+            val hw = state.hw
+            if (hw.mode != null && hw.hrMin != null && hw.hrMax != null) "${hw.mode.label} ${hw.hrMin}–${hw.hrMax}" else "Open"
         }
-        val s = LightRuntime.settings(context)
         Card(
             R.drawable.ic_homewind, GREEN, "Settings",
             background = CONTROL,
@@ -93,7 +98,7 @@ class LightSettingsField(extension: String) : HomewindGraphicField(extension, "h
         ) {
             Row(modifier = GlanceModifier.fillMaxWidth()) {
                 Spacer(GlanceModifier.defaultWeight())
-                Value("${s.mode.label} ${s.range.min}–${s.range.max}", Color.White, config, max = 22)
+                Value(value, Color.White, config, max = 22)
             }
         }
     }
