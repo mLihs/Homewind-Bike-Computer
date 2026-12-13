@@ -63,7 +63,7 @@ object HomewindActions {
             try {
                 val on = LightRuntime.toggleFans()
                 val scope = if (LightRuntime.riding) "" else " (applies in a ride)"
-                HomewindRuntime.alert("Homewind Karoo", (if (on) "Fans ON" else "Fans OFF") + scope)
+                HomewindRuntime.alert("Homewind Karoo", (if (on) "Control started" else "Control stopped: fans off") + scope)
             } catch (e: Exception) {
                 android.util.Log.e("HomewindLight", "fans switch failed", e)
             }

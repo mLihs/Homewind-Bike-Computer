@@ -2,6 +2,7 @@ package io.homewind.karoo.fields
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
 import androidx.glance.action.actionStartActivity
@@ -22,6 +23,8 @@ import io.homewind.karoo.light.setup.LightSettingsActivity
 import io.homewind.karoo.ui.CONTROL
 import io.homewind.karoo.ui.Card
 import io.homewind.karoo.ui.GREEN
+import io.homewind.karoo.ui.Icon
+import io.homewind.karoo.ui.ORANGE
 import io.homewind.karoo.ui.Value
 import io.homewind.karoo.ui.bold
 import io.homewind.karoo.ui.small
@@ -37,31 +40,37 @@ private fun Hint(title: String, text: String) {
 }
 
 /**
- * "Homewind fan · on off": the one switch of fan control in Homewind Karoo. One tap toggles.
- * OFF = the fans go off at once and stay off; ON = normal control during a ride. Every new ride
- * starts with ON. With a Homewind device it shows "Needs Homewind firmware" and does nothing.
+ * "Homewind control" (type id `homewind-fans-switch`): start and stop of fan control in Homewind
+ * Karoo, shown as a play/stop control. One tap toggles. ▶ green "Running" (fans are controlled)
+ * or "Ready" (control is on, starts with the ride); ■ orange "Stopped": the fans went off at
+ * once and stay off. Every new ride starts with control on. With a Homewind Companion it shows
+ * "Needs Homewind firmware" and does nothing.
  */
 class FansSwitchField(extension: String) : HomewindGraphicField(extension, "homewind-fans-switch") {
     override val alwaysContent = true
 
-    override fun renderKey(state: HomewindRuntime.FieldState): Any = listOf(state.link, state.light, state.fansOn)
+    override fun renderKey(state: HomewindRuntime.FieldState): Any = listOf(state.link, state.light, state.fansOn, LightRuntime.controlling)
 
     @Composable
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {
         if (!Prefs.lightMode(LocalContext.current).value) {
-            Hint("Fans on/off", HomewindActions.NEEDS_FIRMWARE)
+            Hint("Control", HomewindActions.NEEDS_FIRMWARE)
             return
         }
         val on = state.fansOn
+        val color = if (on) GREEN else ORANGE
+        val icon = if (on) R.drawable.ic_play else R.drawable.ic_stop
         Card(
-            R.drawable.ic_fan, if (on) GREEN else Color.White, "Fans",
+            icon, color, "Control",
             background = CONTROL,
             modifier = GlanceModifier.tap(actionRunCallback<FansSwitchAction>()),
             config = config,
         ) {
-            Row(modifier = GlanceModifier.fillMaxWidth()) {
+            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                // The big play / stop sign, drawn (no font glyph), next to the state.
+                Icon(icon, color, size = 26.dp)
                 Spacer(GlanceModifier.defaultWeight())
-                Value(if (on) "ON" else "OFF", if (on) GREEN else Color.White, config, max = 32)
+                Value(if (!on) "Stopped" else if (LightRuntime.controlling) "Running" else "Ready", color, config, max = 28, reserveDp = 34)
             }
         }
     }

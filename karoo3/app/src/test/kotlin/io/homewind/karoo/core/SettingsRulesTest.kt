@@ -110,6 +110,17 @@ class SettingsRulesTest {
     }
 
     @Test
+    fun fieldsNameTheModeInUseAndShortenItInNarrowCells() {
+        val wide: (String) -> Boolean = { true }
+        val narrow: (String) -> Boolean = { it.length <= 10 } // a half or third width cell
+        assertEquals("Homewind Companion", Display.modeName(karoo = false, fits = wide))
+        assertEquals("Homewind Karoo", Display.modeName(karoo = true, fits = wide))
+        assertEquals("Companion", Display.modeName(karoo = false, fits = narrow))
+        assertEquals("Karoo", Display.modeName(karoo = true, fits = narrow))
+        assertEquals("Homewind", Display.modeName(karoo = true, demo = true, fits = wide)) // demo is neither mode
+    }
+
+    @Test
     fun fanListStates() {
         assertEquals("Running" to Tone.GOOD, SettingsRules.fanStatus(true, true, FanDot.ON))
         assertEquals("Off" to Tone.NORMAL, SettingsRules.fanStatus(true, true, FanDot.OFF))

@@ -37,6 +37,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import io.hammerhead.karooext.models.ViewConfig
 import io.homewind.karoo.HomewindRuntime
+import io.homewind.karoo.Prefs
 import io.homewind.karoo.core.Badge
 import io.homewind.karoo.core.Display
 import io.homewind.karoo.core.FanDot
@@ -81,11 +82,11 @@ internal fun Card(
 }
 
 @Composable
-internal fun Icon(icon: Int, color: Color) {
+internal fun Icon(icon: Int, color: Color, size: Dp = 18.dp) {
     Image(
         provider = ImageProvider(icon),
         contentDescription = null,
-        modifier = GlanceModifier.size(18.dp),
+        modifier = GlanceModifier.size(size),
         colorFilter = ColorFilter.tint(ColorProvider(color)),
     )
 }
@@ -125,7 +126,7 @@ internal fun fitSp(context: Context, text: String, widthPx: Float, maxSp: Int, m
 @Composable
 internal fun LinkBlock(state: HomewindRuntime.FieldState) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Homewind", style = small())
+        Text(modeLabel(), style = small(), maxLines = 1)
         Text(
             text = Display.linkText(state.link),
             style = bold(18),
@@ -154,7 +155,7 @@ internal fun Waiting() = Message("…")
 @Composable
 internal fun Message(text: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Homewind", style = small())
+        Text(modeLabel(), style = small(), maxLines = 1)
         Text(text, style = bold(18), maxLines = 1)
     }
 }
@@ -234,10 +235,40 @@ internal val LocalTapsEnabled = staticCompositionLocalOf { true }
 internal fun GlanceModifier.tap(action: Action): GlanceModifier =
     if (LocalTapsEnabled.current) clickable(action) else this
 
-/** Field content with taps on (ride) or off (preview). */
+/** Width of the field's cell in px; 0 = not known. For texts that have a short form for narrow cells. */
+internal val LocalFieldWidthPx = staticCompositionLocalOf { 0 }
+
+/** Field content with taps on (ride) or off (preview); [widthPx]: the cell's width. */
 @Composable
-internal fun Taps(enabled: Boolean, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalTapsEnabled provides enabled) { content() }
+internal fun Taps(enabled: Boolean, widthPx: Int = 0, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalTapsEnabled provides enabled, LocalFieldWidthPx provides widthPx) { content() }
+}
+
+/**
+ * Small label of a field: the mode in use, "Homewind Companion" or "Homewind Karoo" where the
+ * cell is wide enough at the label's 12 sp, else "Companion" / "Karoo".
+ */
+@Composable
+internal fun modeLabel(): String {
+    val context = LocalContext.current
+    val width = LocalFieldWidthPx.current
+    return Display.modeName(Prefs.lightMode(context).value, Prefs.demoMode(context).value) { name ->
+        width <= 0 || textWidthPx(context, name, 12, bold = false) * 1.06f <= width - 16 * context.resources.displayMetrics.density
+    }
+}
+
+/** Card title for the mode in use: the full name while it fits at 12 sp or more, else the short one. */
+internal fun modeTitle(context: Context, config: ViewConfig, karoo: Boolean): String {
+    val d = context.resources.displayMetrics.density
+    val room = config.viewSize.first - (16 + 18 + 6) * d
+    return Display.modeName(karoo) { name -> textWidthPx(context, name.uppercase(), 12, bold = true) * 1.06f <= room }
+}
+
+private fun textWidthPx(context: Context, text: String, sp: Int, bold: Boolean): Float {
+    val paint = Paint().apply { typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT }
+    @Suppress("DEPRECATION") // scaledDensity: sp to px on the Karoo's Android 12
+    paint.textSize = sp * context.resources.displayMetrics.scaledDensity
+    return paint.measureText(text)
 }
 
 /** Coloured background with rounded corners (Glance cornerRadius, Android 12+; Karoo 3 runs Android 12). */

@@ -26,6 +26,24 @@ object Display {
         Link.NO_HR -> "No HR"
     }
 
+    const val COMPANION = "Homewind Companion"
+    const val KAROO = "Homewind Karoo"
+
+    /**
+     * The name a field shows for the mode in use: the full name where it [fits] the cell, else the
+     * short one ("Companion", "Karoo"), so nothing is cut in a half or third width cell. Demo mode
+     * belongs to neither: "Homewind".
+     */
+    fun modeName(karoo: Boolean, demo: Boolean = false, fits: (String) -> Boolean): String {
+        if (demo) return "Homewind"
+        val full = if (karoo) KAROO else COMPANION
+        return when {
+            fits(full) -> full
+            karoo -> "Karoo"
+            else -> "Companion"
+        }
+    }
+
     /** Text of the fields that only exist with a Homewind device (apps, sensors, speed) while Homewind Light runs. */
     const val DEVICE_ONLY = "Companion only"
 
