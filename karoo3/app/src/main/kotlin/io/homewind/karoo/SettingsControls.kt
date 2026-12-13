@@ -125,10 +125,10 @@ class SettingsControls(
             val why = when (v.hybrid) {
                 HybridBlock.NO_HR_SENSOR ->
                     if (port.companion) "No heart rate sensor. Pair one with the device."
-                    else "No heart rate sensor saved on the Karoo. Add it in the Karoo sensor settings."
+                    else "No heart rate sensor saved on the Karoo. Add it in the Karoo sensor settings and switch it on in your ride profile."
                 HybridBlock.NO_POWER_SOURCE ->
                     if (port.companion) "No power sensor. Pair a power sensor or trainer with the device."
-                    else "No power meter saved on the Karoo. Add a power meter or trainer in the Karoo sensor settings."
+                    else "No power meter saved on the Karoo. Add a power meter or trainer in the Karoo sensor settings and switch it on in your ride profile."
                 HybridBlock.NO_FTP -> "Set FTP below or in your Karoo profile."
                 HybridBlock.HR_SPAN_TOO_SMALL -> "HR range under 30 bpm. Set HR min and HR max at least 30 bpm apart."
                 HybridBlock.NONE -> ""
@@ -137,7 +137,7 @@ class SettingsControls(
         } else if (v.runsAs != v.mode) {
             box.addView(kit.warn("Runs as ${v.runsAs.label} right now: no power data."))
         } else if (!port.companion && v.mode == FanMode.HYBRID) {
-            box.addView(kit.hint("In a ride Hybrid runs as Smart while the power meter does not deliver."))
+            box.addView(kit.hint("In a ride Hybrid runs as Smart while the power meter does not deliver. Check that the sensor is on in your ride profile."))
         }
 
         box.addView(kit.heading("Cooldown"))
