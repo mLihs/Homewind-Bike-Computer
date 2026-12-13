@@ -19,6 +19,8 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import io.homewind.karoo.HomewindRuntime
+import io.homewind.karoo.ui.Info
+import io.homewind.karoo.ui.ViewKit
 import io.homewind.karoo.Prefs
 import io.homewind.karoo.Qr
 import io.homewind.karoo.light.LightRuntime
@@ -160,7 +162,8 @@ class FansActivity : Activity() {
         onMain = main
         hideKeyboard()
         root.removeAllViews()
-        root.addView(text(title, 20f, bold = true))
+        // The main page's title opens the info overlay: what was explained on the page is there.
+        root.addView(if (main) ViewKit(this).infoRow(title, Info.FAN_SETUP, size = 20f, top = 0) else text(title, 20f, bold = true))
         if (sample) root.addView(banner("SAMPLE DATA · click dummy, nothing is saved"), block(4))
         scroll.scrollTo(0, 0)
     }
@@ -176,32 +179,13 @@ class FansActivity : Activity() {
             )
         }
         root.addView(row, block(4))
-        if (brand == FanBrand.DYSON) {
-            root.addView(text("Hot+Cool models: turn the heating off in the Dyson app first. Homewind only sets the airflow.", 13f, color = MUTED))
-        }
 
         root.addView(heading("Fans (up to $FAN_SLOTS)"))
-        if (slots.all { it == null }) root.addView(text("No fans yet. Tap a slot to add one from your ${brand.label} account or by hand.", 13f, color = MUTED))
         if (!sample && !io.homewind.karoo.net.WifiWatcher.up.value) root.addView(text("Wi-Fi off: login and test need Wi-Fi.", 13f, bold = true, color = ORANGE))
         for (i in 0 until FAN_SLOTS) root.addView(slotRow(i), block(8))
 
-        root.addView(text(notice.ifEmpty { "Every change is saved at once." }, 14f, bold = notice.isNotEmpty(), color = if (notice.startsWith("Not saved")) ORANGE else MUTED), block(8))
+        if (notice.isNotEmpty()) root.addView(text(notice, 14f, bold = true, color = if (notice.startsWith("Not saved")) ORANGE else MUTED), block(8))
         root.addView(button("Close", primary = false) { finish() }, block(8))
-
-        root.addView(
-            text(
-                "If a Homewind Companion drives the same fans, remove them there. Two controllers fight over the fan speed.",
-                13f, bold = true, color = ORANGE,
-            ),
-            block(12),
-        )
-        root.addView(
-            text(
-                "The Xiaomi and Dyson logins use unofficial cloud interfaces. You log in yourself on this Karoo; there is no Homewind server in between. " +
-                    "Passwords and login codes are not stored; the fan keys are stored encrypted on this Karoo.",
-                13f, color = MUTED,
-            ),
-        )
     }
 
     private fun slotRow(i: Int): View {
@@ -301,7 +285,6 @@ class FansActivity : Activity() {
             },
             block(12),
         )
-        root.addView(text("Checks the connection (and searches the fan on the network if the address changed). The fan is not switched.", 13f, color = MUTED))
         root.addView(button("Replace with another fan", primary = false) { showAdd(i) }, block(8))
         root.addView(
             button("Remove", primary = false) {
@@ -392,7 +375,6 @@ class FansActivity : Activity() {
             root.addView(token, block(2))
             root.addView(label("Model"))
             root.addView(model, block(2))
-            root.addView(text("Without a model the Karoo asks the fan for it at the test.", 13f, color = MUTED))
             root.addView(
                 button("Add and test", primary = true) {
                     val f = FanConfig(
@@ -546,7 +528,6 @@ class FansActivity : Activity() {
         page("Your Xiaomi fans")
         if (fans.isEmpty()) {
             root.addView(text(xiaomiNote.ifEmpty { "No supported fan found." }, 15f, color = ORANGE), block(8))
-            root.addView(text("Supported: Xiaomi / Mi / Smartmi standing and tower fans (zhimi.fan, dmaker.fan, xiaomi.fan). The Smart Standing Fan 2 Lite is not supported.", 13f, color = MUTED))
         }
         val used = slots.filterNotNull().map { it.key }.toSet()
         for (f in fans) {
@@ -747,7 +728,6 @@ class FansActivity : Activity() {
         }
         val others = all.size - fans.size
         if (others > 0 && fans.isNotEmpty()) root.addView(text("$others other device(s) in the account are not fans Homewind can drive.", 13f, color = MUTED))
-        root.addView(text("Hot+Cool models: turn the heating off in the Dyson app first.", 13f, color = MUTED))
         root.addView(button("Log in again", primary = false) { dysonDevices = null; showDysonEmail(i) }, block(12))
         root.addView(button("Back", primary = false) { showAdd(i) }, block(8))
     }

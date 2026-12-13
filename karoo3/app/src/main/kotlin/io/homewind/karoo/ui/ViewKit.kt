@@ -41,6 +41,40 @@ class ViewKit(private val context: Context) {
 
     fun heading(value: String) = text(value, 16f, bold = true).apply { setPadding(0, dp(18), 0, dp(2)) }
 
+    /**
+     * A heading whose whole row opens [info] (ⓘ at the right, row at least 48 dp high). Without
+     * [info] it is a plain heading (ride page: no explanations).
+     */
+    fun infoRow(label: String, info: Info?, size: Float = 16f, top: Int = 10): View {
+        if (info == null) return if (size >= 20f) title(label) else heading(label)
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            setPadding(0, dp(top), 0, 0)
+            addView(text(label, size, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            // Drawn, not a font glyph: the Karoo's font may lack ⓘ.
+            addView(
+                TextView(context).apply {
+                    text = "i"
+                    textSize = 15f
+                    setTextColor(MUTED)
+                    setTypeface(Typeface.SERIF, Typeface.BOLD_ITALIC)
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.TRANSPARENT)
+                        setStroke(dp(2), MUTED)
+                    }
+                },
+                LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginStart = dp(8) },
+            )
+            isClickable = true
+            contentDescription = "$label, info"
+            setOnClickListener { info.show(context) }
+        }
+    }
+
     /** Help text under a control. */
     fun hint(value: String) = text(value, 13f, color = MUTED)
 
@@ -144,7 +178,7 @@ class ViewKit(private val context: Context) {
             if (inUse) setStroke(dp(3), GREEN)
         }
         setPadding(dp(14), dp(12), dp(14), dp(12))
-        minimumHeight = dp(96)
+        minimumHeight = dp(76)
         addView(
             LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -158,7 +192,7 @@ class ViewKit(private val context: Context) {
                 )
             },
         )
-        addView(text(detail, 13f, color = MUTED))
+        if (detail.isNotEmpty()) addView(text(detail, 13f, color = MUTED))
         if (inUse) addView(text("In use", 13f, bold = true, color = GREEN))
         isClickable = true
         setOnClickListener { onClick() }

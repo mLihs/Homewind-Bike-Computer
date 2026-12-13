@@ -7,6 +7,7 @@ import io.homewind.karoo.core.SettingsRules
 import io.homewind.karoo.light.logic.FanConst
 import io.homewind.karoo.light.logic.FanModeRules
 import io.homewind.karoo.light.logic.HybridBlock
+import io.homewind.karoo.ui.Info
 import io.homewind.karoo.ui.ViewKit
 
 /**
@@ -21,6 +22,8 @@ class SettingsControls(
     private val kit: ViewKit,
     private val box: LinearLayout,
     private val port: SettingsPort,
+    /** False on the ride page: no ⓘ and no explanations, only values, status and why something is disabled. */
+    private val explain: Boolean = true,
     /** An overlay opened or closed: the page hides its other parts while one is open. */
     private val onPanel: (overlay: Boolean) -> Unit = {},
 ) {
@@ -64,7 +67,6 @@ class SettingsControls(
                 onPanel(false)
             }
             box.addView(kit.warn(port.unknown()), kit.block(12))
-            if (port.companion) box.addView(kit.hint("Settings show here as soon as the device answers."))
             return
         }
         if (readOnly) {
@@ -89,7 +91,7 @@ class SettingsControls(
 
     /** The values without controls: the Companion page while Homewind Karoo is in use. */
     private fun shownOnly(v: SettingsPort.Values) {
-        box.addView(kit.warn("Use this mode to change the device. Until then its settings are shown only."), kit.block(10))
+        box.addView(kit.warn("Use this mode to change the device."), kit.block(10))
         val mode = v.mode.label + (if (v.runsAs != v.mode) " (runs as ${v.runsAs.label})" else "")
         box.addView(kit.card("Mode", mode, detailColor = Color.WHITE, onClick = null), kit.block(8))
         box.addView(kit.card("Cooldown", v.cooldown?.let { FanModeRules.cooldownLabel(it) } ?: "Not reported by the device", detailColor = Color.WHITE, onClick = null), kit.block(8))
@@ -102,8 +104,10 @@ class SettingsControls(
         box.addView(kit.text(m.first, 14f, bold = true, color = if (m.second) ViewKit.ORANGE else Color.WHITE), kit.block(8))
     }
 
+    private fun info(i: Info) = if (explain) i else null
+
     private fun main(v: SettingsPort.Values) {
-        box.addView(kit.heading("Mode"))
+        box.addView(kit.infoRow("Mode", info(Info.mode(port.companion))))
         val modes = FanMode.entries.toList()
         val blocked = v.hybrid != HybridBlock.NONE
         box.addView(
@@ -112,48 +116,28 @@ class SettingsControls(
             },
             kit.block(4),
         )
-        box.addView(
-            kit.hint(
-                when (v.mode) {
-                    FanMode.PURE -> "Pure: the fan follows your heart rate directly."
-                    FanMode.SMART -> "Smart: follows heart rate and falls slowly after hard efforts."
-                    FanMode.HYBRID -> "Hybrid: like Smart, and power raises the fan before the heart rate follows."
-                },
-            ),
-        )
+        // Why Hybrid is disabled, or runs as something else: one line. The rest is in the Mode info.
         if (blocked) {
             val why = when (v.hybrid) {
-                HybridBlock.NO_HR_SENSOR ->
-                    if (port.companion) "No heart rate sensor. Pair one with the device."
-                    else "No heart rate sensor saved on the Karoo. Add it in the Karoo sensor settings and switch it on in your ride profile."
-                HybridBlock.NO_POWER_SOURCE ->
-                    if (port.companion) "No power sensor. Pair a power sensor or trainer with the device."
-                    else "No power meter saved on the Karoo. Add a power meter or trainer in the Karoo sensor settings and switch it on in your ride profile."
-                HybridBlock.NO_FTP -> "Set FTP below or in your Karoo profile."
-                HybridBlock.HR_SPAN_TOO_SMALL -> "HR range under 30 bpm. Set HR min and HR max at least 30 bpm apart."
+                HybridBlock.NO_HR_SENSOR -> if (port.companion) "no heart rate sensor on the device" else "no heart rate sensor saved on the Karoo"
+                HybridBlock.NO_POWER_SOURCE -> if (port.companion) "no power sensor or trainer on the device" else "no power meter saved on the Karoo"
+                HybridBlock.NO_FTP -> "no FTP set"
+                HybridBlock.HR_SPAN_TOO_SMALL -> "HR range under 30 bpm"
                 HybridBlock.NONE -> ""
             }
-            box.addView(kit.warn("Hybrid not available: $why" + (if (v.mode == FanMode.HYBRID) " Runs as ${v.runsAs.label}." else "")))
+            box.addView(kit.warn("Hybrid off: $why." + (if (v.mode == FanMode.HYBRID) " Runs as ${v.runsAs.label}." else "")))
         } else if (v.runsAs != v.mode) {
-            box.addView(kit.warn("Runs as ${v.runsAs.label} right now: no power data."))
-        } else if (!port.companion && v.mode == FanMode.HYBRID) {
-            box.addView(kit.hint("In a ride Hybrid runs as Smart while the power meter does not deliver. Check that the sensor is on in your ride profile."))
+            box.addView(kit.warn("Runs as ${v.runsAs.label}: no power data." + (if (port.companion) "" else " Check that the sensor is on in your ride profile.")))
         }
 
-        box.addView(kit.heading("Cooldown"))
+        box.addView(kit.infoRow("Cooldown", info(Info.cooldown(port.companion))))
         box.addView(
             kit.segments(FanModeRules.COOLDOWN_LABELS, v.cooldown?.let { it - FanConst.COOLDOWN_MIN } ?: -1) { i ->
                 act { port.setCooldown(i + FanConst.COOLDOWN_MIN) }
             },
             kit.block(4),
         )
-        box.addView(
-            kit.hint(
-                "How slowly the fan falls after an effort (Smart, Hybrid): XS fast, XL slow." +
-                    (if (port.companion) "" else " Also the cool-down after a ride.") +
-                    (if (v.cooldown == null) " The device does not report its value; tap to set one." else ""),
-            ),
-        )
+        if (v.cooldown == null) box.addView(kit.hint("Not reported by the device."))
 
         box.addView(
             kit.card("Heart rate", "HR min ${v.range.min} · HR max ${v.range.max}", detailColor = Color.WHITE) { open(Panel.HR) },
@@ -167,7 +151,7 @@ class SettingsControls(
     }
 
     private fun hr(v: SettingsPort.Values) {
-        box.addView(kit.title("Setup HR"))
+        box.addView(kit.infoRow("Setup HR", info(Info.hr(port.companion)), size = 20f, top = 0))
         val manual = hrManual ?: !v.hrFromKaroo
         box.addView(
             kit.segments(listOf("Use from Karoo", "Manual"), if (manual) 1 else 0) { i ->
@@ -191,21 +175,18 @@ class SettingsControls(
                 kit.stepper("Max HR", "${v.range.max} bpm", { act { port.setRange(SettingsRules.hrMaxStep(v.range, -1)) } }, { act { port.setRange(SettingsRules.hrMaxStep(v.range, +1)) } }),
                 kit.block(8),
             )
-            box.addView(kit.hint("The fan starts at Min HR and reaches full speed at Max HR. 50 to 200 bpm, at least 10 apart."))
         } else {
             box.addView(kit.text("HR min ${v.range.min} · HR max ${v.range.max}", 17f, bold = true), kit.block(10))
-            box.addView(kit.hint("From the heart rate zones of your Karoo profile: start of zone 2 to end of zone 4. Copied once; later changes in the profile are not followed."))
-            if (port.companion) box.addView(kit.warn("Copies into the device. A range set in its web UI or on its touch display is overwritten."))
             if (port.profile() == null) box.addView(kit.warn("Karoo profile not read yet."))
             box.addView(kit.button("Take from profile again", enabled = port.profile() != null) { act { port.hrFromKaroo() } }, kit.block(8))
         }
-        if (!v.range.hybridSpanOk) box.addView(kit.warn("Under 30 bpm between min and max: Hybrid is not available."))
+        if (!v.range.hybridSpanOk) box.addView(kit.warn("Under 30 bpm: Hybrid is off."))
         message()
         box.addView(kit.button("Close") { open(Panel.MAIN) }, kit.block(16))
     }
 
     private fun ftp(v: SettingsPort.Values) {
-        box.addView(kit.title("Setup FTP"))
+        box.addView(kit.infoRow("Setup FTP", info(Info.ftp(port.companion)), size = 20f, top = 0))
         val manual = if (port.companion) ftpManual ?: !v.ftpFromKaroo else !v.ftpFromKaroo
         val profile = port.profile()
         val profileFtp = FanModeRules.ftpUsed(profile?.ftp)
@@ -229,20 +210,15 @@ class SettingsControls(
                 kit.stepper("FTP", v.ftp?.let { "$it W" } ?: "–", { act { port.setFtp(SettingsRules.ftpStep(now, -1)) } }, { act { port.setFtp(SettingsRules.ftpStep(now, +1)) } }),
                 kit.block(10),
             )
-            box.addView(kit.hint("100 to 500 W. Hybrid uses it to judge your power."))
         } else {
             box.addView(kit.text(v.ftp?.let { "$it W" } ?: "Not set", 17f, bold = true, color = if (v.ftp == null) ViewKit.ORANGE else Color.WHITE), kit.block(10))
             when {
                 profile == null -> box.addView(kit.warn("Karoo profile not read yet."))
-                profileFtp == null -> box.addView(kit.warn("No FTP in your Karoo profile. Set it there, or choose Manual. Hybrid needs an FTP."))
-                profile.ftp != profileFtp -> box.addView(kit.hint("Your Karoo profile says ${profile.ftp} W; $profileFtp W is used (100 to 500 W)."))
-                else -> box.addView(kit.hint("From your Karoo profile."))
+                profileFtp == null -> box.addView(kit.warn("No FTP in your Karoo profile. Set it there, or choose Manual."))
+                profile.ftp != profileFtp -> box.addView(kit.hint("Karoo profile: ${profile.ftp} W. Used: $profileFtp W."))
             }
             if (port.companion) {
-                box.addView(kit.warn("Copied into the device once. An FTP set in its web UI or on its touch display is overwritten."))
                 box.addView(kit.button("Take from profile again", enabled = profileFtp != null) { act { port.ftpFromKaroo() } }, kit.block(8))
-            } else {
-                box.addView(kit.hint("Follows your Karoo profile."))
             }
         }
         message()
