@@ -13,6 +13,7 @@ import android.widget.TextView
 import io.homewind.karoo.core.HostAddress
 import io.homewind.karoo.net.HomewindHttp
 import io.homewind.karoo.net.WifiWatcher
+import io.homewind.karoo.shift.ShiftRuntime
 import io.homewind.karoo.ui.ViewKit
 import kotlin.concurrent.thread
 
@@ -145,7 +146,8 @@ class ConnectActivity : Activity() {
                     val newName = info.hostname ?: name ?: results[host] ?: Prefs.name(this).takeIf { saved == host }
                     // Only a changed address restarts the connection; a re-check must not reset running fields.
                     if (host != saved || newName != Prefs.name(this)) Prefs.save(this, host, newName)
-                    if (host != saved) HomewindRuntime.reconnect()
+                    // Not while Homewind Karoo is in use: its engine must not restart (mid-ride) for a device address.
+                    if (host != saved && !Prefs.lightMode(this).value) HomewindRuntime.reconnect()
                     // Connected: on to the Companion page (from the start tile), or back to it.
                     if (intent?.getBooleanExtra(EXTRA_OPEN_PAGE, false) == true) startActivity(Intent(this, CompanionActivity::class.java))
                     finish()
@@ -159,6 +161,18 @@ class ConnectActivity : Activity() {
         }
     }
 
+    // Virtual Shifting stays up while the setup screens are open, as on the start screen.
+    override fun onStart() {
+        super.onStart()
+        ShiftRuntime.attach(this)
+        ShiftRuntime.acquire(SHIFT_KEY)
+    }
+
+    override fun onStop() {
+        ShiftRuntime.release(SHIFT_KEY)
+        super.onStop()
+    }
+
     override fun onDestroy() {
         searchTimeout?.let { found.removeCallbacks(it) }
         discovery?.stop()
@@ -168,5 +182,6 @@ class ConnectActivity : Activity() {
     companion object {
         /** Started from the start tile without a device: open the Companion page once one is connected. */
         const val EXTRA_OPEN_PAGE = "open_page"
+        private const val SHIFT_KEY = "settings-connect"
     }
 }

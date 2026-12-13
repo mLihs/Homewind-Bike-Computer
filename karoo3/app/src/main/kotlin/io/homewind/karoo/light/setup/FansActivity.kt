@@ -116,9 +116,13 @@ class FansActivity : Activity() {
     override fun onStart() {
         super.onStart()
         if (!sample && Prefs.lightMode(this).value) HomewindRuntime.acquire(this, KEY)
+        // Virtual Shifting stays up while the setup screens are open, as on the start screen.
+        io.homewind.karoo.shift.ShiftRuntime.attach(this)
+        io.homewind.karoo.shift.ShiftRuntime.acquire(KEY)
     }
 
     override fun onStop() {
+        io.homewind.karoo.shift.ShiftRuntime.release(KEY)
         HomewindRuntime.release(KEY)
         super.onStop()
     }

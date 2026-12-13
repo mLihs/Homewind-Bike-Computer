@@ -67,7 +67,7 @@ class SettingsActivity : Activity() {
         root.addView(switch("Virtual Shifting (direct)", Prefs.virtualShifting(this).value) { Prefs.setVirtualShifting(this, it) }, kit.block(4))
         root.addView(
             kit.hint(
-                "For MyWhoosh and other OpenBikeControl apps. Enable OpenBikeControl in the app and accept the controller named Homewind Karoo. " +
+                "For MyWhoosh and other OpenBikeControl apps. Enable OpenBikeControl in the app; in MyWhoosh, accept the controller \"Homewind Karoo\" (that is this Karoo, in both modes). " +
                     "Works with AXS bonus buttons and Blips, not with the plain shift paddles.",
             ),
         )
@@ -282,7 +282,7 @@ class SettingsActivity : Activity() {
         val (label, color) = when (s.kind) {
             ShiftState.Kind.OFF -> "Off" to MUTED
             ShiftState.Kind.NO_WIFI -> "Wi-Fi off" to ORANGE
-            ShiftState.Kind.WAITING -> "Waiting for the app (Homewind Karoo" + (if (port > 0) ", port $port" else "") + ")" to Color.WHITE
+            ShiftState.Kind.WAITING -> "Waiting for the app (controller \"Homewind Karoo\"" + (if (port > 0) ", port $port" else "") + ")" to Color.WHITE
             ShiftState.Kind.APP -> "Connected: ${s.text}" to GREEN
             ShiftState.Kind.LOST -> "Connection lost: reconnect in the app" to ORANGE
         }

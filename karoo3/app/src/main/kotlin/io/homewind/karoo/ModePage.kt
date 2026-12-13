@@ -15,6 +15,7 @@ import io.homewind.karoo.core.SettingsRules.Tone
 import io.homewind.karoo.light.LightRuntime
 import io.homewind.karoo.light.setup.FanStore
 import io.homewind.karoo.light.setup.FansActivity
+import io.homewind.karoo.shift.ShiftRuntime
 import io.homewind.karoo.ui.ViewKit
 
 /**
@@ -44,6 +45,9 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
     private var held = false
     private var tick: Runnable? = null
 
+    /** Own keys: a page that closes must not take the hold of the one that opens. */
+    private val holdKey = "settings-page-" + System.identityHashCode(this)
+
     private val title = if (karoo) KAROO else COMPANION
 
     private fun inUse() = Prefs.lightMode(activity).value == karoo
@@ -60,6 +64,11 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
     fun start() {
         port.start()
         hold()
+        // Virtual Shifting stays up while the pages behind the start screen are open (as in 1.6.2, one screen).
+        if (full) {
+            ShiftRuntime.attach(activity)
+            ShiftRuntime.acquire(holdKey)
+        }
         val t = object : Runnable {
             override fun run() {
                 refresh()
@@ -74,7 +83,8 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         tick?.let { scroll.removeCallbacks(it) }
         tick = null
         port.stop()
-        if (held) HomewindRuntime.release(KEY)
+        if (full) ShiftRuntime.release(holdKey)
+        if (held) HomewindRuntime.release(holdKey)
         held = false
     }
 
@@ -84,8 +94,8 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
     /** While the Karoo page is open the engine runs, for the fans' state only: it controls them in a ride. */
     private fun hold() {
         val want = karoo && inUse()
-        if (want && !held) HomewindRuntime.acquire(activity, KEY)
-        if (!want && held) HomewindRuntime.release(KEY)
+        if (want && !held) HomewindRuntime.acquire(activity, holdKey)
+        if (!want && held) HomewindRuntime.release(holdKey)
         held = want
     }
 
@@ -257,7 +267,6 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
     companion object {
         const val KAROO = "Homewind Karoo"
         const val COMPANION = "Homewind Companion"
-        private const val KEY = "settings-karoo-page"
         private const val QR_DP = 160
     }
 }

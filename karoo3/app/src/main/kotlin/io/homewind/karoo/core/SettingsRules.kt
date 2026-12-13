@@ -205,3 +205,62 @@ class CompanionSettings(private val http: HwPost) {
         }
     }
 }
+
+/**
+ * Runs changes one after the other on [runner] and keeps, per [submit] key, only the newest one
+ * that has not started yet: quick taps while a request is on its way end in one more request
+ * with the last value, none is lost and none is sent twice. [busy] is true from a submit until
+ * everything has run; a runner that refuses or loses the work cannot leave it stuck ([reset]).
+ */
+class LatestQueue(private val runner: (() -> Unit) -> Unit) {
+    private val lock = Any()
+    private val waiting = LinkedHashMap<String, () -> Unit>()
+    private var running = false
+
+    /** Counts runs, so a drain that was cut off ([reset]) does not go on. */
+    private var generation = 0
+
+    val busy: Boolean get() = synchronized(lock) { running || waiting.isNotEmpty() }
+
+    fun submit(key: String, action: () -> Unit) {
+        val gen = synchronized(lock) {
+            waiting[key] = action
+            if (running) return
+            running = true
+            generation
+        }
+        try {
+            runner { drain(gen) }
+        } catch (e: Exception) {
+            reset()
+        }
+    }
+
+    private fun drain(gen: Int) {
+        while (true) {
+            val next = synchronized(lock) {
+                if (gen != generation) return
+                val key = waiting.keys.firstOrNull()
+                if (key == null) {
+                    running = false
+                    return
+                }
+                waiting.remove(key)
+            } ?: return
+            try {
+                next()
+            } catch (e: Exception) {
+                // one failed change must not stop the ones after it
+            }
+        }
+    }
+
+    /** Drops what has not started and is no longer busy (the page went away, the runner was stopped). */
+    fun reset() {
+        synchronized(lock) {
+            waiting.clear()
+            running = false
+            generation++
+        }
+    }
+}
