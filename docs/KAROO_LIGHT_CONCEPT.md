@@ -410,4 +410,4 @@ Review of the whole branch, 2026-12-13 (changes to the notes above):
 - **Owed OFF and an engine start:** the engine takes over the fans of the list it starts with; fans of the owed list it does not drive (removed meanwhile, or no usable fan at all) keep their owed OFF, and without a driver the `light_engine_active` flag stays set until that OFF is through.
 - "OFF confirmed" is decided under the engine lock, so an ON queued at the same moment wins. At a ride state the switch is updated before the recording flag. The mode is written with `commit()`.
 - Fan Setup: token, credential, code and password fields are not written into the saved instance state.
-- Xiaomi login: redirects are followed only to `xiaomi.com` / `mi.com` and their subdomains over HTTPS; anything else ends the login with an error.
+- Xiaomi login redirects: as in the firmware (`src/fansetup`), followed by hand, HTTPS only, with the hop limit and the domain-scoped cookie jar; no domain list. A domain allowlist (`xiaomi.com` / `mi.com`) was added in this review and reverted the same day (Martin, 2026-12-13): it could block legitimate regional login hosts.
