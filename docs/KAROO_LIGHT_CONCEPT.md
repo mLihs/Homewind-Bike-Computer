@@ -1,4 +1,6 @@
-# Homewind Light — fan control on the Karoo 3, no Homewind hardware
+# Homewind Karoo — fan control on the Karoo 3, no Homewind hardware
+
+> **Names (decision 2026-12-13):** the mode described here is called **Homewind Karoo** (until then: "Homewind Light"); the mode with a Homewind device is **Homewind Companion**. This text was renamed throughout. Identifiers keep the old word: branch `feature/homewind-light`, package `light`, prefs keys `light_*`, field type id `homewind-light-settings`, log tag `HomewindLight`.
 
 For: a fresh Claude Opus agent working in `mLihs/Homewind-Bike-Computer` (`karoo3/`).
 Status: **final**, rev 4, 2026-12-12 (two independent reviews and maintainer decisions incorporated).
@@ -7,7 +9,7 @@ DysonFanAsync 0.3.0, FanCommon 1.0.0). Branch: `feature/homewind-light`.
 
 ## Goal
 
-The Homewind Karoo app gets a second operating mode, **Homewind Light**: the Karoo itself controls
+The Homewind Karoo app gets a second operating mode, **Homewind Karoo**: the Karoo itself controls
 up to 4 Xiaomi or Dyson fans over Wi-Fi, following heart rate (and power in Hybrid), with no ESP32
 Homewind in the setup.
 
@@ -60,14 +62,14 @@ Facts from karoo-ext (`3cc9537`) the design relies on:
 
 ## Operating mode
 
-- Settings: one choice at the top, **"Fans controlled by"**: `Homewind device` (today) or
-  `This Karoo (Homewind Light)`. Default: `Homewind device` for existing installs; for a fresh
+- Settings: one choice at the top, **"Fans controlled by"**: `Homewind Companion` (today) or
+  `This Karoo (Homewind Karoo)`. Default: `Homewind Companion` for existing installs; for a fresh
   install with no Homewind saved, the setup screen offers both.
 - **Never both.** In Light, `connectLoop` and `sampleLoop` do not run (no device connection); the
   runtime loop itself runs with `LightEngine` as its source. In device mode the engine never starts.
-- Setup hint in Light: "If a Homewind device controls the same fans, turn it off or remove the fans
+- Setup hint in Light: "If a Homewind Companion controls the same fans, turn it off or remove the fans
   there. Two controllers fight over the fan speed."
-- Fields that only exist with a device (Apps, Sensors, sensor cards, speed) show *Homewind device*
+- Fields that only exist with a device (Apps, Sensors, sensor cards, speed) show *Homewind Companion*
   in Light, like today's *Set up* text. They are not hidden (field picker stays the same).
 
 ## Engine lifetime
@@ -248,7 +250,7 @@ Logging: tag `HomewindLight`, commands and replies with timestamps, no secrets.
    lifetime rule; streams and `UserProfile`.
 5. **Fan setup screen**: first a click dummy with sample data for Martin's approval of flow and
    texts, then cloud login port with tests, then slots and save.
-6. **Fields and alerts** in Light (texts, dots, *Homewind device* on device-only fields).
+6. **Fields and alerts** in Light (texts, dots, *Homewind Companion* on device-only fields).
 7. **Maintainer test on the Karoo** (acceptance): setup with both brands, 60-min ride in Pure, Smart,
    Hybrid; plus/minus/mode from bonus buttons and fields; Wi-Fi off at ride start → on; a fan
    unplugged mid-ride; fan IP change; process death; Karoo on 5 GHz with fans on 2.4 GHz, with and
@@ -272,14 +274,14 @@ into the app's notices (README / about screen) with the port.
 
 ## Decisions (2026-12-12)
 
-1. UI name: **Homewind Light**.
+1. UI name: **Homewind Karoo**.
 2. Every stop: cool-down to the fan minimum, then off.
 3. HR range: initial values from the Karoo profile HR zones.
 4. FTP: only from the Karoo profile, no own setting.
 5. Built into the existing Homewind Karoo app, not a separate app. Confirmed after a separate check
    (2026-12-12): field and bonus-action ids contain the extension id (`TYPE_EXT::<extensionId>::<typeId>`),
    so only one app keeps field layouts and button mappings when a user moves from Light to a
-   Homewind device; only one app can guarantee one fan controller and one OBC announcer; one release
+   Homewind Companion; only one app can guarantee one fan controller and one OBC announcer; one release
    pipeline instead of two. Device-only settings are hidden while Light is on.
 6. Licence: same PU/CU model as Homewind.
 
@@ -300,7 +302,7 @@ Where the code differs from the text above, and why:
 
 1. `FanDriver.apply(targetPct, on, force)` returns `Boolean` (every set-up fan acknowledged) and takes `force` (fail-safe OFF is sent even when it repeats the last command). `FanDriver.retryNow()` was added (Wi-Fi is back). Needed for "keep the flag set until the OFF went out".
 2. `LocalSource` has `state()` and `link()` besides `tick`, `step`, `cycleMode`, `stop`: the fields need the state right after a key press, and Light needs its own link texts.
-3. `FieldState.light` marks Homewind Light for the fields; device-only fields are marked with `deviceOnly` in the field base class. On these fields *Wi-Fi off* still wins over *Homewind device* (the tap target).
+3. `FieldState.light` marks Homewind Karoo for the fields; device-only fields are marked with `deviceOnly` in the field base class. On these fields *Wi-Fi off* still wins over *Homewind Companion* (the tap target).
 4. Per fan there is a "Use this fan" switch (the stored on/off of Homewind).
 
 **Fan logic**
@@ -349,15 +351,15 @@ Where the code differs from the text above, and why:
 
 Martin tested the beta on his Karoo: install, Xiaomi and Dyson setup, fans following heart rate work. These decisions change the concept above; where they differ, they win.
 
-A. **Start screen with two mode tiles.** "Homewind" (a Homewind device) and "Homewind Light", each with a status badge (Homewind: Connected / Not reachable / Not set up; Light: Controlling fans / Ready / No fans set up). Tapping a tile selects the mode and shows only its settings. "Extras" (Virtual Shifting, Steering) apply to both modes; diagnosis and demo sit low on the page. Mode switching keeps its rules (never both, OFF at once, `reconnect()`). Replaces "Fans controlled by".
+A. **Start screen with two mode tiles.** *(Replaced by the decisions of 2026-12-13 below.)* "Homewind" (a Homewind Companion) and "Homewind Karoo", each with a status badge (Homewind: Connected / Not reachable / Not set up; Light: Controlling fans / Ready / No fans set up). Tapping a tile selects the mode and shows only its settings. "Extras" (Virtual Shifting, Steering) apply to both modes; diagnosis and demo sit low on the page. Mode switching keeps its rules (never both, OFF at once, `reconnect()`). Replaces "Fans controlled by".
 
 B. **Fans screen without draft.** Every add, edit, remove and on/off is saved at once (one commit per action; the engine gets the new list as Save did, including the OFF for removed fans). Only a brand switch that deletes fans asks first. Back just closes. Replaces "Everything is a draft until Save". Implementation: `FanSetupModel`; a save started just before the screen closes still completes.
 
 C. **Fans are controlled only while a ride is recorded** (paused counts). An open Homewind field or the settings screen no longer starts fan control; they show the status only (the engine still runs for that). "Test" in the setup works at any time. When the ride ends, the cool-down runs and the fans go off, also while a field stays open; they stay off until the next ride. Replaces the lifetime rule "ride OR field OR settings screen" for control (it still holds for the status).
 
-D. **One on/off switch for fan control** (no separate pause and stop): data field "Homewind fan · on off" (one tap) and bonus action "Homewind fans on/off". OFF = fans off at once, no ramp, and they stay off; ON = normal control during a ride. **The switch is set to ON at every new ride start** (a pause is not a new ride). An OFF set during a ride is stored until that ride ends, so an app restart in the same ride keeps OFF (review 2026-12-12); otherwise the switch is ON after a restart. With a Homewind device the field and the action show "Needs Homewind firmware" and do nothing (the firmware command comes later).
+D. **One on/off switch for fan control** (no separate pause and stop): data field "Homewind fan · on off" (one tap) and bonus action "Homewind fans on/off". OFF = fans off at once, no ramp, and they stay off; ON = normal control during a ride. **The switch is set to ON at every new ride start** (a pause is not a new ride). An OFF set during a ride is stored until that ride ends, so an app restart in the same ride keeps OFF (review 2026-12-12); otherwise the switch is ON after a restart. With a Homewind Companion the field and the action show "Needs Homewind firmware" and do nothing (the firmware command comes later).
 
-E. **Field "Homewind Light settings".** One tap on a ride page opens a compact screen with the ride-relevant settings (fan mode, HR range with the 50..200 / gap-10 rules and "Take from Karoo profile", FTP, cool-down); back returns to the ride; changes apply at once. With a Homewind device the field shows "Homewind Light only". The same controls are used in the app's settings (`LightControls`).
+E. **Field "Homewind Karoo settings".** *(Replaced by the decisions of 2026-12-13 below.)* One tap on a ride page opens a compact screen with the ride-relevant settings (fan mode, HR range with the 50..200 / gap-10 rules and "Take from Karoo profile", FTP, cool-down); back returns to the ride; changes apply at once. With a Homewind Companion the field shows "Homewind Karoo only". The same controls are used in the app's settings (`LightControls`).
 
 F. **Decision 4 revised: FTP.** The FTP defaults to the Karoo profile's value and can be overridden by a manual value in the Light settings ("From Karoo profile" or "Manual", 100..500 W). Hybrid uses the manual value when one is set, so Hybrid also works without an FTP in the profile.
 
@@ -367,3 +369,33 @@ Implementation notes for these decisions:
 - Deviations 9, 16 and 24 above read with these rules: the cool-down starts at ride end (not when the last field closes); the takeover check (fans left running from before) also runs outside a ride and then always switches off; the settings and Fans screens keep the engine running for the status only.
 - Outside a ride the fields show the fan state with 0 % (not *No HR*).
 - Not verified on a Karoo: the new start screen, the two new fields, the compact settings screen and the ride-only rule are compiled by CI and unit-tested where they are plain Kotlin (engine, switch, fan list model, FTP rule).
+
+## Decisions 2026-12-13 (screen flow, Figma file 2Rv258mCL1fUSFMJeo4gbW, node 1520:304)
+
+Martin drew the screen flow; these decisions replace A and E of 2026-12-12 and add to F.
+
+Screens: **A** start "Homewind" (two stacked tiles with badge, Extras, Diagnosis & Demo) · **B** page "Homewind Companion" (Mode, Cooldown, Heart rate card, FTP card, "Homewind Device" with QR, "Setup") · **C** "Connect Homewind" (Search, IP address, found devices, Close) · **D** page "Homewind Karoo" (status line, fans on/off, same controls, "Fans" list, "Setup fans") · **E/F** "Fan Setup" (brand, 4 slots, the existing add/edit flow, Close) · **G** overlays "Setup HR" and "Setup FTP" ("Use from Karoo" | "Manual").
+
+1. A tile only opens its page. The mode in use is framed green; the other page has "Use this mode" at the top (never both, OFF at once, reconnect, as before). No device set up: the Companion tile opens C, and B after a successful connect.
+2. In Homewind Companion the Karoo also sets mode, cooldown, HR range and FTP on the device through its existing API (`fanmode/set`, `heartrate/setmin`, `heartrate/setmax`). "Use from Karoo" copies the Karoo profile values into the device once, and again with "Take from profile again"; a note says that values set in the web UI or on the touch display are overwritten. Device offline: a message, no local state.
+3. "Use from Karoo" for HR as before: zone 2 start = min, zone 4 end = max, copied once, same fallbacks and clamps.
+4. Manual HR: 50..200, gap 10, − / + in 5 bpm steps. Manual FTP: − / + in 5 W steps, 100..500.
+5. The fan list on D shows each fan with a status dot; a tap opens that fan in E/F.
+6. D has a status line under the title and the fans on/off switch.
+7. Hybrid without its preconditions: the button is visibly disabled, the reason is the text below.
+8. The ride field opens page D without the Fans section.
+9. Names: "Homewind Companion" and "Homewind Karoo" in UI, fields, alerts, README and docs; identifiers unchanged.
+10. Hint texts, warnings and empty/error states on every page.
+
+Implementation and what was decided differently:
+
+- Rules without Android are in `core/SettingsRules.kt` (steps, which page a tile opens, status line, fan states, Companion hybrid block, `CompanionSettings` with the call order for the range) and tested in `SettingsRulesTest` against a fake device that clamps like the firmware. Views: `ui/ViewKit`, `SettingsControls` (shared controls and overlays), `SettingsPorts` (`KarooPort`, `CompanionPort`), `ModePage` (pages B and D and the compact ride page), `ConnectActivity`, `SettingsActivity` (start).
+- **Order of the two HR calls.** The device clamps each call against the other end, so when the range moves up, max is sent first, else min; with an unknown current range: max, min, max. The result is checked against the device's answer.
+- **Companion page reads the device itself** (`GET /api/v1/state` every 2 s while the page is open), in both modes, so the values also show while Homewind Karoo is in use. Firmware before 2.3 (no state API): the page says so and shows no controls.
+- **Cooldown of a Companion is not readable** through the state API (only in the WebSocket frame). The row shows no selection until a value was set from the Karoo in this session; then the value the device confirmed. A `cooldown=` line in `/api/v1/state` would close this (firmware, not done here).
+- **"Use from Karoo" / "Manual" are not stored for a Companion.** The overlay shows "Use from Karoo" as selected while the device's value equals what the Karoo profile gives, else "Manual". On the Karoo page FTP "Use from Karoo" keeps following the profile (decision F), HR is copied once.
+- **Fan states:** the driver knows running, off and not reachable; "error" and "unreachable" are one state (*Not reachable*). A fan switched off in the setup shows *Switched off in setup*; while Homewind Karoo is not in use the list says *Not checked yet*.
+- **Ride field** (decision 8): renamed "Homewind settings". In Homewind Companion it opens the Companion controls without the device section, instead of saying "Homewind Karoo only", since the Karoo can now set the device.
+- **Rider profile in both modes:** the `UserProfile` consumer is registered whenever the Karoo service is connected, not only while the Homewind Karoo engine runs; "Use from Karoo" for a Companion needs it. This is the one thing that now also runs in Companion mode.
+- **Name clash:** the OpenBikeControl controller that MyWhoosh lists is also called "Homewind Karoo" (Virtual Shifting, existing). The start screen says "the controller named Homewind Karoo"; renaming the controller would break existing pairings and was not done.
+- Not verified on a Karoo: all screens of this round are compiled by CI only; the rules above are unit-tested.
