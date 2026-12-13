@@ -40,7 +40,7 @@ private fun Hint(title: String, text: String) {
 }
 
 /**
- * "Homewind control" (type id `homewind-fans-switch`): start and stop of fan control in Homewind
+ * "Homewind start/stop" (type id `homewind-fans-switch`): start and stop of fan control in Homewind
  * Karoo, shown as a play/stop control. One tap toggles. ▶ green "Running" (fans are controlled)
  * or "Ready" (control is on, starts with the ride); ■ orange "Stopped": the fans went off at
  * once and stay off. Every new ride starts with control on. With a Homewind Companion it shows
@@ -54,14 +54,14 @@ class FansSwitchField(extension: String) : HomewindGraphicField(extension, "home
     @Composable
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {
         if (!Prefs.lightMode(LocalContext.current).value) {
-            Hint("Control", HomewindActions.NEEDS_FIRMWARE)
+            Hint("Start/stop", HomewindActions.NEEDS_FIRMWARE)
             return
         }
         val on = state.fansOn
         val color = if (on) GREEN else ORANGE
         val icon = if (on) R.drawable.ic_play else R.drawable.ic_stop
         Card(
-            icon, color, "Control",
+            icon, color, "Start/stop",
             background = CONTROL,
             modifier = GlanceModifier.tap(actionRunCallback<FansSwitchAction>()),
             config = config,

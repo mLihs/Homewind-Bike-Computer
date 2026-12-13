@@ -6,13 +6,13 @@
     <string name="field_status_description">Fan speed, mode and fan states</string>
     <string name="field_fan_color">Homewind fan · zone colour</string>
     <string name="field_fan_color_description">Fan speed, tile coloured from cadence blue (zero) to heart-rate pink (full)</string>
-    <string name="field_control">Homewind fan · control</string>
+    <string name="field_control">Homewind fan control</string>
     <string name="field_control_description">Wide: minus, mode (tap to switch), fan speed, fan states, plus</string>
     <string name="field_keys">Homewind fan · minus plus</string>
     <string name="field_keys_description">Minus and plus keys for the fan speed</string>
     <string name="field_mode">Homewind fan · mode</string>
     <string name="field_mode_description">Fan mode; tap to switch Pure, Smart, Hybrid</string>
-    <string name="field_fans_switch">Homewind control</string>
+    <string name="field_fans_switch">Homewind start/stop</string>
     <string name="field_fans_switch_description">Homewind Karoo: play and stop for fan control, one tap; every ride starts with control on</string>
     <string name="field_light_settings">Homewind settings</string>
     <string name="field_light_settings_description">Tap to change mode, cooldown, heart rate range and FTP during a ride (Homewind Karoo or Companion)</string>
@@ -41,7 +41,7 @@
     <string name="action_plus">Homewind +</string>
     <string name="action_minus">Homewind −</string>
     <string name="action_mode">Homewind mode</string>
-    <string name="action_fans">Homewind control: start/stop</string>
+    <string name="action_fans">Homewind start/stop</string>
     <string name="action_shift_up">Shift Up</string>
     <string name="action_shift_down">Shift Down</string>
 </resources>

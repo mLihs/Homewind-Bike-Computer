@@ -1,7 +1,7 @@
 # Homewind Karoo — fan control on the Karoo 3, no Homewind hardware
 
 > **Current state at a glance (2026-12-13; later decisions below override earlier sections):**
-> - **When fans run:** only while a ride is recorded (paused counts). An open Homewind field or the settings screen shows status but never starts the fans. Ride end: cool-down, then off. The "Homewind control" field / bonus action stops them at once; every new ride starts with control on.
+> - **When fans run:** only while a ride is recorded (paused counts). An open Homewind field or the settings screen shows status but never starts the fans. Ride end: cool-down, then off. The "Homewind start/stop" field / bonus action stops them at once; every new ride starts with control on.
 > - **FTP:** from the Karoo profile by default, or a manual value (100..500 W) in the settings. Same for the HR range: "Use from Karoo" or "Manual".
 > - **Hybrid available:** a heart rate sensor and a power meter (or trainer) saved and enabled on the Karoo, switched on in the ride profile, and FTP > 0; silent power during a ride → runs as Smart.
 >
@@ -440,3 +440,4 @@ Field names and titles (Martin, 2026-12-14):
 - The switch field is called **Homewind control** (type id `homewind-fans-switch` unchanged) and is drawn as a play/stop control: ▶ green "Running" (fans are controlled) or "Ready" (control on, starts with the ride), ■ orange "Stopped". The icons are drawn vector shapes. The bonus action is **Homewind control: start/stop** (id `fans_toggle` unchanged); its alerts are "Control started" / "Control stopped: fans off". Behaviour is unchanged: one tap, off at once, on again at every ride start; Homewind Companion: "Needs Homewind firmware".
 - Field header (Martin, 2026-12-14): the title stays bold "Homewind.io"; directly under it a regular line names the mode in use, "Companion Mode" or "Karoo Mode" (`Display.modeLine`). The Apps field has both lines. The label over a field's connection text ("Wi-Fi off", "Offline", …) has both lines where the cell is at least 84 dp high, else only the mode line (`Display.headerLines`). Demo mode: only "Homewind.io". A first version with the full mode name as title ("Homewind Companion", short form in narrow cells) was replaced by this.
 - Note: the field "Homewind fan · control" (minus, mode, speed, plus) keeps its name; it is a different field from "Homewind control".
+- **Final names (Martin, 2026-12-14):** the switch field and its bonus action are **Homewind start/stop** (was "Homewind control" / "Homewind control: start/stop"); the wide field with minus, mode, speed and plus is **Homewind fan control** (was "Homewind fan · control"). Card label of the switch: "Start/stop". Type ids and action ids unchanged, so layouts and button mappings are kept.
