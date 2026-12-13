@@ -130,6 +130,61 @@ class SettingsRulesTest {
         assertEquals(HybridBlock.NONE, SettingsRules.companionHybridBlock(base)) // sensors not reported: the device decides
     }
 
+    // ---- Writes to the device: one after the other, the newest value wins, never stuck -------
+
+    @Test
+    fun tapsWhileARequestRunsEndInOneMoreRequestWithTheLastValue() {
+        val jobs = ArrayDeque<() -> Unit>()
+        val q = LatestQueue { jobs.addLast(it) }
+        val sent = ArrayList<String>()
+        q.submit("range") {
+            sent += "range 85"
+            // While this request is on its way the rider taps + three times and changes the mode.
+            q.submit("range") { sent += "range 90" }
+            q.submit("mode") { sent += "mode smart" }
+            q.submit("range") { sent += "range 95" }
+            q.submit("range") { sent += "range 100" }
+            assertTrue(q.busy)
+        }
+        assertTrue(q.busy)
+        assertEquals(1, jobs.size)
+        jobs.removeFirst()()
+        assertEquals(listOf("range 85", "range 100", "mode smart"), sent) // nothing dropped, nothing sent twice
+        assertFalse(q.busy)
+        assertTrue(jobs.isEmpty())
+        // A failing change does not stop the next one or leave the queue busy.
+        q.submit("a") { error("boom") }
+        q.submit("b") { sent += "b" }
+        jobs.removeFirst()()
+        assertEquals("b", sent.last())
+        assertFalse(q.busy)
+    }
+
+    /** Review: a page that stops must not leave "Sending…" up for ever. */
+    @Test
+    fun aRunnerThatRefusesOrLosesTheWorkDoesNotLeaveTheQueueBusy() {
+        val refused = LatestQueue { throw java.util.concurrent.RejectedExecutionException("shut down") }
+        refused.submit("mode") { }
+        assertFalse(refused.busy)
+
+        // Work that was handed over and then discarded (executor stopped): reset, and the queue works again.
+        val jobs = ArrayDeque<() -> Unit>()
+        val q = LatestQueue { jobs.addLast(it) }
+        val ran = ArrayList<String>()
+        q.submit("mode") { ran += "lost" }
+        assertTrue(q.busy)
+        val discarded = jobs.removeFirst()
+        q.reset()
+        assertFalse(q.busy)
+        q.submit("mode") { ran += "new" }
+        jobs.removeFirst()()
+        assertEquals(listOf("new"), ran)
+        assertFalse(q.busy)
+        discarded() // a cut-off run that wakes up later does nothing
+        assertEquals(listOf("new"), ran)
+        assertFalse(q.busy)
+    }
+
     // ---- Companion: the Karoo sets the device through its API -------------------------------
 
     @Test

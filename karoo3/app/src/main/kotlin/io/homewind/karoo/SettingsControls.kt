@@ -53,7 +53,8 @@ class SettingsControls(
     /** Redraws when something changed (also from plus, minus, mode in a ride). Call about once a second. */
     fun refresh() {
         val v = port.values()
-        val key = listOf(v, if (v == null) port.unknown() else "", port.message(), port.busy(), port.profile(), panel, hrManual, ftpManual)
+        val readOnly = port.readOnly()
+        val key = listOf(v, if (v == null) port.unknown() else "", port.message(), port.busy(), port.profile(), panel, hrManual, ftpManual, readOnly)
         if (key == shown) return
         shown = key
         box.removeAllViews()
@@ -66,6 +67,14 @@ class SettingsControls(
             if (port.companion) box.addView(kit.hint("Settings show here as soon as the device answers."))
             return
         }
+        if (readOnly) {
+            if (panel != Panel.MAIN) {
+                panel = Panel.MAIN
+                onPanel(false)
+            }
+            shownOnly(v)
+            return
+        }
         when (panel) {
             Panel.MAIN -> main(v)
             Panel.HR -> hr(v)
@@ -74,8 +83,18 @@ class SettingsControls(
     }
 
     private fun act(action: () -> Unit) {
-        if (!port.busy()) action()
+        action()
         refresh()
+    }
+
+    /** The values without controls: the Companion page while Homewind Karoo is in use. */
+    private fun shownOnly(v: SettingsPort.Values) {
+        box.addView(kit.warn("Use this mode to change the device. Until then its settings are shown only."), kit.block(10))
+        val mode = v.mode.label + (if (v.runsAs != v.mode) " (runs as ${v.runsAs.label})" else "")
+        box.addView(kit.card("Mode", mode, detailColor = Color.WHITE, onClick = null), kit.block(8))
+        box.addView(kit.card("Cooldown", v.cooldown?.let { FanModeRules.cooldownLabel(it) } ?: "Not reported by the device", detailColor = Color.WHITE, onClick = null), kit.block(8))
+        box.addView(kit.card("Heart rate", "HR min ${v.range.min} · HR max ${v.range.max}", detailColor = Color.WHITE, onClick = null), kit.block(8))
+        box.addView(kit.card("FTP", v.ftp?.let { "$it W" } ?: "Not set", detailColor = Color.WHITE, onClick = null), kit.block(8))
     }
 
     private fun message() {
@@ -150,7 +169,8 @@ class SettingsControls(
                     hrManual = true
                     refresh()
                 } else {
-                    hrManual = false
+                    // The view follows the values: it shows "Use from Karoo" once the copy has happened.
+                    if (port.profile() != null) hrManual = null
                     act { port.hrFromKaroo() }
                 }
             },
@@ -191,7 +211,7 @@ class SettingsControls(
                     if (!port.companion && v.ftpFromKaroo) port.setFtp(v.ftp ?: FanConst.FTP_DEFAULT_W)
                     refresh()
                 } else {
-                    ftpManual = false
+                    if (!port.companion || profileFtp != null) ftpManual = null
                     act { port.ftpFromKaroo() }
                 }
             },

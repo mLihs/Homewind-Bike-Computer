@@ -5,6 +5,7 @@ import io.homewind.karoo.core.CompanionSettings
 import io.homewind.karoo.core.FanMode
 import io.homewind.karoo.core.HomewindState
 import io.homewind.karoo.core.HwPost
+import io.homewind.karoo.core.LatestQueue
 import io.homewind.karoo.core.NetError
 import io.homewind.karoo.core.SetResult
 import io.homewind.karoo.core.SettingsRules
@@ -53,8 +54,11 @@ interface SettingsPort {
     /** Result of the last action: text, and whether it is an error. */
     fun message(): Pair<String, Boolean>?
 
-    /** A change is on its way to the device; further taps wait. */
+    /** A change is on its way to the device. */
     fun busy(): Boolean
+
+    /** Values are shown but cannot be changed here (Companion page while Homewind Karoo is in use). */
+    fun readOnly(): Boolean = false
 
     fun profile(): RiderProfile? = LightRuntime.profile.value
 
@@ -135,10 +139,14 @@ class CompanionPort(context: Context) : SettingsPort {
     @Volatile private var hw: HomewindState? = null
     @Volatile private var why = "Checking…"
     @Volatile private var note: Pair<String, Boolean>? = null
-    @Volatile private var working = false
 
     /** Cool-down the device confirmed in this session; its state API does not report the value. */
     @Volatile private var cooldownSet: Int? = null
+
+    // What is being sent right now. The page shows it with "Sending…", so several quick taps on
+    // + or − add up; when the request is done the page is back to what the device reports.
+    @Volatile private var sendingRange: HrRange? = null
+    @Volatile private var sendingFtp: Int? = null
 
     /** The device answered the last poll. */
     val reachable: Boolean get() = hw != null
@@ -148,36 +156,42 @@ class CompanionPort(context: Context) : SettingsPort {
 
     override val companion = true
 
+    /** While Homewind Karoo is in use the device is only shown: "Use this mode" comes first. */
+    override fun readOnly() = Prefs.lightMode(app).value
+
     override fun values(): SettingsPort.Values? {
         val s = hw ?: return null
         val mode = s.mode ?: return null
         val min = s.hrMin ?: return null
         val max = s.hrMax ?: return null
-        val range = HrRange(min, max)
+        val range = sendingRange ?: HrRange(min, max)
+        val ftp = sendingFtp ?: s.ftpW?.takeIf { it > 0 }
         val profile = LightRuntime.profile.value
         return SettingsPort.Values(
             mode = mode,
             runsAs = s.effective ?: mode,
             cooldown = s.cooldown ?: cooldownSet,
             range = range,
-            ftp = s.ftpW?.takeIf { it > 0 },
+            ftp = ftp,
             hybrid = SettingsRules.companionHybridBlock(s),
             hrFromKaroo = profile != null && HrRange.fromZones(profile.hrZones) == range,
-            ftpFromKaroo = profile != null && FanModeRules.ftpUsed(profile.ftp) != null && FanModeRules.ftpUsed(profile.ftp) == s.ftpW,
+            ftpFromKaroo = profile != null && FanModeRules.ftpUsed(profile.ftp) != null && FanModeRules.ftpUsed(profile.ftp) == ftp,
         )
     }
 
     override fun unknown() = why
-    override fun message() = if (working) "Sending…" to false else note
-    override fun busy() = working
+    override fun message() = if (writes.busy) "Sending…" to false else note
+    override fun busy() = writes.busy
 
     override fun start() {
         HomewindRuntime.attach(app) // Wi-Fi state for the error texts
         if (io != null) return
+        note = null
         io = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "homewind-companion-settings").apply { isDaemon = true } }
             .also { it.scheduleWithFixedDelay({ runCatching { poll() } }, 0, POLL_MS, TimeUnit.MILLISECONDS) }
     }
 
+    /** Ends the polling. A change that is on its way is still sent: writes run on their own thread. */
     override fun stop() {
         io?.shutdownNow()
         io = null
@@ -207,15 +221,17 @@ class CompanionPort(context: Context) : SettingsPort {
         }
     }
 
-    /** Sends one change, then reads the state again, so the page shows what the device really has. */
-    private fun send(action: (CompanionSettings, String) -> SetResult) {
-        val exec = io ?: return
-        if (working) return
-        working = true
-        exec.execute {
+    /**
+     * Sends one change, then reads the state again, so the page shows what the device really has.
+     * Changes run one after the other; of several to the same thing ([key]) that wait, only the
+     * newest is sent.
+     */
+    private fun send(key: String, action: (CompanionSettings) -> SetResult) {
+        if (readOnly()) return
+        writes.submit(key) {
             try {
                 val host = Prefs.host(app)
-                val result = if (host == null) SetResult.Failed("No device set up") else action(CompanionSettings(HwPost { path, query -> HomewindHttp.post(host, path, *query.toTypedArray()) }), host)
+                val result = if (host == null) SetResult.Failed("No device set up") else action(CompanionSettings(HwPost { path, query -> HomewindHttp.post(host, path, *query.toTypedArray()) }))
                 note = when (result) {
                     is SetResult.Ok -> result.note.takeIf { it.isNotEmpty() }?.let { it to false }
                     is SetResult.Failed -> result.message to true
@@ -224,29 +240,51 @@ class CompanionPort(context: Context) : SettingsPort {
                 HomewindRuntime.refreshSoon() // the ride fields follow without waiting for their next poll
             } catch (e: Exception) {
                 note = "Change failed" to true
-            } finally {
-                working = false
             }
         }
     }
 
     private fun current(): HrRange? = hw?.let { s -> if (s.hrMin != null && s.hrMax != null) HrRange(s.hrMin, s.hrMax) else null }
 
-    override fun setMode(mode: FanMode) = send { c, _ -> c.setMode(mode) }
+    override fun setMode(mode: FanMode) = send("mode") { it.setMode(mode) }
 
-    override fun setCooldown(cooldown: Int) = send { c, _ -> c.setCooldown(cooldown).also { if (it is SetResult.Ok) cooldownSet = cooldown } }
+    override fun setCooldown(cooldown: Int) = send("cooldown") { c -> c.setCooldown(cooldown).also { if (it is SetResult.Ok) cooldownSet = cooldown } }
 
-    override fun setRange(range: HrRange) = send { c, _ -> c.setRange(range, current()) }
+    override fun setRange(range: HrRange) {
+        if (readOnly()) return
+        sendingRange = range
+        send("range") { c ->
+            // Shown until the device was read again; a newer tap has put its own value there meanwhile.
+            try { c.setRange(range, current()) } finally { clearLater { if (sendingRange == range) sendingRange = null } }
+        }
+    }
 
-    override fun setFtp(ftp: Int) = send { c, _ -> c.setFtp(ftp) }
+    override fun setFtp(ftp: Int) {
+        if (readOnly()) return
+        sendingFtp = ftp
+        send("ftp") { c ->
+            try { c.setFtp(ftp) } finally { clearLater { if (sendingFtp == ftp) sendingFtp = null } }
+        }
+    }
 
-    override fun hrFromKaroo() = send { c, _ -> c.hrFromKaroo(LightRuntime.profile.value?.hrZones, current()) }
+    /** Runs [clear] after the state was read again (the poll at the end of the running change). */
+    private fun clearLater(clear: () -> Unit) {
+        writes.submit("clear-" + System.nanoTime()) { clear() }
+    }
 
-    override fun ftpFromKaroo() = send { c, _ ->
+    override fun hrFromKaroo() = send("range") { it.hrFromKaroo(LightRuntime.profile.value?.hrZones, current()) }
+
+    override fun ftpFromKaroo() = send("ftp") { c ->
         val p = LightRuntime.profile.value
         c.ftpFromKaroo(p?.ftp, profileRead = p != null)
     }
 
+    /** One thread for the writes of all pages; it is never stopped, so closing a page loses no change. */
+    private val writes = LatestQueue { work -> WRITER.execute { work() } }
+
+    private companion object {
+        val WRITER: java.util.concurrent.ExecutorService =
+            Executors.newSingleThreadExecutor { r -> Thread(r, "homewind-companion-write").apply { isDaemon = true } }
     private companion object {
         const val POLL_MS = 2_000L
     }
