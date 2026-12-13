@@ -122,16 +122,22 @@ class SettingsControls(
             ),
         )
         if (blocked) {
-            val fix = when (v.hybrid) {
-                HybridBlock.NO_HR_SENSOR -> if (port.companion) "Pair a heart rate sensor with the device." else "Pair a heart rate sensor with the Karoo."
-                HybridBlock.NO_POWER_SOURCE -> if (port.companion) "Pair a power sensor or trainer with the device." else "Pair a power meter or trainer with the Karoo."
+            val why = when (v.hybrid) {
+                HybridBlock.NO_HR_SENSOR ->
+                    if (port.companion) "No heart rate sensor. Pair one with the device."
+                    else "No heart rate sensor saved on the Karoo. Add it in the Karoo sensor settings."
+                HybridBlock.NO_POWER_SOURCE ->
+                    if (port.companion) "No power sensor. Pair a power sensor or trainer with the device."
+                    else "No power meter saved on the Karoo. Add a power meter or trainer in the Karoo sensor settings."
                 HybridBlock.NO_FTP -> "Set FTP below or in your Karoo profile."
-                HybridBlock.HR_SPAN_TOO_SMALL -> "Set HR min and HR max at least 30 bpm apart."
+                HybridBlock.HR_SPAN_TOO_SMALL -> "HR range under 30 bpm. Set HR min and HR max at least 30 bpm apart."
                 HybridBlock.NONE -> ""
             }
-            box.addView(kit.warn("Hybrid not available: ${v.hybrid.text}. $fix" + (if (v.mode == FanMode.HYBRID) " Runs as ${v.runsAs.label}." else "")))
+            box.addView(kit.warn("Hybrid not available: $why" + (if (v.mode == FanMode.HYBRID) " Runs as ${v.runsAs.label}." else "")))
         } else if (v.runsAs != v.mode) {
             box.addView(kit.warn("Runs as ${v.runsAs.label} right now: no power data."))
+        } else if (!port.companion && v.mode == FanMode.HYBRID) {
+            box.addView(kit.hint("In a ride Hybrid runs as Smart while the power meter does not deliver."))
         }
 
         box.addView(kit.heading("Cooldown"))

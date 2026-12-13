@@ -68,6 +68,54 @@ class FanRulesTest {
         assertEquals(HybridBlock.NONE, FanModeRules.hybridBlock(HrRange(110, 170), FanModeRules.ftpChoice(280, 0), true, true))
     }
 
+    /** Bug on beta.98: outside a ride nothing streams, and Hybrid said "No heart rate sensor". */
+    @Test
+    fun hybridAsksForSavedSensorsNotForConnectedOnes() {
+        val strap = SavedSensor("HRM-Dual", enabled = true, hr = true)
+        val meter = SavedSensor("Assioma", enabled = true, power = true, cadence = true)
+        val trainer = SavedSensor("NEO 2T", enabled = true, power = true)
+        val wide = HrRange(110, 170)
+        fun block(saved: List<SavedSensor>?, ftp: Int? = 250, hrStreams: Boolean = false, powerStreams: Boolean = false) = FanModeRules.hybridBlock(
+            wide, ftp, SavedSensors.configured(saved, SensorKind.HR, hrStreams), SavedSensors.configured(saved, SensorKind.POWER, powerStreams),
+        )
+        // Saved and enabled is enough; nothing streams outside a ride.
+        assertEquals(HybridBlock.NONE, block(listOf(strap, meter)))
+        assertEquals(HybridBlock.NONE, block(listOf(strap, trainer))) // a trainer is a power source
+        // Nothing saved for one of them.
+        assertEquals(HybridBlock.NO_HR_SENSOR, block(listOf(meter)))
+        assertEquals(HybridBlock.NO_POWER_SOURCE, block(listOf(strap)))
+        assertEquals(HybridBlock.NO_HR_SENSOR, block(emptyList()))
+        // A sensor that is switched off in the Karoo's list does not count.
+        assertEquals(HybridBlock.NO_HR_SENSOR, block(listOf(strap.copy(enabled = false), meter)))
+        assertEquals(HybridBlock.NO_POWER_SOURCE, block(listOf(strap, meter.copy(enabled = false))))
+        assertEquals(HybridBlock.NONE, block(listOf(strap, meter.copy(enabled = false), trainer)))
+        // FTP 0 or none blocks, whatever is saved.
+        assertEquals(HybridBlock.NO_FTP, block(listOf(strap, meter), ftp = 0))
+        assertEquals(HybridBlock.NO_FTP, block(listOf(strap, meter), ftp = null))
+        // A source that delivers right now counts even if the list does not name it.
+        assertEquals(HybridBlock.NONE, block(listOf(meter), hrStreams = true))
+        assertEquals(HybridBlock.NONE, block(listOf(strap), powerStreams = true))
+        // The Karoo's list is not known yet: not checked.
+        assertEquals(HybridBlock.NONE, block(null))
+
+        assertEquals(listOf("HRM-Dual"), SavedSensors.names(listOf(strap, meter), SensorKind.HR))
+        assertEquals(listOf("Assioma"), SavedSensors.names(listOf(strap, meter, trainer.copy(enabled = false)), SensorKind.POWER))
+        assertEquals(listOf("Assioma"), SavedSensors.names(listOf(strap, meter), SensorKind.CADENCE))
+        assertNull(SavedSensors.names(null, SensorKind.HR))
+    }
+
+    @Test
+    fun sensorLinesOfTheKarooPage() {
+        val strap = SavedSensor("HRM-Dual", enabled = true, hr = true)
+        val saved = listOf(strap, SavedSensor("", enabled = true, power = true))
+        assertEquals("HRM-Dual · saved" to false, SavedSensors.row(saved, SensorKind.HR, streaming = false))
+        assertEquals("HRM-Dual · connected" to false, SavedSensors.row(saved, SensorKind.HR, streaming = true))
+        assertEquals("Sensor · saved" to false, SavedSensors.row(saved, SensorKind.POWER, streaming = false))
+        assertEquals("none saved – add it in the Karoo sensor settings" to true, SavedSensors.row(listOf(strap), SensorKind.POWER, streaming = false))
+        assertEquals("connected" to false, SavedSensors.row(listOf(strap), SensorKind.POWER, streaming = true))
+        assertEquals("Reading the Karoo's sensors…" to false, SavedSensors.row(null, SensorKind.HR, streaming = false))
+    }
+
     @Test
     fun hybridIsSkippedWhileBlocked() {
         val wide = HrRange(110, 170)

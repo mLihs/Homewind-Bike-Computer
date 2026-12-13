@@ -63,6 +63,7 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
 
     fun start() {
         port.start()
+        if (karoo && full) LightRuntime.watchSensors(holdKey)
         hold()
         // Virtual Shifting stays up while the pages behind the start screen are open (as in 1.6.2, one screen).
         if (full) {
@@ -83,6 +84,7 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         tick?.let { scroll.removeCallbacks(it) }
         tick = null
         port.stop()
+        if (karoo && full) LightRuntime.unwatchSensors(holdKey)
         if (full) ShiftRuntime.release(holdKey)
         if (held) HomewindRuntime.release(holdKey)
         held = false
@@ -200,10 +202,20 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         val (brand, entries) = FanStore.entries(activity)
         val engine = f.light && inUse()
         val dots = if (engine) f.hw.fans else emptyList()
-        val key = listOf(brand, entries, engine, dots)
+        val sensorRows = LightRuntime.sensorRows()
+        val key = listOf(brand, entries, engine, dots, sensorRows)
         if (key == footShown) return
         footShown = key
         foot.removeAllViews()
+        // The Karoo's own sensors, read-only: what Hybrid's preconditions are judged by.
+        foot.addView(kit.heading("Sensors"))
+        for ((kind, text, missing) in sensorRows) {
+            foot.addView(
+                kit.card(kind.label, text, detailColor = if (missing) ViewKit.ORANGE else Color.WHITE, dot = if (missing) ViewKit.ORANGE else if (text.endsWith("connected")) ViewKit.GREEN else ViewKit.BADGE_GREY, onClick = null),
+                kit.block(8),
+            )
+        }
+        foot.addView(kit.hint("Sensors are added in the Karoo's sensor settings. Hybrid needs a saved heart rate sensor and power meter (or trainer); they connect when you ride."))
         foot.addView(kit.heading("Fans"))
         val set = entries.withIndex().filter { it.value != null }
         if (set.isEmpty()) {
