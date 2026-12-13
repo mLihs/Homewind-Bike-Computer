@@ -182,7 +182,10 @@ class LightEngine(
                         false
                     }
                     // Only the newest OFF counts: an ON queued meanwhile leaves the fans possibly running.
-                    if (!s.command.on && ok && s.seq == lastQueuedSeq) offConfirmed = true
+                    // Under the engine lock: an ON that the tick queues at this moment must win.
+                    synchronized(lock) {
+                        if (!s.command.on && ok && s.seq == lastQueuedSeq && unsent?.on != true) offConfirmed = true
+                    }
                 }
             }
         }

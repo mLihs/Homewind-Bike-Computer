@@ -213,6 +213,41 @@ class CloudLoginTest {
         assertTrue(cloud.urls.all { it.startsWith("https://") })
     }
 
+    /** Review: the redirects after the login are followed inside Xiaomi's domains only. */
+    @Test
+    fun xiaomiRedirectsOutsideXiaomiAreRefused() {
+        fun loggedInUpToRedirects(cloud: FakeCloud): XiaomiCloud {
+            val x = XiaomiCloud(cloud)
+            x.start().getOrThrow()
+            while (true) {
+                val (r, err) = x.pollLogin()
+                if (r == XiaomiCloud.Poll.PENDING) continue
+                assertEquals(err, XiaomiCloud.Poll.DONE, r)
+                return x
+            }
+        }
+        for (target in listOf("https://sts.example.org/steal?x=1", "https://mi.com.example.org/sts2", "https://notmi.com/sts2", "https://xiaomi.com@example.org/sts2")) {
+            val cloud = FakeCloud().apply { stsRedirect = target }
+            val x = loggedInUpToRedirects(cloud)
+            val err = x.fetchServiceToken()
+            assertTrue("$target: $err", err != null && (err.contains("refused") || err.contains("unusable")))
+            assertFalse(x.loggedIn)
+            assertTrue(cloud.urls.none { it.contains("example.org") || it.contains("notmi.com") }) // never asked, no cookie sent there
+        }
+        // The first address of the chain is checked the same way.
+        val cloud = FakeCloud().apply { location = "https://sts.example.org/sts?d=wb_1" }
+        val err = loggedInUpToRedirects(cloud).fetchServiceToken()
+        assertTrue(err, err!!.contains("refused"))
+        assertTrue(cloud.urls.none { it.contains("example.org") })
+
+        assertTrue(CloudUrl.isHttpsIn("https://sts.api.io.mi.com/sts", XiaomiCloud.REDIRECT_DOMAINS))
+        assertTrue(CloudUrl.isHttpsIn("https://account.xiaomi.com/x", XiaomiCloud.REDIRECT_DOMAINS))
+        assertTrue(CloudUrl.isHttpsIn("https://MI.com/x", XiaomiCloud.REDIRECT_DOMAINS))
+        assertFalse(CloudUrl.isHttpsIn("http://account.xiaomi.com/x", XiaomiCloud.REDIRECT_DOMAINS))
+        assertFalse(CloudUrl.isHttpsIn("https://xiaomi.com.evil.net/x", XiaomiCloud.REDIRECT_DOMAINS))
+        assertFalse(CloudUrl.isHttpsIn("https://evilxiaomi.com/x", XiaomiCloud.REDIRECT_DOMAINS))
+    }
+
     @Test
     fun xiaomiLoginAnswersWithoutUsableQrAreRefused() {
         for (answer in listOf(

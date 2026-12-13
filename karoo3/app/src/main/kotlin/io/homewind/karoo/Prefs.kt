@@ -121,7 +121,8 @@ object Prefs {
     fun lightMode(context: Context): StateFlow<Boolean> = lightFlow(context).asStateFlow()
 
     fun setLightMode(context: Context, on: Boolean) {
-        prefs(context).edit().putBoolean(KEY_LIGHT, on).apply()
+        // commit: the mode decides who controls the fans; it must not be lost with a process kill right after the switch.
+        prefs(context).edit().putBoolean(KEY_LIGHT, on).commit()
         lightFlow(context).value = on
     }
 

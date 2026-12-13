@@ -65,6 +65,13 @@ object CloudUrl {
 
     fun isHttps(url: String): Boolean = url.startsWith("https://") && host(url) != null
 
+    /** HTTPS, and the host is one of [domains] or a subdomain of one. */
+    fun isHttpsIn(url: String, domains: List<String>): Boolean {
+        if (!isHttps(url)) return false
+        val h = host(url)?.trimEnd('.') ?: return false
+        return domains.any { h == it || h.endsWith(".$it") }
+    }
+
     /** Resolves a `Location` header against the URL it came from. */
     fun resolve(base: String, location: String): String {
         val loc = location.substringBefore('#')

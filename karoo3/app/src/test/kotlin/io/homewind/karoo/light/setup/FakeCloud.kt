@@ -20,6 +20,9 @@ class FakeCloud : CloudHttp {
     /** What the long poll does before the login arrives; null = never scanned. */
     var lpScript: List<String>? = listOf("502", "hang", "empty")
     var location = LOCATION
+
+    /** The first hop after the login answers with this redirect instead of the usual one. */
+    var stsRedirect: String? = null
     var dysonAccountStatus = "ACTIVE"
     val apiCalls = ArrayList<String>()
     val dysonCalls = ArrayList<String>()
@@ -119,7 +122,7 @@ class FakeCloud : CloudHttp {
             if (header(req, "Content-Type") != "application/x-www-form-urlencoded") problems += "sts without the content-type header"
             return reply(
                 302, "",
-                "Location" to "/sts2?step=2&x=1%2F2",
+                "Location" to (stsRedirect ?: "/sts2?step=2&x=1%2F2"),
                 "Set-Cookie" to "hop1=h1value; Domain=.mi.com; Path=/",
                 "Set-Cookie" to "old=EXPIRED; Domain=mi.com; Path=/; Expires=Thu, 01-Dec-1994 16:00:00 GMT",
                 "Set-Cookie" to "gone=1; Domain=mi.com; Max-Age=0",

@@ -403,3 +403,11 @@ Implementation and what was decided differently:
 - **Rider profile in both modes:** the `UserProfile` consumer is registered whenever the Karoo service is connected, not only while the Homewind Karoo engine runs; "Use from Karoo" for a Companion needs it. This is the one thing that now also runs in Companion mode.
 - **Name clash:** the OpenBikeControl controller that MyWhoosh lists is also called "Homewind Karoo" (Virtual Shifting, existing). The start screen says "the controller named Homewind Karoo"; renaming the controller would break existing pairings and was not done.
 - Not verified on a Karoo: all screens of this round are compiled by CI only; the rules above are unit-tested.
+
+Review of the whole branch, 2026-12-13 (changes to the notes above):
+
+- **Owed OFF and a device that takes over** (deviation 17): the first forced OFF always goes out to the fans the Karoo engine drove, also when the Homewind Companion is already connected (it may not drive the same fans). Only the retries stop then.
+- **Owed OFF and an engine start:** the engine takes over the fans of the list it starts with; fans of the owed list it does not drive (removed meanwhile, or no usable fan at all) keep their owed OFF, and without a driver the `light_engine_active` flag stays set until that OFF is through.
+- "OFF confirmed" is decided under the engine lock, so an ON queued at the same moment wins. At a ride state the switch is updated before the recording flag. The mode is written with `commit()`.
+- Fan Setup: token, credential, code and password fields are not written into the saved instance state.
+- Xiaomi login: redirects are followed only to `xiaomi.com` / `mi.com` and their subdomains over HTTPS; anything else ends the login with an error.

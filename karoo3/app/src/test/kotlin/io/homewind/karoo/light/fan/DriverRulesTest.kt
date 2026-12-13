@@ -87,4 +87,18 @@ class DriverRulesTest {
         assertFalse("set end" in log)
         apply.join(3000)
     }
+
+    /** Review: an OFF still owed when the engine starts goes on for the fans the new list does not drive. */
+    @Test
+    fun owedOffIsKeptForFansTheNewEngineDoesNotDrive() {
+        val a = FanConfig("A", "m", "192.168.1.10", "k".repeat(32), id = "1")
+        val b = FanConfig("B", "m", "192.168.1.11", "l".repeat(32), id = "2")
+        // B was removed between the stop and the next start: its OFF stays owed, A is the engine's.
+        assertEquals(listOf(null, b), FanDrivers.removed(FanBrand.XIAOMI, listOf(a, b), FanBrand.XIAOMI, listOf(a, null)))
+        // No usable fan in the new list (all removed, or the keys could not be read): all stay owed.
+        assertEquals(listOf(a, b), FanDrivers.removed(FanBrand.XIAOMI, listOf(a, b), FanBrand.XIAOMI, emptyList()))
+        assertEquals(listOf(a, b), FanDrivers.removed(FanBrand.XIAOMI, listOf(a, b), FanBrand.XIAOMI, listOf(a.copy(key = ""), b.copy(key = ""))))
+        // Same list: nothing is left over, the engine reconciles its own fans.
+        assertEquals(listOf(null, null), FanDrivers.removed(FanBrand.XIAOMI, listOf(a, b), FanBrand.XIAOMI, listOf(a, b)))
+    }
 }

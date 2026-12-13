@@ -34,8 +34,12 @@ class LightEngineTest {
         @Volatile var retries = 0
         @Volatile var stopped = false
 
+        /** How long a fan takes to answer. */
+        @Volatile var delayMs = 0L
+
         override suspend fun apply(targetPct: Int, on: Boolean, force: Boolean): Boolean {
             calls += Call(on, if (on) targetPct else 0, force)
+            if (delayMs > 0) kotlinx.coroutines.delay(delayMs)
             if (ack) dots.value = dots.value.map { if (it == FanDot.EMPTY) it else if (on) FanDot.ON else FanDot.OFF }
             return ack
         }
@@ -639,6 +643,34 @@ class LightEngineTest {
         var asked = 0
         assertFalse(FanOff.send(taken, windowMs = 5_000, retryMs = 10) { ++asked >= 2 })
         assertEquals(2, taken.calls.size) // the first OFF always goes out; then it stops when a device took over
+
+        // Review: a device that is already connected when the OFF is due does not spare the fans their one forced OFF.
+        val already = FakeDriver().apply { ack = false }
+        assertFalse(FanOff.send(already, windowMs = 5_000, retryMs = 10) { true })
+        assertEquals(listOf(FakeDriver.Call(false, 0, true)), already.calls.toList())
+        val answered = FakeDriver()
+        assertTrue(FanOff.send(answered, windowMs = 5_000, retryMs = 10) { true })
+        assertEquals(1, answered.calls.size)
+    }
+
+    /** Review: an ON the tick has queued while an OFF was on its way must leave the fans "maybe on". */
+    @Test
+    fun anOffAcknowledgedWhileAnOnWaitsForWifiDoesNotCountAsOff() {
+        sensors.hr(150)
+        tick(6)
+        assertTrue(engine.fansMaybeOn)
+        // HR lost: OFF goes out; the driver answers slowly.
+        driver.delayMs = 1_500
+        sensors.hr(null)
+        tick(8)
+        // Meanwhile Wi-Fi drops and the heart rate is back: the ON is queued but cannot be sent.
+        wifi = false
+        sensors.hr(150)
+        tick(8)
+        driver.delayMs = 0
+        assertEquals(FakeDriver.Call(false, 0, false).on, driver.last!!.on) // the OFF is the last command that left
+        Thread.sleep(1_800) // the slow OFF is acknowledged now
+        assertTrue(engine.fansMaybeOn)
     }
 
     @Test
