@@ -197,6 +197,8 @@ class CompanionPort(context: Context) : SettingsPort {
         io = null
     }
 
+    /** One at a time (polling thread and writer thread): a slower, older read can never replace a newer one. */
+    @Synchronized
     private fun poll() {
         val host = Prefs.host(app)
         if (host == null) {
@@ -226,10 +228,12 @@ class CompanionPort(context: Context) : SettingsPort {
      * Changes run one after the other; of several to the same thing ([key]) that wait, only the
      * newest is sent.
      */
-    private fun send(key: String, action: (CompanionSettings) -> SetResult) {
+    private fun send(key: String, after: () -> Unit = {}, action: (CompanionSettings) -> SetResult) {
         if (readOnly()) return
         writes.submit(key) {
             try {
+                // Checked again when its turn comes: after "Use this mode" on the Karoo page nothing goes to the device.
+                if (readOnly()) return@submit
                 val host = Prefs.host(app)
                 val result = if (host == null) SetResult.Failed("No device set up") else action(CompanionSettings(HwPost { path, query -> HomewindHttp.post(host, path, *query.toTypedArray()) }))
                 note = when (result) {
@@ -240,6 +244,8 @@ class CompanionPort(context: Context) : SettingsPort {
                 HomewindRuntime.refreshSoon() // the ride fields follow without waiting for their next poll
             } catch (e: Exception) {
                 note = "Change failed" to true
+            } finally {
+                after() // the device was read again (or the change did not go out)
             }
         }
     }
@@ -252,31 +258,49 @@ class CompanionPort(context: Context) : SettingsPort {
 
     override fun setRange(range: HrRange) {
         if (readOnly()) return
+        // The value stays up until the change of this very tap is through; a newer tap (also back to
+        // the same value) replaces this change in the queue and clears after its own.
+        val tap = taps.incrementAndGet()
+        rangeTap = tap
         sendingRange = range
-        send("range") { c ->
-            // Shown until the device was read again; a newer tap has put its own value there meanwhile.
-            try { c.setRange(range, current()) } finally { clearLater { if (sendingRange == range) sendingRange = null } }
-        }
+        send("range", after = { if (rangeTap == tap) sendingRange = null }) { c -> c.setRange(range, current()) }
     }
 
     override fun setFtp(ftp: Int) {
         if (readOnly()) return
+        val tap = taps.incrementAndGet()
+        ftpTap = tap
         sendingFtp = ftp
-        send("ftp") { c ->
-            try { c.setFtp(ftp) } finally { clearLater { if (sendingFtp == ftp) sendingFtp = null } }
+        send("ftp", after = { if (ftpTap == tap) sendingFtp = null }) { c -> c.setFtp(ftp) }
+    }
+
+    private val taps = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var rangeTap = 0
+    @Volatile private var ftpTap = 0
+
+    /** "Use from Karoo" replaces a waiting manual value: that one is no longer shown as on its way. */
+    private fun dropSending(range: Boolean) {
+        val tap = taps.incrementAndGet()
+        if (range) {
+            rangeTap = tap
+            sendingRange = null
+        } else {
+            ftpTap = tap
+            sendingFtp = null
         }
     }
 
-    /** Runs [clear] after the state was read again (the poll at the end of the running change). */
-    private fun clearLater(clear: () -> Unit) {
-        writes.submit("clear-" + System.nanoTime()) { clear() }
+    override fun hrFromKaroo() {
+        dropSending(range = true)
+        send("range") { it.hrFromKaroo(LightRuntime.profile.value?.hrZones, current()) }
     }
 
-    override fun hrFromKaroo() = send("range") { it.hrFromKaroo(LightRuntime.profile.value?.hrZones, current()) }
-
-    override fun ftpFromKaroo() = send("ftp") { c ->
-        val p = LightRuntime.profile.value
-        c.ftpFromKaroo(p?.ftp, profileRead = p != null)
+    override fun ftpFromKaroo() {
+        dropSending(range = false)
+        send("ftp") { c ->
+            val p = LightRuntime.profile.value
+            c.ftpFromKaroo(p?.ftp, profileRead = p != null)
+        }
     }
 
     /** One thread for the writes of all pages; it is never stopped, so closing a page loses no change. */
