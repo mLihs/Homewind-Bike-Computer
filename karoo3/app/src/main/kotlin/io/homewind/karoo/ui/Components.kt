@@ -59,6 +59,8 @@ internal fun Card(
     modifier: GlanceModifier = GlanceModifier,
     bottom: Dp = 4.dp,
     config: ViewConfig? = null,
+    /** A regular (not bold) line right under the title, e.g. the mode in use. */
+    subtitle: String? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -74,6 +76,9 @@ internal fun Card(
                 Icon(icon, iconColor)
                 Spacer(GlanceModifier.defaultWeight())
                 Text(titleText, style = bold(titleSp, TextAlign.End).copy(color = ColorProvider(titleColor)), maxLines = 1)
+            }
+            if (subtitle != null) {
+                Text(subtitle, style = small(TextAlign.End), maxLines = 1, modifier = GlanceModifier.fillMaxWidth())
             }
             Spacer(GlanceModifier.defaultWeight())
             content()
@@ -126,7 +131,7 @@ internal fun fitSp(context: Context, text: String, widthPx: Float, maxSp: Int, m
 @Composable
 internal fun LinkBlock(state: HomewindRuntime.FieldState) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(modeLabel(), style = small(), maxLines = 1)
+        ModeHeader()
         Text(
             text = Display.linkText(state.link),
             style = bold(18),
@@ -155,7 +160,7 @@ internal fun Waiting() = Message("…")
 @Composable
 internal fun Message(text: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(modeLabel(), style = small(), maxLines = 1)
+        ModeHeader()
         Text(text, style = bold(18), maxLines = 1)
     }
 }
@@ -235,41 +240,38 @@ internal val LocalTapsEnabled = staticCompositionLocalOf { true }
 internal fun GlanceModifier.tap(action: Action): GlanceModifier =
     if (LocalTapsEnabled.current) clickable(action) else this
 
-/** Width of the field's cell in px; 0 = not known. For texts that have a short form for narrow cells. */
-internal val LocalFieldWidthPx = staticCompositionLocalOf { 0 }
+/** Height of the field's cell in px; 0 = not known. */
+internal val LocalFieldHeightPx = staticCompositionLocalOf { 0 }
 
-/** Field content with taps on (ride) or off (preview); [widthPx]: the cell's width. */
+/** Field content with taps on (ride) or off (preview); [heightPx]: the cell's height. */
 @Composable
-internal fun Taps(enabled: Boolean, widthPx: Int = 0, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalTapsEnabled provides enabled, LocalFieldWidthPx provides widthPx) { content() }
+internal fun Taps(enabled: Boolean, heightPx: Int = 0, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalTapsEnabled provides enabled, LocalFieldHeightPx provides heightPx) { content() }
+}
+
+/** The mode in use as the regular line under a field's title: "Companion Mode" or "Karoo Mode"; null in demo mode. */
+@Composable
+internal fun modeLine(): String? {
+    val context = LocalContext.current
+    return Display.modeLine(Prefs.lightMode(context).value, Prefs.demoMode(context).value)
 }
 
 /**
- * Small label of a field: the mode in use, "Homewind Companion" or "Homewind Karoo" where the
- * cell is wide enough at the label's 12 sp, else "Companion" / "Karoo".
+ * Header over a field's connection text: bold "Homewind.io" and under it the regular mode line;
+ * in a low cell only the mode line. Call inside a Column.
  */
 @Composable
-internal fun modeLabel(): String {
+internal fun ModeHeader() {
     val context = LocalContext.current
-    val width = LocalFieldWidthPx.current
-    return Display.modeName(Prefs.lightMode(context).value, Prefs.demoMode(context).value) { name ->
-        width <= 0 || textWidthPx(context, name, 12, bold = false) * 1.06f <= width - 16 * context.resources.displayMetrics.density
+    val heightDp = LocalFieldHeightPx.current / context.resources.displayMetrics.density
+    val lines = Display.headerLines(Prefs.lightMode(context).value, Prefs.demoMode(context).value, roomForTwo = heightDp >= TWO_LINE_HEADER_DP)
+    for (line in lines) {
+        Text(line, style = if (line == Display.BRAND) bold(12) else small(), maxLines = 1)
     }
 }
 
-/** Card title for the mode in use: the full name while it fits at 12 sp or more, else the short one. */
-internal fun modeTitle(context: Context, config: ViewConfig, karoo: Boolean): String {
-    val d = context.resources.displayMetrics.density
-    val room = config.viewSize.first - (16 + 18 + 6) * d
-    return Display.modeName(karoo) { name -> textWidthPx(context, name.uppercase(), 12, bold = true) * 1.06f <= room }
-}
-
-private fun textWidthPx(context: Context, text: String, sp: Int, bold: Boolean): Float {
-    val paint = Paint().apply { typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT }
-    @Suppress("DEPRECATION") // scaledDensity: sp to px on the Karoo's Android 12
-    paint.textSize = sp * context.resources.displayMetrics.scaledDensity
-    return paint.measureText(text)
-}
+/** From this cell height on the header has two lines (title, mode) over the 18 sp connection text. */
+private const val TWO_LINE_HEADER_DP = 84
 
 /** Coloured background with rounded corners (Glance cornerRadius, Android 12+; Karoo 3 runs Android 12). */
 @Composable

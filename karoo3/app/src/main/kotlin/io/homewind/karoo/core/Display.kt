@@ -26,22 +26,23 @@ object Display {
         Link.NO_HR -> "No HR"
     }
 
-    const val COMPANION = "Homewind Companion"
-    const val KAROO = "Homewind Karoo"
+    /** Bold title of a field's header. */
+    const val BRAND = "Homewind.io"
+
+    /** The line under the title: the mode in use. Demo mode is neither, so there is none. */
+    fun modeLine(karoo: Boolean, demo: Boolean = false): String? = when {
+        demo -> null
+        karoo -> "Karoo Mode"
+        else -> "Companion Mode"
+    }
 
     /**
-     * The name a field shows for the mode in use: the full name where it [fits] the cell, else the
-     * short one ("Companion", "Karoo"), so nothing is cut in a half or third width cell. Demo mode
-     * belongs to neither: "Homewind".
+     * Header over a field's connection text: the title and the mode line where the cell is high
+     * enough for both ([roomForTwo]), else only the mode line. Demo: only the title.
      */
-    fun modeName(karoo: Boolean, demo: Boolean = false, fits: (String) -> Boolean): String {
-        if (demo) return "Homewind"
-        val full = if (karoo) KAROO else COMPANION
-        return when {
-            fits(full) -> full
-            karoo -> "Karoo"
-            else -> "Companion"
-        }
+    fun headerLines(karoo: Boolean, demo: Boolean, roomForTwo: Boolean): List<String> {
+        val mode = modeLine(karoo, demo) ?: return listOf(BRAND)
+        return if (roomForTwo) listOf(BRAND, mode) else listOf(mode)
     }
 
     /** Text of the fields that only exist with a Homewind device (apps, sensors, speed) while Homewind Light runs. */

@@ -141,7 +141,7 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
         state: HomewindRuntime.FieldState,
     ): Boolean {
         return try {
-            val result = glance.compose(context, DpSize.Unspecified) { Taps(!config.preview, config.viewSize.first) {
+            val result = glance.compose(context, DpSize.Unspecified) { Taps(!config.preview, config.viewSize.second) {
                 // Wi-Fi off (the Karoo turns it off at ride start): a tap opens [WifiActivity], the same way the Apps field opens the QR code.
                 val base = GlanceModifier.fillMaxSize()
                 Rounded(BACKGROUND, if (state.link == Link.WIFI_OFF) base.tap(actionStartActivity<WifiActivity>()) else base) {

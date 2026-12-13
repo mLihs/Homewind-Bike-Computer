@@ -110,14 +110,16 @@ class SettingsRulesTest {
     }
 
     @Test
-    fun fieldsNameTheModeInUseAndShortenItInNarrowCells() {
-        val wide: (String) -> Boolean = { true }
-        val narrow: (String) -> Boolean = { it.length <= 10 } // a half or third width cell
-        assertEquals("Homewind Companion", Display.modeName(karoo = false, fits = wide))
-        assertEquals("Homewind Karoo", Display.modeName(karoo = true, fits = wide))
-        assertEquals("Companion", Display.modeName(karoo = false, fits = narrow))
-        assertEquals("Karoo", Display.modeName(karoo = true, fits = narrow))
-        assertEquals("Homewind", Display.modeName(karoo = true, demo = true, fits = wide)) // demo is neither mode
+    fun fieldHeaderIsTheTitleWithTheModeLineUnderIt() {
+        assertEquals("Companion Mode", Display.modeLine(karoo = false))
+        assertEquals("Karoo Mode", Display.modeLine(karoo = true))
+        assertEquals(null, Display.modeLine(karoo = true, demo = true)) // demo is neither mode
+        // Over a field's connection text: both lines where the cell is high enough, else only the mode.
+        assertEquals(listOf("Homewind.io", "Companion Mode"), Display.headerLines(karoo = false, demo = false, roomForTwo = true))
+        assertEquals(listOf("Homewind.io", "Karoo Mode"), Display.headerLines(karoo = true, demo = false, roomForTwo = true))
+        assertEquals(listOf("Karoo Mode"), Display.headerLines(karoo = true, demo = false, roomForTwo = false))
+        assertEquals(listOf("Homewind.io"), Display.headerLines(karoo = false, demo = true, roomForTwo = true))
+        assertEquals(listOf("Homewind.io"), Display.headerLines(karoo = false, demo = true, roomForTwo = false))
     }
 
     @Test
