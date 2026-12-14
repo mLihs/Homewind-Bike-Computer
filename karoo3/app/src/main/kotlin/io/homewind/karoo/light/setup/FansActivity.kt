@@ -476,7 +476,7 @@ class FansActivity : Activity() {
                 }
                 qrView.visibility = View.VISIBLE
                 status.text = "Scan with the Mi Home app"
-                hint.text = "Mi Home on your phone: + (top right) › Scan, then confirm the login. Waiting…"
+                hint.text = "Mi Home on your phone: + (top right) › Scan, then confirm the login. If Mi Home says it can't read the code (Android), scan it with the phone camera and log in in the browser. Waiting…"
                 val deadline = System.currentTimeMillis() + qr.timeoutS * 1000L
                 var done = false
                 while (isActive && System.currentTimeMillis() < deadline) {
