@@ -21,3 +21,5 @@ class PlusAction : TapAction({ HomewindActions.step(HrStep.Direction.PLUS) })
 class MinusAction : TapAction({ HomewindActions.step(HrStep.Direction.MINUS) })
 
 class ModeAction : TapAction({ HomewindActions.cycleMode() })
+
+class FansSwitchAction : TapAction({ HomewindActions.toggleFans() })

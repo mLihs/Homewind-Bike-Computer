@@ -16,7 +16,7 @@ class DemoRide(
     var hrMin: Int = 120,
     var hrMax: Int = 160,
     var mode: FanMode = FanMode.HYBRID,
-) {
+) : LocalSource {
     val ftp = 250
     private var second = 0
     private var hr = 142.0
@@ -26,7 +26,7 @@ class DemoRide(
     val loopSecond: Int get() = second % LOOP_S
 
     /** Advances one second and returns the new state. */
-    fun tick(): HomewindState {
+    override fun tick(): HomewindState {
         second++
         val p = powerAt(second)
         val target = (92 + 0.26 * p).coerceIn(100.0, 185.0)
@@ -41,7 +41,7 @@ class DemoRide(
     }
 
     /** Current state without advancing. */
-    fun state(): HomewindState {
+    override fun state(): HomewindState {
         val p = powerAt(second)
         val pct = fan.roundToInt().coerceIn(0, 100)
         return HomewindState(
@@ -71,7 +71,7 @@ class DemoRide(
     }
 
     /** Plus = more wind (range 5 bpm down), minus = less wind; nothing at the 50/200 bpm limits. */
-    fun step(direction: HrStep.Direction) {
+    override fun step(direction: HrStep.Direction) {
         val d = if (direction == HrStep.Direction.PLUS) -HrStep.STEP else HrStep.STEP
         if (hrMin + d < HrStep.HARD_MIN || hrMax + d > HrStep.HARD_MAX) return
         hrMin += d
@@ -79,7 +79,7 @@ class DemoRide(
     }
 
     /** Pure → Smart → Hybrid → Pure; Hybrid is always possible, the ride has power. */
-    fun cycleMode() {
+    override fun cycleMode() {
         mode = ModeCycle.next(mode)
     }
 

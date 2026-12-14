@@ -37,7 +37,9 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import io.hammerhead.karooext.models.ViewConfig
 import io.homewind.karoo.HomewindRuntime
+import io.homewind.karoo.Prefs
 import io.homewind.karoo.core.Badge
+import io.homewind.karoo.core.Display
 import io.homewind.karoo.core.FanDot
 import io.homewind.karoo.core.HomewindState
 import io.homewind.karoo.core.Link
@@ -57,6 +59,8 @@ internal fun Card(
     modifier: GlanceModifier = GlanceModifier,
     bottom: Dp = 4.dp,
     config: ViewConfig? = null,
+    /** A regular (not bold) line right under the title, e.g. the mode in use. */
+    subtitle: String? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -73,6 +77,9 @@ internal fun Card(
                 Spacer(GlanceModifier.defaultWeight())
                 Text(titleText, style = bold(titleSp, TextAlign.End).copy(color = ColorProvider(titleColor)), maxLines = 1)
             }
+            if (subtitle != null) {
+                Text(subtitle, style = small(TextAlign.End), maxLines = 1, modifier = GlanceModifier.fillMaxWidth())
+            }
             Spacer(GlanceModifier.defaultWeight())
             content()
         }
@@ -80,11 +87,11 @@ internal fun Card(
 }
 
 @Composable
-internal fun Icon(icon: Int, color: Color) {
+internal fun Icon(icon: Int, color: Color, size: Dp = 18.dp) {
     Image(
         provider = ImageProvider(icon),
         contentDescription = null,
-        modifier = GlanceModifier.size(18.dp),
+        modifier = GlanceModifier.size(size),
         colorFilter = ColorFilter.tint(ColorProvider(color)),
     )
 }
@@ -124,16 +131,9 @@ internal fun fitSp(context: Context, text: String, widthPx: Float, maxSp: Int, m
 @Composable
 internal fun LinkBlock(state: HomewindRuntime.FieldState) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Homewind", style = small())
+        ModeHeader()
         Text(
-            text = when (state.link) {
-                Link.NOT_CONFIGURED -> "Set up"
-                Link.IDLE, Link.CONNECTING, Link.CONNECTED -> "…"
-                Link.WIFI_OFF -> "Wi-Fi off"
-                Link.UNREACHABLE -> "Offline"
-                Link.FULL -> "Web UI full"
-                Link.BUSY -> "Busy"
-            },
+            text = Display.linkText(state.link),
             style = bold(18),
             maxLines = 1,
         )
@@ -160,7 +160,7 @@ internal fun Waiting() = Message("…")
 @Composable
 internal fun Message(text: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("Homewind", style = small())
+        ModeHeader()
         Text(text, style = bold(18), maxLines = 1)
     }
 }
@@ -240,11 +240,38 @@ internal val LocalTapsEnabled = staticCompositionLocalOf { true }
 internal fun GlanceModifier.tap(action: Action): GlanceModifier =
     if (LocalTapsEnabled.current) clickable(action) else this
 
-/** Field content with taps on (ride) or off (preview). */
+/** Height of the field's cell in px; 0 = not known. */
+internal val LocalFieldHeightPx = staticCompositionLocalOf { 0 }
+
+/** Field content with taps on (ride) or off (preview); [heightPx]: the cell's height. */
 @Composable
-internal fun Taps(enabled: Boolean, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalTapsEnabled provides enabled) { content() }
+internal fun Taps(enabled: Boolean, heightPx: Int = 0, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalTapsEnabled provides enabled, LocalFieldHeightPx provides heightPx) { content() }
 }
+
+/** The mode in use as the regular line under a field's title: "Companion Mode" or "Karoo Mode"; null in demo mode. */
+@Composable
+internal fun modeLine(): String? {
+    val context = LocalContext.current
+    return Display.modeLine(Prefs.lightMode(context).value, Prefs.demoMode(context).value)
+}
+
+/**
+ * Header over a field's connection text: bold "Homewind.io" and under it the regular mode line;
+ * in a low cell only the mode line. Call inside a Column.
+ */
+@Composable
+internal fun ModeHeader() {
+    val context = LocalContext.current
+    val heightDp = LocalFieldHeightPx.current / context.resources.displayMetrics.density
+    val lines = Display.headerLines(Prefs.lightMode(context).value, Prefs.demoMode(context).value, roomForTwo = heightDp >= TWO_LINE_HEADER_DP)
+    for (line in lines) {
+        Text(line, style = if (line == Display.BRAND) bold(12) else small(), maxLines = 1)
+    }
+}
+
+/** From this cell height on the header has two lines (title, mode) over the 18 sp connection text. */
+private const val TWO_LINE_HEADER_DP = 84
 
 /** Coloured background with rounded corners (Glance cornerRadius, Android 12+; Karoo 3 runs Android 12). */
 @Composable

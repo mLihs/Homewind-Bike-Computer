@@ -49,6 +49,7 @@ import io.homewind.karoo.ui.SPEED_ON
 import io.homewind.karoo.ui.Value
 import io.homewind.karoo.ui.Waiting
 import io.homewind.karoo.ui.bold
+import io.homewind.karoo.ui.modeLine
 import io.homewind.karoo.ui.small
 
 internal enum class Kind(val icon: Int, val color: Color, val title: String, val unit: String) {
@@ -77,8 +78,10 @@ private val COMBINED = listOf(Kind.HR, Kind.POWER, Kind.CADENCE)
 
 /** "Homewind sensors": one line per set-up sensor: icon, source name, value in the sensor colour. */
 class SensorsField(extension: String) : HomewindGraphicField(extension, "homewind-sensors") {
+    override val deviceOnly = true // Homewind's sensors; Homewind Light reads the Karoo's own
+
     override fun renderKey(state: HomewindRuntime.FieldState): Any =
-        listOf(state.link, state.error, state.hw.sensors == null) + COMBINED.map { it.row(state.hw) }
+        listOf(state.link, state.error, state.light, state.hw.sensors == null) + COMBINED.map { it.row(state.hw) }
 
     @Composable
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {
@@ -107,8 +110,10 @@ class SensorsField(extension: String) : HomewindGraphicField(extension, "homewin
 /** One sensor as a Karoo-style card: "Homewind HR", "Homewind power", "Homewind cadence". */
 private class SingleSensorField(extension: String, typeId: String, private val kind: Kind) :
     HomewindGraphicField(extension, typeId) {
+    override val deviceOnly = true
+
     override fun renderKey(state: HomewindRuntime.FieldState): Any =
-        listOf(state.link, state.error, state.hw.sensors == null, kind.row(state.hw))
+        listOf(state.link, state.error, state.light, state.hw.sensors == null, kind.row(state.hw))
 
     @Composable
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {
@@ -145,8 +150,10 @@ private fun sensorValue(kind: Kind, r: SensorRow, hw: HomewindState): String = w
 private const val WIDE_DP = 240
 
 class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-apps") {
+    override val deviceOnly = true // apps and trainer exist with a Homewind device only
+
     override fun renderKey(state: HomewindRuntime.FieldState): Any =
-        listOf(state.link, state.error, state.hw.apps, state.hw.trainer, Display.appBadge(state.hw), Display.trainerBadge(state.hw), Display.speed(state.hw))
+        listOf(state.link, state.error, state.light, state.hw.apps, state.hw.trainer, Display.appBadge(state.hw), Display.trainerBadge(state.hw), Display.speed(state.hw))
 
     @Composable
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {
@@ -154,7 +161,7 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
         val trainer = Display.trainerBadge(state.hw)
         // Bottom padding 0: the line box of the 36 sp value already leaves about 8 dp under the digits,
         // so the visible gap at the bottom matches left and right.
-        Card(R.drawable.ic_fan, GREEN, "Homewind.io", modifier = GlanceModifier.tap(actionStartActivity<QrActivity>()), bottom = 0.dp, config = config) {
+        Card(R.drawable.ic_fan, GREEN, Display.BRAND, modifier = GlanceModifier.tap(actionStartActivity<QrActivity>()), bottom = 0.dp, config = config, subtitle = modeLine()) {
             val detail = buildList {
                 state.hw.apps?.let { add(if (it == 1) "1 app" else "$it apps") }
                 state.hw.trainer?.takeIf { it.mirror }?.name?.ifBlank { null }?.let { add(it) }

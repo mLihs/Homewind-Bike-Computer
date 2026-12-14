@@ -10,6 +10,8 @@ import io.homewind.karoo.fields.AppsField
 import io.homewind.karoo.fields.ControlField
 import io.homewind.karoo.fields.FanColorField
 import io.homewind.karoo.fields.FanSpeedField
+import io.homewind.karoo.fields.FansSwitchField
+import io.homewind.karoo.fields.LightSettingsField
 import io.homewind.karoo.fields.GraphField
 import io.homewind.karoo.fields.KeysField
 import io.homewind.karoo.fields.ModeField
@@ -19,6 +21,7 @@ import io.homewind.karoo.fields.cadenceField
 import io.homewind.karoo.fields.hrField
 import io.homewind.karoo.fields.powerField
 import io.homewind.karoo.fields.speedField
+import io.homewind.karoo.light.LightRuntime
 import io.homewind.karoo.shift.ShiftDir
 import io.homewind.karoo.shift.SteerField
 import io.homewind.karoo.shift.ShiftField
@@ -45,6 +48,8 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
             ControlField(EXTENSION_ID),
             KeysField(EXTENSION_ID),
             ModeField(EXTENSION_ID),
+            FansSwitchField(EXTENSION_ID),
+            LightSettingsField(EXTENSION_ID),
             FanSpeedField(EXTENSION_ID, applicationContext),
             AppsField(EXTENSION_ID),
             SensorsField(EXTENSION_ID),
@@ -65,11 +70,17 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
         // Virtual Shifting: watches its switch only; nothing of it starts while the switch is off.
         isolated { ShiftRuntime.attach(this) }
         isolated { SteerRuntime.attach(this) }
+        // Homewind Light: only notes the service start; nothing of it runs while Light is off.
+        light { LightRuntime.onServiceStart(this) }
         karoo = KarooSystemService(this)
         karoo.connect { connected ->
+            // One connection for the whole app: Light's engine reads its streams through this instance.
+            light { LightRuntime.onKarooConnection(karoo, connected) }
             if (!connected) return@connect
             rideConsumer?.let { karoo.removeConsumer(it) }
             rideConsumer = karoo.addConsumer<RideState> { state ->
+                // Before acquire: after a process death the first ride state decides whether fans are switched off.
+                light { LightRuntime.onRideState(this, state !is RideState.Idle) }
                 // Keep the connection during a ride even when no Homewind field is on screen,
                 // so the buttons answer at once. Idle → slot freed for the browsers.
                 when (state) {
@@ -93,6 +104,21 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
             )
             if (!sent) Log.d(TAG, "alert dropped (Karoo system not connected): $title $detail")
         }
+        // Homewind Light: own alert id as well.
+        LightRuntime.alertSink = { title, detail ->
+            val sent = karoo.dispatch(
+                InRideAlert(
+                    id = LIGHT_ALERT_ID,
+                    icon = R.drawable.ic_fan,
+                    title = title,
+                    detail = detail,
+                    autoDismissMs = 5_000L,
+                    backgroundColor = R.color.alert_background,
+                    textColor = R.color.alert_text,
+                ),
+            )
+            if (!sent) Log.d(TAG, "light alert dropped (Karoo system not connected): $title $detail")
+        }
         // Own alert id, so shift alerts do not replace fan alerts.
         ShiftRuntime.alertSink = { title, detail ->
             val sent = karoo.dispatch(
@@ -113,10 +139,12 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
     override fun onDestroy() {
         HomewindRuntime.alertSink = null
         ShiftRuntime.alertSink = null
+        LightRuntime.alertSink = null
         isolated { ShiftRuntime.shutdown() }
         rideConsumer?.let { karoo.removeConsumer(it) }
         karoo.disconnect()
-        HomewindRuntime.releaseAll()
+        HomewindRuntime.releaseAll() // in Light: ends the engine, the fans are switched off at once
+        light { LightRuntime.onKarooGone() }
         super.onDestroy()
     }
 
@@ -126,6 +154,7 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
             ACTION_PLUS -> HomewindActions.step(HrStep.Direction.PLUS)
             ACTION_MINUS -> HomewindActions.step(HrStep.Direction.MINUS)
             ACTION_MODE -> HomewindActions.cycleMode()
+            ACTION_FANS -> HomewindActions.toggleFans()
             // Only queues; sending happens on the shift dispatcher, never on this binder thread.
             ACTION_SHIFT_UP -> isolated { ShiftRuntime.enqueue(ShiftDir.UP) }
             ACTION_SHIFT_DOWN -> isolated { ShiftRuntime.enqueue(ShiftDir.DOWN) }
@@ -142,6 +171,15 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
         }
     }
 
+    /** A fault in Homewind Light must not affect the device mode, Virtual Shifting or Steering. */
+    private inline fun light(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            Log.e(TAG, "homewind light failed", e)
+        }
+    }
+
     companion object {
         private const val TAG = "HomewindExtension"
         const val EXTENSION_ID = "homewind"
@@ -149,8 +187,10 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
         const val ACTION_PLUS = "plus"
         const val ACTION_MINUS = "minus"
         const val ACTION_MODE = "mode"
+        const val ACTION_FANS = "fans_toggle"
         const val ACTION_SHIFT_UP = "shift_up"
         const val ACTION_SHIFT_DOWN = "shift_down"
         private const val SHIFT_ALERT_ID = "homewind-shift"
+        private const val LIGHT_ALERT_ID = "homewind-light"
     }
 }

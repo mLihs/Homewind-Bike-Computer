@@ -1,0 +1,218 @@
+package io.homewind.karoo.ui
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.LinearLayout
+import android.widget.TextView
+import io.homewind.karoo.core.SettingsRules.Tone
+
+/**
+ * Plain views for the settings screens, drawn by hand so they do not take the Karoo's grey
+ * theme. Touch targets are 56 dp high: the Karoo is used with gloves and on the bike.
+ */
+class ViewKit(private val context: Context) {
+    fun dp(v: Int) = (v * context.resources.displayMetrics.density).toInt()
+
+    fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
+    /** The root of a page: black, padded. */
+    fun root() = column().apply {
+        setPadding(dp(16), dp(8), dp(16), dp(16))
+        setBackgroundColor(Color.BLACK)
+    }
+
+    fun block(top: Int) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(top) }
+
+    fun text(value: String, size: Float, bold: Boolean = false, color: Int = Color.WHITE) = TextView(context).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+        setPadding(0, dp(3), 0, dp(3))
+    }
+
+    fun title(value: String) = text(value, 20f, bold = true)
+
+    fun heading(value: String) = text(value, 16f, bold = true).apply { setPadding(0, dp(18), 0, dp(2)) }
+
+    /**
+     * A heading whose whole row opens [info] (ⓘ at the right, row at least 48 dp high). Without
+     * [info] it is a plain heading (ride page: no explanations).
+     */
+    fun infoRow(label: String, info: Info?, size: Float = 16f, top: Int = 10): View {
+        if (info == null) return if (size >= 20f) title(label) else heading(label)
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(48)
+            setPadding(0, dp(top), 0, 0)
+            addView(text(label, size, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            // Drawn, not a font glyph: the Karoo's font may lack ⓘ.
+            addView(
+                TextView(context).apply {
+                    text = "i"
+                    textSize = 15f
+                    setTextColor(MUTED)
+                    setTypeface(Typeface.SERIF, Typeface.BOLD_ITALIC)
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.TRANSPARENT)
+                        setStroke(dp(2), MUTED)
+                    }
+                },
+                LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginStart = dp(8) },
+            )
+            isClickable = true
+            contentDescription = "$label, info"
+            setOnClickListener { info.show(context) }
+        }
+    }
+
+    /** Help text under a control. */
+    fun hint(value: String) = text(value, 13f, color = MUTED)
+
+    /** Something the rider should know or do. */
+    fun warn(value: String) = text(value, 13f, bold = true, color = ORANGE)
+
+    fun color(tone: Tone): Int = when (tone) {
+        Tone.GOOD -> GREEN
+        Tone.NORMAL -> Color.WHITE
+        Tone.WARN -> ORANGE
+        Tone.MUTED -> MUTED
+    }
+
+    fun rounded(color: Int, radius: Int = 8) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radius).toFloat() }
+
+    /** Primary = the next step (pink). A disabled button is dimmed and does nothing. */
+    fun button(label: String, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) = TextView(context).apply {
+        text = label
+        textSize = 17f
+        setTextColor(Color.WHITE)
+        setTypeface(typeface, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        background = rounded(if (primary) PINK else CONTROL)
+        minHeight = dp(56)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        if (enabled) {
+            isClickable = true
+            setOnClickListener { onClick() }
+        } else {
+            alpha = DISABLED_ALPHA
+        }
+    }
+
+    /** One row of equal buttons, one selected (−1 = none). [disabled] ones are dimmed and do nothing. */
+    fun segments(labels: List<String>, selected: Int, disabled: Set<Int> = emptySet(), onPick: (Int) -> Unit) = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        labels.forEachIndexed { i, label ->
+            addView(
+                TextView(context).apply {
+                    text = label
+                    textSize = if (labels.size > 3) 15f else 16f
+                    setTextColor(Color.WHITE)
+                    setTypeface(typeface, Typeface.BOLD)
+                    gravity = Gravity.CENTER
+                    background = rounded(if (i == selected) GREEN else CONTROL)
+                    minHeight = dp(56)
+                    if (i in disabled) {
+                        alpha = DISABLED_ALPHA
+                    } else {
+                        isClickable = true
+                        setOnClickListener { onPick(i) }
+                    }
+                },
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(6) },
+            )
+        }
+    }
+
+    /** "Min HR   −  110 bpm  +". */
+    fun stepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(text(label, 16f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(button("−") { onMinus() }, LinearLayout.LayoutParams(dp(64), WRAP_CONTENT))
+        addView(text(value, 17f, bold = true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(96), WRAP_CONTENT))
+        addView(button("+") { onPlus() }, LinearLayout.LayoutParams(dp(64), WRAP_CONTENT))
+    }
+
+    /** A card that opens something: title, value line, "›" on the right. [dot]: a status dot before the title. */
+    fun card(title: String, detail: String, detailColor: Int = MUTED, dot: Int? = null, onClick: (() -> Unit)?) = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = rounded(CONTROL)
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        minimumHeight = dp(60)
+        if (dot != null) {
+            addView(
+                View(context).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(dot) } },
+                LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(10) },
+            )
+        }
+        addView(
+            column().apply {
+                addView(text(title, 16f, bold = true))
+                addView(text(detail, 14f, color = detailColor))
+            },
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f),
+        )
+        if (onClick != null) {
+            addView(text("›", 24f, bold = true, color = MUTED))
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+    }
+
+    /** A big start tile: name and badge, what it is below; the mode in use is framed green. */
+    fun tile(title: String, detail: String, badge: Pair<String, Int>, inUse: Boolean, onClick: () -> Unit) = column().apply {
+        background = GradientDrawable().apply {
+            setColor(CONTROL)
+            cornerRadius = dp(10).toFloat()
+            if (inUse) setStroke(dp(3), GREEN)
+        }
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        minimumHeight = dp(76)
+        addView(
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(text(title, 19f, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(
+                    text(badge.first, 13f, bold = true, color = Color.BLACK).apply {
+                        background = rounded(badge.second, 6)
+                        setPadding(dp(8), dp(3), dp(8), dp(3))
+                    },
+                )
+            },
+        )
+        if (detail.isNotEmpty()) addView(text(detail, 13f, color = MUTED))
+        if (inUse) addView(text("In use", 13f, bold = true, color = GREEN))
+        isClickable = true
+        setOnClickListener { onClick() }
+    }
+
+    /** Black text on a coloured bar. */
+    fun banner(value: String, color: Int = ORANGE) = text(value, 14f, bold = true, color = Color.BLACK).apply {
+        background = rounded(color)
+        setPadding(dp(12), dp(8), dp(12), dp(8))
+        gravity = Gravity.CENTER
+    }
+
+    companion object {
+        // Homewind colours, as in the fields.
+        const val GREEN = 0xFF06BB60.toInt()
+        const val ORANGE = 0xFFFC9300.toInt()
+        const val PINK = 0xFFF00F66.toInt()
+        const val CONTROL = 0xFF1E1E2A.toInt()
+        const val MUTED = 0xB3FFFFFF.toInt()
+        const val BADGE_GREY = 0xFF9A9AA6.toInt()
+        private const val DISABLED_ALPHA = 0.35f
+    }
+}
