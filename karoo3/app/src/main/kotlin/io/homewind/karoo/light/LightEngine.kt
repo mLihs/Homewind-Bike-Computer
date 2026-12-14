@@ -13,6 +13,7 @@ import io.homewind.karoo.light.fan.FanDriver
 import io.homewind.karoo.light.logic.FanCommand
 import io.homewind.karoo.light.logic.FanConst
 import io.homewind.karoo.light.logic.FanControl
+import io.homewind.karoo.light.logic.FanModeReason
 import io.homewind.karoo.light.logic.FanModeRules
 import io.homewind.karoo.light.logic.FanSettings
 import io.homewind.karoo.light.logic.FanStatus
@@ -158,6 +159,12 @@ class LightEngine(
     private var wasRiding = false
     private var wasActive = false
 
+    // What the log last said, so every transition is logged once ([logChanges]).
+    private var loggedSettings: LightSettings? = null
+    private var loggedRunsAs: String? = null
+    private var loggedNoHr = false
+    private var loggedWifi: Boolean? = null
+
     // Commands on their way to the fans
     private var unsent: FanCommand? = null // waits for Wi-Fi
     private var lastWifi = true
@@ -268,22 +275,22 @@ class LightEngine(
         if (ride && !wasRiding) {
             // A ride starts: normal control, from the cool-down's speed if one was running.
             val from = if (ramp != null) rampPct else 0
+            if (ramp != null) LightLog.d("cool-down: cancelled by a new ride at $from %")
             ramp = null
             stopped = false
             control.resume(from > 0, from)
-            if (active) LightLog.d("ride: fan control on")
+            LightLog.d("ride: started → " + if (active) "fan control on" else "fans stay off (switch OFF)")
         } else if (!ride && wasRiding && ramp == null && !stopped) {
             // The ride ended: cool down to the fan minimum, then off.
             startRamp(now, s)
+            if (ramp == null) LightLog.d("ride: ended → fans are off")
         }
         if (wasActive && !active && ride) {
             // Switched off by the rider: off at once, no ramp.
             control.assumeSent(false, 0)
             if (!offConfirmed || status.targetOn) queue(FanCommand(false, 0, force = true))
-            LightLog.d("fan control switched off")
         } else if (!wasActive && active && wasRiding) {
             control.resume(false, 0)
-            LightLog.d("fan control switched on")
         }
         if (!switchOn() && ramp != null) {
             // Switched off during the cool-down after a ride: off at once as well.
@@ -292,6 +299,7 @@ class LightEngine(
             stopped = true
             control.assumeSent(false, 0)
             queue(FanCommand(false, 0, force = true))
+            LightLog.d("cool-down: ended by the switch → OFF sent")
             listener.onRampDone()
         }
         wasRiding = ride
@@ -324,6 +332,7 @@ class LightEngine(
         flush(wifi)
 
         status = control.status(fanSettings)
+        logChanges(s, ftp, wifi, active && r == null && !stopped, hr.value?.takeIf { hrLive })
         val dots = driver?.dots?.value ?: List(FAN_SLOTS) { FanDot.EMPTY }
         val lost = driven.isNotEmpty() && driven.all { dots.getOrNull(it) == FanDot.ERROR }
         if (lost && !allLost) listener.onAllFansLost()
@@ -364,7 +373,7 @@ class LightEngine(
             stopped = true
             control.assumeSent(false, 0)
             queue(FanCommand(false, 0, force = true))
-            LightLog.d("stop ramp done: OFF")
+            LightLog.d("cool-down: finished → OFF sent")
             listener.onRampDone()
         } else if (now - rampSentMs >= FanConst.UPDATE_INTERVAL_MS && abs(pct - rampPct) >= FanConst.SPEED_DEADBAND_PCT) {
             rampSentMs = now
@@ -412,8 +421,55 @@ class LightEngine(
         ramp = StopRamp(now, status.targetPct, StopRamp.cooldownFor(s.mode, s.cooldown))
         rampPct = status.targetPct
         rampSentMs = now
-        LightLog.d("ride ended: stop ramp from ${status.targetPct} %")
+        LightLog.d("ride: ended → cool-down from ${status.targetPct} %")
     }
+
+    /**
+     * One log line per change, never per tick: settings (mode, HR range, FTP, cooldown), what
+     * really runs (Hybrid as Smart and back, with the reason), the heart-rate fail-safe and
+     * Wi-Fi as the engine sees it. [controlling]: the logic runs (ride, switch on, no cool-down).
+     */
+    private fun logChanges(s: LightSettings, ftp: Int?, wifi: Boolean, controlling: Boolean, heartRate: Int?) {
+        val now = s.copy(ftpW = ftp)
+        val before = loggedSettings
+        if (before == null) {
+            LightLog.d("settings: ${describe(now)}")
+        } else if (before != now) {
+            if (before.mode != now.mode) LightLog.d("mode: ${before.mode.label} → ${now.mode.label}")
+            if (before.range != now.range) LightLog.d("HR range: ${now.range.min}–${now.range.max} (was ${before.range.min}–${before.range.max})")
+            if (before.ftpW != now.ftpW) LightLog.d("FTP: ${now.ftpW?.let { "$it W" } ?: "none"} (was ${before.ftpW?.let { "$it W" } ?: "none"})")
+            if (before.cooldown != now.cooldown) LightLog.d("cooldown: ${FanModeRules.cooldownLabel(now.cooldown)} (was ${FanModeRules.cooldownLabel(before.cooldown)})")
+        }
+        loggedSettings = now
+
+        // What really runs is only known while the logic runs. Said when the chosen mode runs as
+        // another one (with the reason), and when it runs as itself again.
+        val runsAs = if (controlling && status.effective != s.mode) {
+            val why = when (status.reason) {
+                FanModeReason.NO_POWER -> if (ftp == null) "no FTP" else "no power data"
+                FanModeReason.SPAN_TOO_SMALL -> "HR range under 30 bpm"
+                FanModeReason.NONE -> "no reason given"
+            }
+            "${s.mode.label} runs as ${status.effective.label} ($why)"
+        } else {
+            null
+        }
+        if (runsAs != loggedRunsAs) {
+            if (runsAs != null) LightLog.d("mode: $runsAs")
+            else if (controlling && loggedRunsAs?.startsWith(s.mode.label + " ") == true) LightLog.d("mode: ${s.mode.label} runs as ${s.mode.label} again")
+        }
+        loggedRunsAs = runsAs
+
+        val noHr = controlling && status.failsafe
+        if (noHr != loggedNoHr) LightLog.d(if (noHr) "HR: none → fans off (fail-safe)" else if (controlling) "HR: back" + (heartRate?.let { " ($it bpm)" } ?: "") else "HR: fail-safe ended (fan control not running)")
+        loggedNoHr = noHr
+
+        if (loggedWifi != null && loggedWifi != wifi) LightLog.d(if (wifi) "Wi-Fi: up → commands go out again" else "Wi-Fi: down → commands wait")
+        loggedWifi = wifi
+    }
+
+    private fun describe(s: LightSettings) =
+        "${s.mode.label}, HR ${s.range.min}–${s.range.max}, FTP ${s.ftpW?.let { "$it W" } ?: "none"}, cooldown ${FanModeRules.cooldownLabel(s.cooldown)}"
 
     /**
      * Nobody needs the engine any more (no ride, no field, no settings screen). True while the
@@ -439,11 +495,13 @@ class LightEngine(
         /**
          * Backstop only: the Karoo's stream state (Searching, NotAvailable, Idle) decides when a
          * sensor is lost. A stream that still says Streaming but has delivered no event for this
-         * long counts as lost too. Long on purpose: karoo-ext does not promise an event while the
-         * value is unchanged. May be lowered once the measured event interval is known (the log
-         * line "stream … interval" of [StreamStats]).
+         * long counts as lost too. karoo-ext does not promise an event while the value is
+         * unchanged, so the limit comes from a measurement: in a 50-minute ride (2026-12-14, log
+         * line "stream … interval" of [StreamStats]) heart rate arrived every 1.0 s (longest gap
+         * 1.4 s), power and cadence every 1.0 to 1.1 s (longest gap 2.4 s). 10 s is more than
+         * four times the longest gap seen.
          */
-        const val STREAM_STALE_MS = 30_000L
+        const val STREAM_STALE_MS = 10_000L
     }
 }
 
@@ -480,7 +538,7 @@ object FanOff {
 /**
  * Measures how often a Karoo stream delivers events: one log line per minute with the number of
  * events and the shortest, average and longest interval. For the maintainer test (is an event
- * delivered while the value does not change?) and for setting [LightEngine.STREAM_STALE_MS].
+ * delivered while the value does not change?); [LightEngine.STREAM_STALE_MS] was set from it.
  */
 class StreamStats(private val name: String, private val periodMs: Long = 60_000L) {
     private var last = 0L
@@ -524,6 +582,34 @@ class StreamStats(private val name: String, private val periodMs: Long = 60_000L
 }
 
 /**
+ * The Karoo's ride state as log lines, one per change: recording started, paused, resumed,
+ * ended. [first] call after a start says what was found.
+ */
+class RideLog {
+    enum class Phase { IDLE, RECORDING, PAUSED }
+
+    private var last: Phase? = null
+
+    /** The line for [phase], or null when nothing changed. */
+    fun line(phase: Phase): String? {
+        val before = last
+        last = phase
+        return when {
+            before == phase -> null
+            before == null -> when (phase) {
+                Phase.IDLE -> "ride: none (at start)"
+                Phase.RECORDING -> "ride: recording (at start)"
+                Phase.PAUSED -> "ride: paused (at start)"
+            }
+            phase == Phase.IDLE -> "ride: recording ended"
+            phase == Phase.PAUSED -> "ride: paused"
+            before == Phase.PAUSED -> "ride: resumed"
+            else -> "ride: recording started"
+        }
+    }
+}
+
+/**
  * The one on/off switch of fan control (field "Fans on/off", bonus action). OFF: the fans go off
  * at once and stay off. ON: normal control, during a ride. Every new ride starts with ON, so a
  * switch left OFF cannot be forgotten.
@@ -554,6 +640,7 @@ class FanSwitch(
     fun toggle(): Boolean {
         _on.value = !_on.value
         saveOffInRide(!_on.value && recording)
+        LightLog.d("fans switch: " + (if (_on.value) "ON" else "OFF") + (if (recording) "" else " (outside a ride)"))
         return _on.value
     }
 
@@ -569,7 +656,9 @@ class FanSwitch(
         if (nowRecording && !recording) {
             if (first && loadOffInRide()) {
                 _on.value = false
+                LightLog.d("fans switch: stays OFF (same ride after a restart)")
             } else {
+                if (!_on.value) LightLog.d("fans switch: reset to ON (ride start)")
                 _on.value = true
                 saveOffInRide(false)
             }

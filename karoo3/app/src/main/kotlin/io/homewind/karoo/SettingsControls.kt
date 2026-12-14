@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.widget.LinearLayout
 import io.homewind.karoo.core.FanMode
 import io.homewind.karoo.core.SettingsRules
+import io.homewind.karoo.light.LightRuntime
 import io.homewind.karoo.light.logic.FanConst
 import io.homewind.karoo.light.logic.FanModeRules
 import io.homewind.karoo.light.logic.HybridBlock
@@ -231,6 +232,7 @@ object Modes {
     fun use(context: android.content.Context, karoo: Boolean) {
         if (Prefs.lightMode(context).value == karoo) return
         Prefs.setLightMode(context, karoo)
+        LightRuntime.logModeSwitch(context, karoo)
         HomewindRuntime.reconnect()
     }
 }

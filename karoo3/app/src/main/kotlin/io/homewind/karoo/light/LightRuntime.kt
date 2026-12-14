@@ -112,6 +112,13 @@ object LightRuntime {
     @Volatile var alertSink: ((title: String, detail: String?) -> Unit)? = null
 
     @Volatile private var recording = false
+    private val rideLog = RideLog()
+
+    /** "Use this mode": which of the two controls the fans from now on. */
+    fun logModeSwitch(context: Context, karoo: Boolean) {
+        init(context)
+        LightLog.d("mode switch: " + (if (karoo) "Homewind Karoo" else "Homewind Companion") + " in use")
+    }
 
     /** The rider's on/off switch of fan control; every new ride starts with ON. */
     private val fanSwitch = FanSwitch()
@@ -121,8 +128,7 @@ object LightRuntime {
 
     /** Field "Fans on/off" and the bonus action: flips the switch and shows it in the fields at once. */
     fun toggleFans(): Boolean {
-        val on = fanSwitch.toggle()
-        LightLog.d("fans switch: ${if (on) "ON" else "OFF"}")
+        val on = fanSwitch.toggle() // logs the change
         HomewindRuntime.showFansOn(on)
         return on
     }
@@ -209,8 +215,9 @@ object LightRuntime {
      * `light_engine_active` flag (process death while fans ran): recording = the engine takes over
      * through the normal start; otherwise one OFF goes out and the flag is cleared.
      */
-    fun onRideState(context: Context, recording: Boolean) {
+    fun onRideState(context: Context, recording: Boolean, paused: Boolean = false) {
         init(context)
+        rideLog.line(if (!recording) RideLog.Phase.IDLE else if (paused) RideLog.Phase.PAUSED else RideLog.Phase.RECORDING)?.let { LightLog.d(it) }
         // The switch first: a restart mid-ride with the stored OFF must not tick once with "recording, switch ON".
         fanSwitch.onRide(recording) // a ride that starts sets the switch to ON
         this.recording = recording
@@ -328,6 +335,7 @@ object LightRuntime {
                     return
                 }
                 owedConfig = config
+                LightLog.d("OFF owed: queued for ${config?.driven?.size ?: 0} fan(s)")
                 offJob = scope.launch {
                     e.drain() // a command still on its way must not land after the OFF
                     owedOff(app, d, config, clearFlag = true)
@@ -355,7 +363,7 @@ object LightRuntime {
                 // Nothing can be sent now; a fresh driver is built once Wi-Fi is back.
                 d?.stop()
                 d = null
-                LightLog.d("OFF is owed, waiting for Wi-Fi")
+                LightLog.d("OFF owed: waiting for Wi-Fi")
                 WifiWatcher.up.first { it }
             }
             // A driver built here is for a list that may no longer be the stored one: it does not write addresses.
@@ -364,7 +372,7 @@ object LightRuntime {
                 // One forced OFF always goes out, also when a Homewind Companion is connected by now: it may not
                 // drive these fans. Only the retries end once the device has taken over.
                 val ok = FanOff.send(use, OFF_WINDOW_MS) { deviceTookOver(app) }
-                LightLog.d(if (ok) "OFF acknowledged by all fans" else if (deviceTookOver(app)) "OFF sent once; a Homewind device controls the fans now" else "OFF not acknowledged by all fans, given up")
+                LightLog.d(if (ok) "OFF owed: delivered (all fans acknowledged)" else if (deviceTookOver(app)) "OFF owed: sent once, then given up (a Homewind device controls the fans now)" else "OFF owed: given up (not all fans acknowledged)")
             }
             if (clearFlag) Prefs.setLightEngineActive(app, false)
         } finally {
