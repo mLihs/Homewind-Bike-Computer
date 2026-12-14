@@ -567,17 +567,130 @@ class LightEngineTest {
 
     // ---- Review M3: a stream that stops delivering -------------------------------------------------
 
+    // ---- Log: one line per state transition, never per tick -------------------------------------
+
+    /** Runs [block] and returns what the engine logged meanwhile. */
+    private fun logged(block: () -> Unit): List<String> {
+        val lines = CopyOnWriteArrayList<String>()
+        val before = LightLog.sink
+        LightLog.sink = { lines += it }
+        try {
+            block()
+        } finally {
+            LightLog.sink = before
+        }
+        // Lines of the fan driver and the sender are not the engine's transitions.
+        return lines.filterNot { it.startsWith("fan ") }
+    }
+
+    @Test
+    fun rideSwitchAndCoolDownAreLoggedOncePerTransition() {
+        riding = false
+        tick()
+        val start = logged {
+            riding = true
+            sensors.hr(150)
+            tick(8)
+        }
+        assertEquals(listOf("ride: started → fan control on"), start.filter { it.startsWith("ride") })
+        assertTrue(start.toString(), start.none { it.startsWith("HR") }) // heart rate was there from the start
+        // Steady riding: nothing is logged, however long.
+        assertEquals(emptyList<String>(), logged { tick(40) })
+
+        // End of the ride: cool-down, then OFF; each said once.
+        val end = logged {
+            riding = false
+            tick()
+            assertTrue(engine.beginStop())
+            tick(400)
+        }
+        assertEquals(1, end.count { it.startsWith("ride: ended → cool-down from ") })
+        assertEquals(listOf("cool-down: finished → OFF sent"), end.filter { it.startsWith("cool-down") })
+        assertEquals(2, end.count { it.startsWith("ride") || it.startsWith("cool-down") })
+
+        // A new ride during a cool-down cancels it.
+        riding = true
+        tick(8)
+        riding = false
+        tick(3)
+        assertTrue(engine.stopping)
+        val again = logged {
+            riding = true
+            tick(2)
+        }
+        assertTrue(again.toString(), again.any { it.startsWith("cool-down: cancelled by a new ride at ") })
+        assertTrue(again.contains("ride: started → fan control on"))
+
+        // The switch during a cool-down, and a ride that starts with the switch off.
+        riding = false
+        tick(3)
+        assertEquals(listOf("cool-down: ended by the switch → OFF sent"), logged { fansOn = false; tick(3) })
+        assertEquals(listOf("ride: started → fans stay off (switch OFF)"), logged { riding = true; tick(3) }.filter { it.startsWith("ride") })
+        // A ride that ends with the fans already off.
+        assertEquals(listOf("ride: ended → fans are off"), logged { riding = false; tick(3) })
+    }
+
+    @Test
+    fun settingsModeHeartRateAndWifiChangesAreLogged() {
+        val first = logged {
+            sensors.hr(150)
+            tick(6)
+        }
+        assertTrue(first.toString(), first.contains("settings: Pure, HR 100–160, FTP 250 W, cooldown M"))
+        // Settings: one line per value that changed, with the new value.
+        assertEquals(listOf("HR range: 95–155 (was 100–160)"), logged { engine.step(HrStep.Direction.PLUS); tick(2) })
+        assertEquals(listOf("cooldown: XL (was M)"), logged { store.value = store.value.copy(cooldown = 2); tick(2) })
+        assertEquals(listOf("FTP: 300 W (was 250 W)"), logged { store.value = store.value.copy(ftpW = 300); tick(2) })
+        assertEquals(listOf("mode: Pure → Smart"), logged { store.value = store.value.copy(mode = FanMode.SMART); tick(2) })
+
+        // Hybrid without power data runs as Smart; said once, and once more when it is Hybrid again.
+        sensors.powerSaved = true
+        val hybrid = logged { store.value = store.value.copy(mode = FanMode.HYBRID); tick(6) }
+        assertEquals(listOf("mode: Smart → Hybrid", "mode: Hybrid runs as Smart (no power data)"), hybrid)
+        assertEquals(listOf("mode: Hybrid runs as Hybrid again"), logged { sensors.power(200); tick(6) })
+        assertEquals(emptyList<String>(), logged { tick(20) })
+        assertEquals(listOf("FTP: none (was 300 W)", "mode: Hybrid runs as Smart (no FTP)"), logged { store.value = store.value.copy(ftpW = 0); tick(6) })
+        store.value = store.value.copy(mode = FanMode.PURE, ftpW = 250)
+        tick(3)
+
+        // Heart rate fail-safe: entered and left, once each.
+        assertEquals(listOf("HR: none → fans off (fail-safe)"), logged { sensors.hr(null); tick(12) })
+        assertEquals(listOf("HR: back (140 bpm)"), logged { sensors.hr(140); tick(8) })
+
+        // Wi-Fi as the engine sees it.
+        assertEquals(listOf("Wi-Fi: down → commands wait"), logged { wifi = false; tick(5) })
+        assertEquals(listOf("Wi-Fi: up → commands go out again"), logged { wifi = true; tick(5) })
+    }
+
+    @Test
+    fun theFansSwitchAndTheRideStateAreLogged() {
+        val sw = FanSwitch()
+        assertEquals(listOf("fans switch: OFF (outside a ride)", "fans switch: reset to ON (ride start)"), logged { sw.toggle(); sw.onRide(true) })
+        assertEquals(listOf("fans switch: OFF", "fans switch: ON"), logged { sw.toggle(); sw.toggle() })
+        assertEquals(emptyList<String>(), logged { sw.onRide(true); sw.onRide(false); sw.onRide(true) }) // ON stays ON: nothing to say
+        val restarted = FanSwitch({ true }, {})
+        assertEquals(listOf("fans switch: stays OFF (same ride after a restart)"), logged { restarted.onRide(true) })
+
+        val ride = RideLog()
+        val phases = listOf(RideLog.Phase.IDLE, RideLog.Phase.IDLE, RideLog.Phase.RECORDING, RideLog.Phase.RECORDING, RideLog.Phase.PAUSED, RideLog.Phase.RECORDING, RideLog.Phase.PAUSED, RideLog.Phase.IDLE)
+        assertEquals(
+            listOf("ride: none (at start)", "ride: recording started", "ride: paused", "ride: resumed", "ride: paused", "ride: recording ended"),
+            phases.mapNotNull { ride.line(it) },
+        )
+        assertEquals("ride: recording (at start)", RideLog().line(RideLog.Phase.RECORDING)) // the process restarted mid-ride
+    }
+
     @Test
     fun theStreamStateDecidesLossAndAQuietStreamOnlyAfterTheBackstop() {
         sensors.hr(150)
         tick(6)
         assertTrue(engine.state().targetOn)
-        // Still "Streaming" but no new events (a steady value): nothing happens for 30 s.
+        // Still "Streaming" but no new events (a steady value): nothing happens for 10 s.
         sensors.quiet["hr"] = now
-        tick(29)
+        tick(9)
         assertTrue(engine.state().targetOn)
         assertEquals(150, engine.state().heartRate)
-        tick(8) // backstop: 30 s without any event, then the fail-safe check
+        tick(8) // backstop: 10 s without any event, then the fail-safe check
         assertFalse(engine.state().targetOn)
         assertNull(engine.state().heartRate)
         assertEquals(FakeDriver.Call(false, 0, true), driver.last)
@@ -599,11 +712,11 @@ class LightEngineTest {
         sensors.power(250)
         tick(30)
         assertEquals(FanMode.HYBRID, engine.state().effective)
-        // Steady ERG power without new events: still Hybrid after 29 s.
+        // Steady ERG power without new events: still Hybrid after 9 s.
         sensors.quiet["pw"] = now
-        tick(29)
+        tick(9)
         assertEquals(FanMode.HYBRID, engine.state().effective)
-        tick(6) // 30 s without events, then the 3 s of the logic
+        tick(6) // 10 s without events, then the 3 s of the logic
         assertEquals(FanMode.SMART, engine.state().effective)
         sensors.quiet.remove("pw")
         tick(2)

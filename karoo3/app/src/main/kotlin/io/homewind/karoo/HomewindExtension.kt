@@ -80,7 +80,7 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
             rideConsumer?.let { karoo.removeConsumer(it) }
             rideConsumer = karoo.addConsumer<RideState> { state ->
                 // Before acquire: after a process death the first ride state decides whether fans are switched off.
-                light { LightRuntime.onRideState(this, state !is RideState.Idle) }
+                light { LightRuntime.onRideState(this, state !is RideState.Idle, paused = state is RideState.Paused) }
                 // Keep the connection during a ride even when no Homewind field is on screen,
                 // so the buttons answer at once. Idle → slot freed for the browsers.
                 when (state) {
