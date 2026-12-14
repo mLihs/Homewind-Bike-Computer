@@ -115,6 +115,18 @@ class XiaomiCloud(
     private fun httpError(step: String, status: Int): String =
         "Xiaomi $step: " + if (status < 0) "no connection" else "HTTP $status"
 
+    /**
+     * Xiaomi's own QR image for [qr] (PNG/JPEG bytes), as the firmware shows it in the browser.
+     * Mi Home on Android may refuse a code drawn from `loginUrl` alone; the image is what Xiaomi
+     * intends to be scanned. Null if it cannot be loaded; the caller then draws the code itself.
+     */
+    fun qrImage(qr: Qr): ByteArray? {
+        if (!CloudUrl.isHttps(qr.qrImageUrl)) return null
+        val res = http.perform(CloudRequest(url = qr.qrImageUrl, headers = listOf("User-Agent" to LOGIN_AGENT)))
+        if (res.status != 200 || res.body.isEmpty() || res.body.size > QR_IMAGE_MAX) return null
+        return res.body
+    }
+
     /** Asks Xiaomi for a login QR code. Failure carries a message for the user. */
     fun start(): Result<Qr> {
         wipe()
@@ -306,6 +318,8 @@ class XiaomiCloud(
     }
 
     companion object {
+        /** Upper bound for Xiaomi's QR image (480 px PNG is a few KB). */
+        const val QR_IMAGE_MAX = 512 * 1024
         /** Regions, Europe first. */
         val SERVERS = listOf("de", "i2", "us", "sg", "ru", "in", "tw", "cn")
 

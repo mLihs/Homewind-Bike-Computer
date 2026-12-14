@@ -463,7 +463,17 @@ class FansActivity : Activity() {
                     status.setTextColor(ORANGE)
                     return@launch
                 }
-                qrView.setImageBitmap(Qr.bitmap(qr.loginUrl, dp(QR_DP)))
+                // Xiaomi's own QR image first (what the firmware shows); our drawn code only as fallback.
+                val image = withContext(Dispatchers.IO) {
+                    cloud.qrImage(qr)?.let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+                }
+                if (image != null) {
+                    qrView.scaleType = ImageView.ScaleType.FIT_CENTER
+                    qrView.setBackgroundColor(android.graphics.Color.WHITE)
+                    qrView.setImageBitmap(image)
+                } else {
+                    qrView.setImageBitmap(Qr.bitmap(qr.loginUrl, dp(QR_DP), margin = 4))
+                }
                 qrView.visibility = View.VISIBLE
                 status.text = "Scan with the Mi Home app"
                 hint.text = "Mi Home on your phone: + (top right) › Scan, then confirm the login. Waiting…"
