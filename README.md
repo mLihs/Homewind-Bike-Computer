@@ -1,52 +1,64 @@
+<p align="center">
+  <img src="karoo3/store/icon.png" width="96" alt="Homewind">
+</p>
+
 # Homewind Bike Computer
 
 Bike computer apps for [Homewind](https://homewind.io) ([GitHub](https://github.com/mLihs/Homewind)).
 
-Homewind turns the Xiaomi fan you already own into a training fan. Three modes follow your heart rate or power, it runs up to four fans, and it doubles as a sensor bridge for Zwift, Rouvy and MyWhoosh, ideal for Apple TV.
-
-The apps here bring Homewind to the bike computer: see your wind as data fields and change it from the bars.
+Homewind turns the Xiaomi or Dyson fan you already own into a training fan: your fan follows your effort, by heart rate and power. The apps here bring it to the bike computer: see your wind as data fields and change it from the bars.
 
 | Folder | Device | Status |
 | --- | --- | --- |
-| [`karoo3/`](karoo3/) | Hammerhead Karoo 3 (karoo-ext extension) | 1.3.3, Homewind 2.2 state API (2.0/2.1 over WebSocket) |
+| [`karoo3/`](karoo3/) | Hammerhead Karoo 3 (karoo-ext extension) | 1.7.4 |
 
 Planned: Garmin (Connect IQ).
 
 ## Homewind for Karoo 3
 
-See what Homewind does and change it without letting go of the bars. Fan speed, mode, heart rate range and sensors show up as Karoo data fields. More or less wind comes from your SRAM AXS buttons, Wireless Blips or the touch screen.
+<p align="center">
+  <img src="karoo3/store/preview1.jpg" width="240" alt="Homewind data fields on the Karoo">
+  <img src="karoo3/store/preview2.jpg" width="240" alt="Xiaomi and Dyson fans">
+  <img src="karoo3/store/preview3.jpg" width="240" alt="More at hwnd.app">
+</p>
 
-- **See your wind.** Fan speed in %, mode and the status of every fan, in fields that look like the Karoo's own. Colours from the Homewind Touch.
-- **Change it on the go.** Plus gives more wind, minus less: both shift your heart rate range by 5 bpm, the same as on the Touch. A third button switches Pure → Smart → Hybrid.
-- **Watch the ride.** A graph shows fan speed and heart rate over the last 10 minutes, with your heart rate range as dashed lines.
-- **No extra Bluetooth device.** The Karoo talks to Homewind over your Wi-Fi.
+**Two ways to run it**
+
+- **Homewind Companion:** a Homewind device on your Wi-Fi controls the fans; the Karoo shows its state and changes its settings.
+- **Homewind Karoo:** the Karoo controls up to four Xiaomi or Dyson fans itself, from the heart rate and power sensors paired on the Karoo. No extra device.
+
+**Features**
+
+- **See your wind.** Fan speed, mode and the state of every fan in fields that look like the Karoo's own, in Homewind colours.
+- **Change it on the go.** Plus and minus shift your heart rate range by 5 bpm; a third button switches Pure → Smart → Hybrid. From the touch screen, SRAM AXS bonus buttons or Wireless Blips.
+- **Three modes.** Pure follows your heart rate, Smart falls slowly after hard efforts, Hybrid adds power so the fan reacts before your heart rate does.
+- **Watch the ride.** Graphs of fan speed and heart rate over the last 10 minutes, plus sensor, app and trainer fields (Companion).
+- **Fan setup on the Karoo** (Homewind Karoo): Xiaomi login by QR code, Dyson login by e-mail code, or add fans by hand. Fans run only while a ride records and cool down at the end.
+- **Virtual Shifting and steering (beta)** for MyWhoosh and other OpenBikeControl apps: shift from AXS bonus buttons or Blips, steer at junctions by turning the bar or with the Steering field. Works in both modes.
+- **Demo mode** with a simulated ride, for photos and trying the fields without fans.
 
 **What you need**
 
 - Hammerhead Karoo 3. Older Karoo models are not supported.
-- Homewind firmware 2.2. 2.0 and 2.1 work too, but then the Karoo uses one of Homewind's two browser connections.
-- Karoo and Homewind in the same Wi-Fi. Homewind runs on 2.4 GHz, the Karoo can be on 2.4 or 5 GHz.
-- Wi-Fi on during the ride: the Karoo turns it off when the ride app opens; swipe down and turn it back on.
-- Optional: SRAM AXS shifters with bonus buttons or Wireless Blips.
+- Homewind Companion: Homewind firmware 2.2 or later (2.0/2.1 work, but use one of Homewind's two browser connections).
+- Homewind Karoo: Xiaomi or Dyson fans on your Wi-Fi and a heart rate sensor paired on the Karoo (power meter or trainer for Hybrid).
+- Karoo on the same Wi-Fi. The Karoo turns Wi-Fi off when a ride starts: tap a field that says *Wi-Fi off* to turn it back on.
 
 **Set it up**
 
-1. **Install.** On your phone, open the [latest release](https://github.com/mLihs/Homewind-Bike-Computer/releases/latest), copy the link to the APK and share it to the Hammerhead Companion app. The Karoo installs Homewind. Updates appear on the Karoo by themselves.
-2. **Connect.** Open Homewind on the Karoo and tap *Search Homewind* (it shows up as `homewind-xxxxxxxx`), or type its IP address.
-3. **Test and save.** The Karoo shows Homewind's name and version and a QR code to the Homewind settings.
-4. **Add fields.** Profile editor → tap a field → Extensions → Homewind.
-5. **Map buttons** (optional). Sensors → your AXS groupset → Configure Controls → Karoo Action → Homewind.
-6. **Ride.** Turn Wi-Fi on in the ride app. The fields connect within seconds.
-
-Give Homewind a fixed IP address in your router; then the Karoo finds it every time.
+1. **Install.** On your phone, open the [latest release](https://github.com/mLihs/Homewind-Bike-Computer/releases/latest), copy the link to the APK and share it to the Hammerhead Companion app. Updates then appear in the Karoo's Extension Library.
+2. **Choose a mode.** Open Homewind on the Karoo. *Homewind Companion*: search for your device (`homewind-xxxxxxxx`) or type its IP address. *Homewind Karoo*: open *Setup fans* and add your Xiaomi or Dyson fans.
+3. **Add fields.** Profile editor → tap a field → Extensions → Homewind.
+4. **Map buttons** (optional). Sensors → your AXS groupset → Configure Controls → Karoo Action → Homewind.
+5. **Ride.** Turn Wi-Fi on in the ride app. The fields connect within seconds.
 
 **FAQ**
 
-- **Offline, or the search finds nothing:** usually a Wi-Fi repeater between Karoo and Homewind. In our test a FRITZ!Repeater in Wi-Fi bridge mode was the cause; unplugging it fixed it at once. Connect the repeater by cable or check which access point each device uses.
-- **Wi-Fi off:** the ride app turned Wi-Fi off; tap the field to open the Wi-Fi panel and turn it on.
-- **Browser slot:** with Homewind 2.2 the Karoo takes none; with 2.0/2.1 it uses one of the two.
-- **Always connected?** No. Only while a Homewind field is on screen or a ride is recording, then about 10 s more.
-- **Other settings:** heart rate range and mode from the Karoo; everything else in the Homewind web UI (tap the Apps field for a QR code).
+- **Offline, or the search finds nothing:** usually a Wi-Fi repeater between Karoo and Homewind or the fans. Connect the repeater by cable or check which access point each device uses. A fixed IP address in the router helps.
+- **Wi-Fi off:** the ride app turned Wi-Fi off; tap the field to turn it on.
+- **Both modes at once?** No. Use one controller for the same fans, or they fight over the speed.
+
+More at [homewind.io](https://homewind.io).
 
 All fields, buttons and technical details: [`karoo3/README.md`](karoo3/README.md).
 
@@ -56,13 +68,13 @@ Hammerhead, Karoo and SRAM AXS belong to their owners. Homewind is an independen
 
 ### Updates on the Karoo
 
-The app declares an update manifest (`io.hammerhead.karooext.MANIFEST_URL`): `https://github.com/mLihs/Homewind-Bike-Computer/releases/download/karoo3-latest/manifest.json`. Every signed release rewrites it (release `karoo3-latest`, a fixed channel so other releases in this repo do not interfere). The Karoo compares `latestVersionCode` with the installed `versionCode` and offers the update in its Extension Library.
+The app declares an update manifest (`io.hammerhead.karooext.MANIFEST_URL`): `https://github.com/mLihs/Homewind-Bike-Computer/releases/download/karoo3-latest/manifest.json`. Every signed release rewrites it (release `karoo3-latest`, a fixed channel so other releases in this repo do not interfere), including the icon and the carousel images for the Extension Library (`iconUrl`, `screenshotUrls` → `karoo3/store/` on `main`; replace the files there to change them without a release). The Karoo compares `latestVersionCode` with the installed `versionCode` and offers the update in its Extension Library.
 
 ### Builds and releases
 
 GitHub Actions builds and tests the Karoo APK on every push to `main` that touches `karoo3/`.
 
-**Release:** raise `versionName` and `versionCode` in `karoo3/app/build.gradle.kts` and push. `versionCode` = major × 10000 + minor × 100 + patch (0.4.2 → 402); the workflow stops if they do not match. If there is no tag `karoo3-v<versionName>` yet, the workflow creates it and a GitHub release with `homewind-karoo3-v<version>.apk`. Pushes without a new version only build.
+**Release:** raise `versionName` and `versionCode` in `karoo3/app/build.gradle.kts` and push. `versionCode` = (major × 10000 + minor × 100 + patch) × 100 (1.7.4 → 1070400; the last two digits are for betas); the workflow stops if they do not match. If there is no tag `karoo3-v<versionName>` yet, the workflow creates it and a GitHub release with `homewind-karoo3-v<version>.apk`. Pushes without a new version only build.
 
 **Signing:** with the repository secrets below the release APK is signed with a fixed key, so new versions install over old ones. Signing happens only for pushes to `main`; pull requests and other branches build the debug APK as an artifact. Without the secrets nothing is released.
 
