@@ -33,6 +33,7 @@ class Info(val title: String, val paragraphs: List<String>) {
                 "Homewind Karoo: this Karoo controls your Xiaomi or Dyson fans itself, from the sensors paired on the Karoo. No device needed.",
                 "Tap a tile for its settings. The framed one controls your fans; you switch with \"Use this mode\" on the other tile's page.",
                 TWO_CONTROLLERS,
+                "More about Homewind, setup and help: homewind.io",
             ),
         )
 
