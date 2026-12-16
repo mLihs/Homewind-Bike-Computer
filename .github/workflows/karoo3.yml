@@ -195,6 +195,12 @@ jobs:
           python3 - <<'PY'
           import json, os
           name, code, tag, repo = os.environ["NAME"], int(os.environ["CODE"]), os.environ["TAG"], os.environ["REPO"]
+          # Icon and carousel images for the Karoo's extension list: karoo3/store/ on main.
+          STORE = f"https://raw.githubusercontent.com/{repo}/main/karoo3/store"
+          DESCRIPTION = ("Your fan follows your effort. Controls Xiaomi and Dyson fans by heart rate and power: "
+                         "with a Homewind device on your Wi-Fi, or straight from the Karoo with the sensors paired on it. "
+                         "Data fields for fan speed, mode, sensors and graphs; plus, minus and mode on AXS buttons. "
+                         "Virtual Shifting and steering (beta) for MyWhoosh and other OpenBikeControl apps. More at homewind.io")
           manifest = {
               "label": "Homewind",
               "packageName": "io.homewind.karoo",
@@ -202,8 +208,10 @@ jobs:
               "latestVersion": name,
               "latestVersionCode": code,
               "developer": "Martin Lihs",
-              "description": "Homewind fan control on the Karoo: fan speed, mode, sensors and graphs; plus, minus and mode on AXS buttons.",
-              "releaseNotes": f"https://github.com/{repo}/releases/tag/{tag}",
+              "description": DESCRIPTION,
+              "releaseNotes": f"Version {name}. Changes: https://github.com/{repo}/releases/tag/{tag}",
+              "iconUrl": f"{STORE}/icon.png",
+              "screenshotUrls": [f"{STORE}/preview{i}.jpg" for i in (1, 2, 3)],
               "tags": ["performance"],
           }
           json.dump(manifest, open("manifest.json", "w"), indent=2)
@@ -257,6 +265,12 @@ jobs:
           python3 - <<'PY'
           import json, os
           name, code, tag, repo = os.environ["NAME"], int(os.environ["CODE"]), os.environ["TAG"], os.environ["REPO"]
+          # Icon and carousel images for the Karoo's extension list: karoo3/store/ on main.
+          STORE = f"https://raw.githubusercontent.com/{repo}/main/karoo3/store"
+          DESCRIPTION = ("Your fan follows your effort. Controls Xiaomi and Dyson fans by heart rate and power: "
+                         "with a Homewind device on your Wi-Fi, or straight from the Karoo with the sensors paired on it. "
+                         "Data fields for fan speed, mode, sensors and graphs; plus, minus and mode on AXS buttons. "
+                         "Virtual Shifting and steering (beta) for MyWhoosh and other OpenBikeControl apps. More at homewind.io")
           manifest = {
               "label": "Homewind",
               "packageName": "io.homewind.karoo",
@@ -264,8 +278,10 @@ jobs:
               "latestVersion": name,
               "latestVersionCode": code,
               "developer": "Martin Lihs",
-              "description": "Homewind fan control on the Karoo (beta channel).",
-              "releaseNotes": f"https://github.com/{repo}/releases/tag/{tag}",
+              "description": "Beta channel. " + DESCRIPTION,
+              "releaseNotes": f"Beta {name}. Changes: https://github.com/{repo}/releases/tag/{tag}",
+              "iconUrl": f"{STORE}/icon.png",
+              "screenshotUrls": [f"{STORE}/preview{i}.jpg" for i in (1, 2, 3)],
               "tags": ["performance"],
           }
           json.dump(manifest, open("manifest.json", "w"), indent=2)
