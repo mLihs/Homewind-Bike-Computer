@@ -33,6 +33,28 @@ class SteerTuningTest {
         }
     }
 
+    @Test
+    fun strengthStepReachesExactEnds() {
+        assertEquals(0.0, SteerTuning.strengthStep(4.0), 0.0)
+        assertEquals(0.0, SteerTuning.strengthStep(4.1), 0.0)
+        assertEquals(1.0, SteerTuning.strengthStep(11.9), 0.0)   // 0.9875 rounds to full
+        assertEquals(1.0, SteerTuning.strengthStep(25.0), 0.0)
+        assertEquals(0.5, SteerTuning.strengthStep(8.0), 0.0)
+    }
+
+    @Test
+    fun anyRampEndsAtExactlyFull() {
+        // Whatever the samples on the way, the last step at >= 12° is exactly 1.0 (held).
+        var a = 4.0
+        var last = -1.0
+        while (a < 12.0) {
+            last = SteerTuning.strengthStep(a)
+            a += 0.37
+        }
+        assertTrue(last <= 1.0)
+        assertEquals(1.0, SteerTuning.strengthStep(a), 0.0)
+    }
+
     /** SteerLogic as SteerRuntime builds it for the pulses (press 4°, release 3°, deadband 4°). */
     private fun logic() = SteerLogic(
         pressDeg = SteerTuning.BAR_PRESS_DEG,

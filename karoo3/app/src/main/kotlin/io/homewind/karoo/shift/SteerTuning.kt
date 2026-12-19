@@ -35,8 +35,8 @@ object SteerTuning {
      */
     const val BAR_RECENTRE_DEG = BAR_PRESS_DEG
 
-    /** The strength is sent again when it moved this much (0..1); a new direction always. */
-    const val STRENGTH_STEP = 0.05
+    /** Strength steps sent to the target (0..1): 20 steps, so 0.0 and 1.0 are always reached. */
+    const val STRENGTH_STEPS = 20
 
     /**
      * Bar angle → steering strength for RideTarget.steer(dir, strength): 0.0 at [BAR_PRESS_DEG]
@@ -44,6 +44,14 @@ object SteerTuning {
      */
     fun strength(angleDeg: Double): Double =
         ((kotlin.math.abs(angleDeg) - BAR_PRESS_DEG) / (BAR_FULL_DEG - BAR_PRESS_DEG)).coerceIn(0.0, 1.0)
+
+    /**
+     * [strength] in [STRENGTH_STEPS] steps (0.0, 0.05, … 1.0, exact values): the bar sends a new
+     * strength only when this changes, so full angle always reaches exactly 1.0 (held) and the
+     * press angle exactly 0.0.
+     */
+    fun strengthStep(angleDeg: Double): Double =
+        Math.round(strength(angleDeg) * STRENGTH_STEPS).toDouble() / STRENGTH_STEPS
 
     // ---- field keys --------------------------------------------------------------------------
     /** Presses per tap on ◀ / ▶. */

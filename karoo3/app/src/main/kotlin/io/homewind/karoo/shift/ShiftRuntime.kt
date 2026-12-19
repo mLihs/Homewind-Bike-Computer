@@ -119,9 +119,9 @@ object ShiftRuntime {
     }
 
     /**
-     * Held steering (the bar): LEFT / RIGHT stay pressed until NONE. The target presses a held key
-     * for an app that connects while another stays connected, and releases it on stop. OFF when
-     * direct mode does not run.
+     * The bar's steering: LEFT / RIGHT until NONE, with [strength] 0..1; below 1.0 the target
+     * pulses the OBC key, at 1.0 it holds it. A pressed key also goes to an app that connects
+     * while another stays connected, and is released on stop. OFF when direct mode does not run.
      */
     suspend fun steer(dir: SteerDir, strength: Double = 1.0): RideResult {
         val target = synchronized(lock) { parts?.target } ?: return RideResult.OFF

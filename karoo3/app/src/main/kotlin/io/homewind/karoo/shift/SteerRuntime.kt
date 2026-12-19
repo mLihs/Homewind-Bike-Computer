@@ -239,9 +239,8 @@ object SteerRuntime : SensorEventListener {
             val angle = logic.angle
             val prev = _status.value
             if (prev.dir != dir || abs(prev.angle - angle) >= 0.5) _status.value = Status(true, angle, dir)
-            val strength = if (dir == SteerDir.NONE) 0.0 else SteerTuning.strength(angle)
-            val send = dir != lastDir ||
-                (dir != SteerDir.NONE && abs(strength - lastStrength) >= SteerTuning.STRENGTH_STEP)
+            val strength = if (dir == SteerDir.NONE) 0.0 else SteerTuning.strengthStep(angle)
+            val send = dir != lastDir || (dir != SteerDir.NONE && strength != lastStrength)
             if (dir != lastDir) ShiftLog.d(if (dir == SteerDir.NONE) "steer: straight" else "steer: $dir")
             lastDir = dir
             sess = session
@@ -267,6 +266,8 @@ object SteerRuntime : SensorEventListener {
             if (from != null && from != current) return@withLock
             val target = if (running) dir else SteerDir.NONE
             val r = ShiftRuntime.steer(target, strength)
+            // Not sent: the next sensor event tries again (the target dropped the direction).
+            if (r == RideResult.FAILED && target != SteerDir.NONE) synchronized(lock) { lastStrength = -1.0 }
             if (r != RideResult.SENT) ShiftLog.d("steer: $target $r")
         }
     }
