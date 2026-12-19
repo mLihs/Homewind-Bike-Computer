@@ -126,12 +126,12 @@ object ShiftRuntime {
     }
 
     /**
-     * One press of the steer key (field key, held [io.homewind.ridecontrol.core.RideTarget.TURN_HOLD_MS]).
-     * FAILED during another turn or while the bar holds a key. OFF when direct mode does not run.
+     * One press of the steer key for [holdMs] (field key). FAILED during another turn or while
+     * the bar holds a key. OFF when direct mode does not run.
      */
-    suspend fun turn(dir: SteerDir): RideResult {
+    suspend fun turn(dir: SteerDir, holdMs: Long): RideResult {
         val target = synchronized(lock) { parts?.target } ?: return RideResult.OFF
-        return target.turn(dir)
+        return target.turn(dir, holdMs)
     }
 
     /** Port the server listens on, 0 when it does not run (settings screen). */
