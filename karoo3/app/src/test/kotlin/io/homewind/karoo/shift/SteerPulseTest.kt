@@ -44,9 +44,44 @@ class SteerPulseTest {
         }
     }
 
+    /** SteerLogic as SteerRuntime builds it for the pulses (press 4°, release 3°, deadband 4°). */
+    private fun logic() = SteerLogic(
+        pressDeg = SteerPulse.START_DEG,
+        releaseDeg = SteerPulse.RELEASE_DEG,
+        deadbandDeg = SteerPulse.START_DEG,
+    )
+
+    /** Feeds [heading] every 20 ms from [t] for [ms]; returns the time after. Angle = -heading. */
+    private fun SteerLogic.feed(heading: Double, t: Long, ms: Long): Long {
+        var now = t
+        while (now < t + ms) {
+            update(heading, now)
+            now += 20
+        }
+        return now
+    }
+
     @Test
-    fun logicThresholdsMatchThePulse() {
-        val logic = SteerLogic(pressDeg = SteerPulse.START_DEG, releaseDeg = SteerPulse.RELEASE_DEG)
-        assertEquals(SteerDir.NONE, logic.dir)
+    fun pressesAtFourAndReleasesBelowThree() {
+        val l = logic()
+        var t = l.feed(0.0, 0, 2_000)            // warm-up, straight
+        t = l.feed(-3.8, t, 200)
+        assertEquals(SteerDir.NONE, l.dir)
+        t = l.feed(-4.2, t, 200)
+        assertEquals(SteerDir.RIGHT, l.dir)
+        t = l.feed(-3.2, t, 200)                 // inside the hysteresis
+        assertEquals(SteerDir.RIGHT, l.dir)
+        l.feed(-2.8, t, 200)
+        assertEquals(SteerDir.NONE, l.dir)
+    }
+
+    @Test
+    fun offsetBetweenReleaseAndPressIsRecentred() {
+        val l = logic()
+        var t = l.feed(0.0, 0, 2_000)
+        t = l.feed(-3.5, t, 20_000)              // 3.5° offset held still: becomes straight
+        assertTrue("angle ${l.angle}", kotlin.math.abs(l.angle) < 1.0)
+        l.feed(-3.5 - 4.2, t, 200)               // a full 4° more is needed to press
+        assertEquals(SteerDir.RIGHT, l.dir)
     }
 }

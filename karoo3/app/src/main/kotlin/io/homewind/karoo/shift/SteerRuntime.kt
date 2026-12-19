@@ -42,8 +42,8 @@ import kotlin.math.atan2
  * order and a change from a stopped sensor session never goes out.
  *
  * The key itself is held by the ride control target ([ShiftRuntime.steer] / [ShiftRuntime.turn]):
- * it presses it for an app that connects while another stays connected, follows the field key's
- * ownership model (800 ms, the bar takes over) and releases a held key on stop. When the last app
+ * it presses it for an app that connects while another stays connected, lets the bar take over a
+ * field key's press, and releases a held key on stop. When the last app
  * goes (Wi-Fi off, app closed) the sensor stops and lets go; the bar presses again once it is back.
  */
 object SteerRuntime : SensorEventListener {
@@ -53,7 +53,13 @@ object SteerRuntime : SensorEventListener {
 
     // Guarded by lock.
     private var thread: HandlerThread? = null
-    private val logic = SteerLogic(pressDeg = SteerPulse.START_DEG, releaseDeg = SteerPulse.RELEASE_DEG)
+    // Deadband = press threshold: "straight" follows a small offset (sensor step, trainer turned on
+    // the mat) whenever no key is held, so the margin to a false press stays the full 4°.
+    private val logic = SteerLogic(
+        pressDeg = SteerPulse.START_DEG,
+        releaseDeg = SteerPulse.RELEASE_DEG,
+        deadbandDeg = SteerPulse.START_DEG,
+    )
     private val pulse = SteerPulse()
     private var lastDir = SteerDir.NONE
     /** Rises on every sensor start and stop; a key change from an older session is dropped. */
@@ -73,6 +79,7 @@ object SteerRuntime : SensorEventListener {
     private var tapDir = SteerDir.NONE
     private var tapLeft = 0
     private var tapJob: Job? = null
+    private var tapGen = 0L             // rises on every tap
     private val tapWake = Channel<Unit>(Channel.CONFLATED)
 
     private val _status = MutableStateFlow(Status())
@@ -100,8 +107,9 @@ object SteerRuntime : SensorEventListener {
             logic.setStraight()
             lastDir = SteerDir.NONE
             if (thread != null) _status.value = Status(true, 0.0, SteerDir.NONE)
+            // Launched under the lock: bar changes reach barTo() in the order lastDir took them.
+            ShiftRuntime.scope.launch { barTo(SteerDir.NONE, null) }
         }
-        ShiftRuntime.scope.launch { barTo(SteerDir.NONE, null) }
     }
 
     /**
@@ -118,52 +126,64 @@ object SteerRuntime : SensorEventListener {
         synchronized(tapLock) {
             tapDir = dir
             tapLeft = TAP_COUNT
+            tapGen++
             if (tapJob?.isActive == true) {
                 tapWake.trySend(Unit) // skip the pause after the current press
                 ShiftLog.d("steer key $dir: restart")
                 return
             }
             ShiftLog.d("steer key $dir: ${TAP_COUNT}x $TAP_HOLD_MS ms")
+            tapWake.tryReceive() // no wake left over from an earlier sequence
             tapJob = ShiftRuntime.scope.launch { tapLoop() }
         }
     }
 
     private suspend fun tapLoop() {
+        var seen = -1L
         while (true) {
-            val dir = synchronized(tapLock) {
+            val (dir, gen) = synchronized(tapLock) {
                 if (tapLeft <= 0) {
                     tapJob = null
                     return
                 }
                 tapLeft--
-                tapDir
+                tapDir to tapGen
             }
-            if (synchronized(lock) { lastDir } != SteerDir.NONE) {
-                ShiftLog.d("steer key $dir stopped: bar holds a key")
-                endTaps()
-                return
+            if (gen != seen) {
+                // A new tap is honoured from here: its wake signal is used up.
+                if (seen >= 0) tapWake.tryReceive()
+                seen = gen
             }
-            when (val r = ShiftRuntime.turn(dir, TAP_HOLD_MS)) {
-                RideResult.SENT -> Unit
-                RideResult.FAILED -> {
-                    ShiftLog.d("steer key $dir stopped (bar holds a key, or not sent)")
-                    endTaps()
+            val stop: String? = if (synchronized(lock) { lastDir } != SteerDir.NONE) {
+                "bar holds a key"
+            } else {
+                when (val r = ShiftRuntime.turn(dir, TAP_HOLD_MS)) {
+                    RideResult.SENT -> null
+                    RideResult.FAILED -> "bar holds a key, or not sent"
+                    RideResult.NO_APP, RideResult.OFF -> {
+                        ShiftRuntime.notifySteer(r)
+                        r.name
+                    }
+                }
+            }
+            if (stop != null) {
+                // Ends only if no tap came meanwhile; a new tap starts its own presses.
+                val ended = synchronized(tapLock) {
+                    if (tapGen != gen) {
+                        false
+                    } else {
+                        tapLeft = 0
+                        tapJob = null
+                        true
+                    }
+                }
+                if (ended) {
+                    ShiftLog.d("steer key $dir stopped: $stop")
                     return
                 }
-                RideResult.NO_APP, RideResult.OFF -> {
-                    ShiftRuntime.notifySteer(r)
-                    endTaps()
-                    return
-                }
+                continue
             }
             withTimeoutOrNull(TAP_GAP_MS) { tapWake.receive() }
-        }
-    }
-
-    private fun endTaps() {
-        synchronized(tapLock) {
-            tapLeft = 0
-            tapJob = null
         }
     }
 
@@ -230,8 +250,9 @@ object SteerRuntime : SensorEventListener {
             changed = if (dir != lastDir) dir else null
             lastDir = dir
             sess = session
+            // Launched under the lock: bar changes reach barTo() in the order lastDir took them.
+            if (changed != null) ShiftRuntime.scope.launch { barTo(changed, sess) }
         }
-        if (changed != null) ShiftRuntime.scope.launch { barTo(changed, sess) }
     }
 
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
@@ -247,7 +268,7 @@ object SteerRuntime : SensorEventListener {
             if (dir == SteerDir.NONE) {
                 apply(SteerDir.NONE, from)
                 ShiftLog.d("steer: straight")
-            } else {
+            } else if (barCurrent(dir, from)) {
                 ShiftLog.d("steer: $dir")
                 pulseJob = ShiftRuntime.scope.launch { pulseLoop(dir, from) }
             }
@@ -258,6 +279,11 @@ object SteerRuntime : SensorEventListener {
     private suspend fun pulseLoop(dir: SteerDir, from: Long?) {
         var pressed = false
         while (true) {
+            if (!barCurrent(dir, from)) {
+                // The bar moved on or the sensor stopped without a barTo() for it: let go, end.
+                if (pressed) withContext(NonCancellable) { apply(SteerDir.NONE) }
+                return
+            }
             val on = pulse.onMs(synchronized(lock) { logic.angle })
             if (!pressed) {
                 withContext(NonCancellable) { apply(dir, from) }
@@ -272,6 +298,11 @@ object SteerRuntime : SensorEventListener {
                 delay(pulse.periodMs - on)
             }
         }
+    }
+
+    /** [dir] is still the bar's direction in a running sensor session ([from], null = any). */
+    private fun barCurrent(dir: SteerDir, from: Long?): Boolean = synchronized(lock) {
+        thread != null && lastDir == dir && (from == null || from == session)
     }
 
     /** Hands a direction to the target (NONE lets go). */

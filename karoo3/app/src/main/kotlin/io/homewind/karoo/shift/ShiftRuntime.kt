@@ -65,6 +65,8 @@ object ShiftRuntime {
     private class Parts(val server: ObcServer, val target: ObcTarget, val controller: ShiftController)
 
     private val clock = { SystemClock.elapsedRealtime() }
+
+    private val STEER_TX = Regex("TX client \\d+: 01 1[89] 0[01]")
     private val alerts = ShiftAlerts(clock, ::showAlert)
 
     /** Set by the extension service; shows an in-ride alert with the shift alert id. */
@@ -157,7 +159,9 @@ object ShiftRuntime {
 
     /** Created on first use only, so nothing of the OBC part exists while the switch stays off. */
     private fun createParts(ctx: Context): Parts {
-        val log: (String) -> Unit = ShiftLog::d
+        // Steer frames go out up to 5 times a second while the bar pulses: not one log line each
+        // (SteerRuntime logs the direction changes and field keys instead).
+        val log: (String) -> Unit = { if (!STEER_TX.matches(it)) ShiftLog.d(it) }
         val server = ObcServer(clock = clock, log = log)
         // The library's announcer logs to logcat only; its state goes to the shift log here.
         val announcer = NsdAnnouncer(ctx).apply {
