@@ -66,7 +66,7 @@ class FieldKeyReceiver : BroadcastReceiver() {
         scope.launch {
             try {
                 run(ctx, key)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.w(TAG, "field key $key failed", e)
             } finally {
                 pending.finish()

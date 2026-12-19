@@ -88,6 +88,8 @@ class ObcTarget(
     // Bumped by start and stop: a press that waited on the server while a whole stop() ran sees
     // it changed and leaves the state alone (stop already released and reset it).
     private val epoch = java.util.concurrent.atomic.AtomicInteger()
+    /** Tests only: runs between the precheck and the queueing of a press. */
+    @Volatile internal var pressGapHookForTest: (() -> Unit)? = null
 
     /** The steer key held now (NONE = straight). */
     val heldSteer: SteerDir get() = held
@@ -221,9 +223,13 @@ class ObcTarget(
             heldTo = emptySet()
         }
         if (dir == SteerDir.NONE) return RideResult.SENT
-        // Recorded and queued in one step (pressGate), so a stop() in between releases it after
-        // the press (to the clients connected now, which are the ones the press goes to).
+        pressGapHookForTest?.invoke()
+        // Recorded and queued in one step (pressGate), checked against stop() in the same step:
+        // a beforeStop() that ran since this call began found nothing held and released nothing,
+        // so nothing may be queued then; one that runs later sees the key and queues its release
+        // after the press (to the clients connected now, which are the ones the press goes to).
         val queued = synchronized(pressGate) {
+            if (epoch.get() != ep || stoppingNow) return RideResult.OFF
             held = dir
             heldTo = server.status.value.clientIds
             server.sendQueued(ObcFrames.steer(dir, pressed = true))
@@ -233,16 +239,9 @@ class ObcTarget(
             if (held == dir) { held = SteerDir.NONE; heldTo = emptySet() }
             return if (server.status.value.clients == 0) RideResult.NO_APP else RideResult.FAILED
         }
-        if (epoch.get() != ep) return RideResult.OFF   // a whole stop() ran meanwhile and released it
-        if (stoppingNow) {
-            // stop() raced this press. If beforeStop() saw it (held was set before the send), its
-            // release is already queued; otherwise release it here, if the server still takes work.
-            if (held == dir) server.sendLater(ObcFrames.steer(dir, pressed = false), only = pressed)
-            held = SteerDir.NONE
-            heldTo = emptySet()
-            tapOwns = false
-            return RideResult.OFF
-        }
+        // stop() came after the press was queued: its beforeStop() saw the key (or will) and queues
+        // the release after the press; state is reset by it (and by a new start), not here.
+        if (epoch.get() != ep || stoppingNow) return RideResult.OFF
         if (held == dir) heldTo = pressed   // unless stop() took it meanwhile
         return RideResult.SENT
     }

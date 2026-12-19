@@ -293,9 +293,8 @@ app/src/main/kotlin/io/homewind/karoo/
 │   ├── FanFields.kt      # fan tiles, keys, mode, plain number field
 │   ├── SensorFields.kt   # sensors, HR, power, cadence, apps
 │   ├── GraphField.kt     # graphs
-│   ├── SensorsRenderer.kt # Sensors field drawn as a bitmap (shared baseline)
-│   └── TapActions.kt     # tap callbacks (plus, minus, mode)
-├── ui/                   # Glance building blocks and colours
+│   └── SensorsRenderer.kt # Sensors field drawn as a bitmap (shared baseline)
+├── ui/                   # Glance building blocks and colours; FieldKeys.kt: every field key (own PendingIntent each)
 ├── light/                # Homewind Karoo: the Karoo controls the fans (self-contained, own dispatcher)
 │   ├── logic/            # plain Kotlin: FanBlend, FanControl (Pure/Smart/Hybrid, command stage, fail-safe), HR range rules, stop ramp
 │   ├── fan/              # plain Kotlin: FanDriver, slots and retries; miio/ (Xiaomi, UDP), dyson/ (MQTT 3.1.1 client, STATE-SET)
