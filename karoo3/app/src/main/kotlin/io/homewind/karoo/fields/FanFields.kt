@@ -1,5 +1,8 @@
 package io.homewind.karoo.fields
 
+import io.homewind.karoo.ui.FieldKey
+import io.homewind.karoo.ui.fieldKey
+
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -8,7 +11,6 @@ import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
 import io.homewind.karoo.ui.tap
 import io.homewind.karoo.ui.Taps
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
@@ -95,7 +97,7 @@ class ControlField(extension: String) : FanField(extension, "homewind-control") 
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {
         if (!state.hw.hasFanControl) { Waiting(); return }
         Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Key(R.drawable.ic_minus, actionRunCallback<MinusAction>(), GlanceModifier.width(56.dp).fillMaxHeight(), minusEnabled(state.hw))
+            Key(R.drawable.ic_minus, fieldKey(FieldKey.FAN_MINUS), GlanceModifier.width(56.dp).fillMaxHeight(), minusEnabled(state.hw))
             Column(
                 modifier = GlanceModifier.defaultWeight().fillMaxHeight().padding(horizontal = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -108,7 +110,7 @@ class ControlField(extension: String) : FanField(extension, "homewind-control") 
                 if (heightDp >= 120) Dots(state.hw)
                 rangeLine(state.hw)?.let { Text(it, style = small(), maxLines = 1) }
             }
-            Key(R.drawable.ic_plus, actionRunCallback<PlusAction>(), GlanceModifier.width(56.dp).fillMaxHeight(), plusEnabled(state.hw))
+            Key(R.drawable.ic_plus, fieldKey(FieldKey.FAN_PLUS), GlanceModifier.width(56.dp).fillMaxHeight(), plusEnabled(state.hw))
         }
     }
 }
@@ -122,8 +124,8 @@ class KeysField(extension: String) : FanField(extension, "homewind-keys") {
     @Composable
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {
         Row(modifier = GlanceModifier.fillMaxSize()) {
-            Key(R.drawable.ic_minus, actionRunCallback<MinusAction>(), GlanceModifier.defaultWeight().fillMaxHeight(), minusEnabled(state.hw))
-            Key(R.drawable.ic_plus, actionRunCallback<PlusAction>(), GlanceModifier.defaultWeight().fillMaxHeight(), plusEnabled(state.hw))
+            Key(R.drawable.ic_minus, fieldKey(FieldKey.FAN_MINUS), GlanceModifier.defaultWeight().fillMaxHeight(), minusEnabled(state.hw))
+            Key(R.drawable.ic_plus, fieldKey(FieldKey.FAN_PLUS), GlanceModifier.defaultWeight().fillMaxHeight(), plusEnabled(state.hw))
         }
     }
 }
@@ -136,7 +138,7 @@ class ModeField(extension: String) : FanField(extension, "homewind-mode") {
         Card(
             R.drawable.ic_fan, GREEN, "Mode",
             background = CONTROL,
-            modifier = GlanceModifier.tap(actionRunCallback<ModeAction>()),
+            modifier = GlanceModifier.tap(fieldKey(FieldKey.FAN_MODE)),
             config = config,
         ) {
             Row(modifier = GlanceModifier.fillMaxWidth()) {

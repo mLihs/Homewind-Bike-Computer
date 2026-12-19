@@ -1,8 +1,9 @@
 // Written from the OpenBikeControl specification (MIT) and Homewind captures; contains no third-party implementation code.
 package io.homewind.karoo.shift
 
+import io.homewind.karoo.ui.FieldKey
+import io.homewind.karoo.ui.fieldKey
 import io.homewind.ridecontrol.core.RideState
-import io.homewind.ridecontrol.core.ShiftDir
 import android.content.Context
 import android.os.RemoteException
 import androidx.compose.runtime.Composable
@@ -11,20 +12,16 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
-import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.action.Action
-import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionStartActivity
 import io.homewind.karoo.ui.tap
 import io.homewind.karoo.ui.Taps
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
-import androidx.glance.appwidget.action.ActionCallback
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -120,8 +117,8 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
     private fun Content(config: ViewConfig, state: RideState) {
         val widthDp = config.viewSize.first / LocalContext.current.resources.displayMetrics.density
         val active = state.kind == RideState.Kind.APP
-        val down = actionRunCallback<ShiftDownAction>()
-        val up = actionRunCallback<ShiftUpAction>()
+        val down = fieldKey(FieldKey.SHIFT_DOWN)
+        val up = fieldKey(FieldKey.SHIFT_UP)
         Rounded(BACKGROUND, GlanceModifier.fillMaxSize()) {
             if (widthDp >= WIDE_DP) {
                 // Wide: − | state | +
@@ -193,23 +190,5 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
 
         /** From this cell width (dp) the keys sit left and right of the state. */
         private const val WIDE_DP = 240f
-    }
-}
-
-/**
- * Field keys. Own callbacks, not the fan fields' TapAction (that one attaches the Homewind
- * runtime); they only queue, like the bonus actions.
- */
-class ShiftUpAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        ShiftRuntime.attach(context)
-        ShiftRuntime.enqueue(ShiftDir.UP)
-    }
-}
-
-class ShiftDownAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        ShiftRuntime.attach(context)
-        ShiftRuntime.enqueue(ShiftDir.DOWN)
     }
 }

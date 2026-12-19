@@ -1,6 +1,8 @@
 // Written from the OpenBikeControl specification (MIT) and Homewind captures; contains no third-party implementation code.
 package io.homewind.karoo.shift
 
+import io.homewind.karoo.ui.FieldKey
+import io.homewind.karoo.ui.fieldKey
 import io.homewind.ridecontrol.core.RideState
 import io.homewind.ridecontrol.core.SteerDir
 import android.content.Context
@@ -10,13 +12,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
-import androidx.glance.appwidget.action.ActionCallback
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -127,13 +125,13 @@ class SteerField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
         val narrow = config.viewSize.first < config.viewSize.second * 2
         Rounded(BACKGROUND, GlanceModifier.fillMaxSize()) {
             Row(GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Key("◀\uFE0E", steerBg, Color.White, actionRunCallback<SteerLeftAction>(), GlanceModifier.defaultWeight().fillMaxHeight(), 26)
+                Key("◀\uFE0E", steerBg, Color.White, fieldKey(FieldKey.STEER_LEFT), GlanceModifier.defaultWeight().fillMaxHeight(), 26)
                 Column(GlanceModifier.defaultWeight().fillMaxHeight()) {
                     Key(if (view.on) "ON" else "OFF", if (view.on) GREEN else CONTROL, if (view.on) Color.Black else Color.White,
-                        actionRunCallback<SteerToggleAction>(), GlanceModifier.defaultWeight().fillMaxWidth(), 14)
-                    Status(view, narrow, GlanceModifier.defaultWeight().fillMaxWidth().tap(actionRunCallback<SteerStraightAction>()))
+                        fieldKey(FieldKey.STEER_TOGGLE), GlanceModifier.defaultWeight().fillMaxWidth(), 14)
+                    Status(view, narrow, GlanceModifier.defaultWeight().fillMaxWidth().tap(fieldKey(FieldKey.STEER_STRAIGHT)))
                 }
-                Key("▶\uFE0E", steerBg, Color.White, actionRunCallback<SteerRightAction>(), GlanceModifier.defaultWeight().fillMaxHeight(), 26)
+                Key("▶\uFE0E", steerBg, Color.White, fieldKey(FieldKey.STEER_RIGHT), GlanceModifier.defaultWeight().fillMaxHeight(), 26)
             }
         }
     }
@@ -170,42 +168,5 @@ class SteerField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
     companion object {
         const val TYPE_ID = "homewind-steer"
         private val STEER_KEY = io.homewind.karoo.ui.POWER_ON
-    }
-}
-
-/** ◀ key: steer left, held like a long press. */
-class SteerLeftAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        ShiftRuntime.attach(context)
-        SteerRuntime.attach(context)
-        SteerRuntime.tapSteer(SteerDir.LEFT)
-    }
-}
-
-/** ▶ key: steer right, held like a long press. */
-class SteerRightAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        ShiftRuntime.attach(context)
-        SteerRuntime.attach(context)
-        SteerRuntime.tapSteer(SteerDir.RIGHT)
-    }
-}
-
-/** ON / OFF key: the same setting as the switch in the settings. */
-class SteerToggleAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        SteerRuntime.attach(context)
-        val on = !Prefs.steering(context).value
-        Prefs.setSteering(context, on)
-        ShiftLog.d("steer field: steering ${if (on) "on" else "off"}")
-    }
-}
-
-/** STRAIGHT key: the current bar position becomes straight. */
-class SteerStraightAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        SteerRuntime.attach(context)
-        SteerRuntime.setStraight()
-        ShiftLog.d("steer field: set straight")
     }
 }

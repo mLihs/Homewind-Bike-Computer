@@ -17,7 +17,6 @@ import androidx.glance.action.Action
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.glance.action.clickable
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.layout.Alignment
@@ -43,7 +42,6 @@ import io.homewind.karoo.core.Display
 import io.homewind.karoo.core.FanDot
 import io.homewind.karoo.core.HomewindState
 import io.homewind.karoo.core.Link
-import io.homewind.karoo.fields.ModeAction
 
 /**
  * Karoo-style card: header with a small icon on the left and the title in capitals on
@@ -193,7 +191,7 @@ internal fun Dots(hw: HomewindState) {
 
 @Composable
 internal fun ModeButton(hw: HomewindState, modifier: GlanceModifier) {
-    Rounded(CONTROL, modifier.height(28.dp).tap(actionRunCallback<ModeAction>()), CONTROL_RADIUS) {
+    Rounded(CONTROL, modifier.height(28.dp).tap(fieldKey(FieldKey.FAN_MODE)), CONTROL_RADIUS) {
         Text(modeLabel(hw), style = bold(14), maxLines = 1)
     }
 }

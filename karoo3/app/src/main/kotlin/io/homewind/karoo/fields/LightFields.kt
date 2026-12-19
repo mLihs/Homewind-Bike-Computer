@@ -1,12 +1,14 @@
 package io.homewind.karoo.fields
 
+import io.homewind.karoo.ui.FieldKey
+import io.homewind.karoo.ui.fieldKey
+
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
 import androidx.glance.action.actionStartActivity
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
@@ -63,7 +65,7 @@ class FansSwitchField(extension: String) : HomewindGraphicField(extension, "home
         Card(
             icon, color, "Start/stop",
             background = CONTROL,
-            modifier = GlanceModifier.tap(actionRunCallback<FansSwitchAction>()),
+            modifier = GlanceModifier.tap(fieldKey(FieldKey.FANS_SWITCH)),
             config = config,
         ) {
             Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
