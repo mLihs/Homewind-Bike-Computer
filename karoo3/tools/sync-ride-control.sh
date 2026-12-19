@@ -15,7 +15,9 @@ modules="core obc android"   # add zwift for phase 2
 for m in $modules; do
     test -d "$src/kotlin/$m/src/main/kotlin" || { echo "$src is not a homewind-ride-controler-lib checkout (no kotlin/$m)" >&2; exit 1; }
 done
-test -z "$(git -C "$src" status --porcelain --ignored -- kotlin)" || { echo "library checkout has local changes in kotlin/" >&2; exit 1; }
+paths=""; for m in $modules; do paths="$paths kotlin/$m/src/main"; done
+# Only the copied folders count (also ignored files there); build output elsewhere does not.
+test -z "$(git -C "$src" status --porcelain --ignored -- $paths)" || { echo "library checkout has local changes in$paths" >&2; exit 1; }
 rev="$(git -C "$src" rev-parse HEAD)"
 
 rm -rf "$dst/kotlin"

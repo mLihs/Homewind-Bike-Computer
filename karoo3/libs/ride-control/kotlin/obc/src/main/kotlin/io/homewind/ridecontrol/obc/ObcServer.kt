@@ -197,7 +197,13 @@ class ObcServer(
      * Writes [frame] to every connected client, or only to the ids in [only] that are still
      * connected. Returns the ids it was written to (empty when not running or no client).
      */
-    suspend fun send(frame: ByteArray, only: Set<Long>? = null): Set<Long> {
+    suspend fun send(frame: ByteArray, only: Set<Long>? = null): Set<Long> = sendQueued(frame, only)?.await() ?: emptySet()
+
+    /**
+     * Like [send], but returns as soon as the write is queued on the I/O thread (null when not
+     * running): work posted after this call, e.g. a [sendLater], goes out after it.
+     */
+    fun sendQueued(frame: ByteArray, only: Set<Long>? = null): kotlinx.coroutines.Deferred<Set<Long>>? {
         val done = CompletableDeferred<Set<Long>>()
         val posted = server.post {
             try {
@@ -211,8 +217,7 @@ class ObcServer(
                 done.complete(emptySet())   // no effect when already completed
             }
         }
-        if (!posted) return emptySet()
-        return done.await()
+        return if (posted) done else null
     }
 
     /**

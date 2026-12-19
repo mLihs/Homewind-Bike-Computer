@@ -389,6 +389,9 @@ class TcpServer(
         } catch (t: Throwable) {
             countError("server thread (fatal)", t)
         } finally {
+            // After an abnormal end: not running from the first moment on (running, post), so no
+            // one takes the dying run for a live one while its clients and socket are closed.
+            synchronized(run.qlock) { run.stopping = true }
             for (c in run.clients.values.toList()) guarded("close") { closeClient(run, c, "server stopped") }
             stopAnnouncer(run)
             try { run.server.close() } catch (_: IOException) {}

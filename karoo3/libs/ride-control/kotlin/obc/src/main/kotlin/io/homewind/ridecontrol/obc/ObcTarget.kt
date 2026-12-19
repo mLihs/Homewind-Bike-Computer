@@ -14,7 +14,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.StateFlow
@@ -84,7 +83,11 @@ class ObcTarget(
     @Volatile private var held = SteerDir.NONE        // written under steerLock (and by beforeStop)
     @Volatile private var heldTo = emptySet<Long>()   // clients that got the held press
     private var tapOwns = false             // the held key was pressed by turn(); guarded by steerLock
-    private val tapBusy = AtomicBoolean(false)
+    private val turnToken = java.util.concurrent.atomic.AtomicReference<Any?>(null)   // the running turn; cleared by start / stop
+    private val pressGate = Any()           // recording a held press and queueing it vs. beforeStop()'s release
+    // Bumped by start and stop: a press that waited on the server while a whole stop() ran sees
+    // it changed and leaves the state alone (stop already released and reset it).
+    private val epoch = java.util.concurrent.atomic.AtomicInteger()
 
     /** The steer key held now (NONE = straight). */
     val heldSteer: SteerDir get() = held
@@ -114,19 +117,27 @@ class ObcTarget(
     }
 
     override fun onStart() {
+        epoch.incrementAndGet()
+        turnToken.set(null)
         held = SteerDir.NONE
         heldTo = emptySet()
         tapOwns = false
     }
 
     override fun beforeStop() {
+        epoch.incrementAndGet()
+        turnToken.set(null)   // a running turn neither blocks new turns after a restart nor releases anything
         // Release a held steer key before the clients are closed, without the steer lock and
         // without blocking: the release is queued on the server thread ahead of its stop task.
-        val h = held
-        val to = heldTo
-        held = SteerDir.NONE
-        heldTo = emptySet()
-        if (h != SteerDir.NONE && to.isNotEmpty()) server.sendLater(ObcFrames.steer(h, pressed = false), only = to)
+        // Under pressGate: a press that steerLocked() recorded is already queued, so the release
+        // goes out after it (never a release before its press, or a press left alone).
+        synchronized(pressGate) {
+            val h = held
+            val to = heldTo
+            held = SteerDir.NONE
+            heldTo = emptySet()
+            if (h != SteerDir.NONE && to.isNotEmpty()) server.sendLater(ObcFrames.steer(h, pressed = false), only = to)
+        }
     }
 
     /** One shift at a time: concurrent shifts go out press/release, press/release. */
@@ -161,7 +172,8 @@ class ObcTarget(
      */
     override suspend fun turn(dir: SteerDir, holdMs: Long): RideResult {
         if (dir == SteerDir.NONE) return RideResult.FAILED
-        if (!tapBusy.compareAndSet(false, true)) return RideResult.FAILED
+        val me = Any()
+        if (!turnToken.compareAndSet(null, me)) return RideResult.FAILED
         try {
             val r = steerLock.withLock {
                 precheck()?.let { return@withLock it }
@@ -175,10 +187,11 @@ class ObcTarget(
             }
             if (r != RideResult.SENT) return r
             delay(holdMs)
-            steerLock.withLock { if (tapOwns && held == dir) steerLocked(SteerDir.NONE) }
+            // A turn that outlived a stop() (and maybe a new start) lets nothing go.
+            steerLock.withLock { if (turnToken.get() === me && tapOwns && held == dir) steerLocked(SteerDir.NONE) }
             return RideResult.SENT
         } finally {
-            tapBusy.set(false)
+            turnToken.compareAndSet(me, null)   // a turn from before a restart clears nothing
         }
     }
 
@@ -192,6 +205,7 @@ class ObcTarget(
     // ---- internals ------------------------------------------------------------------------
 
     private suspend fun steerLocked(dir: SteerDir): RideResult {
+        val ep = epoch.get()
         when (val pre = precheck()) {
             RideResult.OFF -> { held = SteerDir.NONE; heldTo = emptySet(); return pre }
             // No app: the bar's state is kept and pressed when an app connects.
@@ -207,15 +221,19 @@ class ObcTarget(
             heldTo = emptySet()
         }
         if (dir == SteerDir.NONE) return RideResult.SENT
-        // Recorded before the press goes out, so a stop() in between releases it (to the
-        // clients connected now, which are the ones the press goes to).
-        held = dir
-        heldTo = server.status.value.clientIds
-        val pressed = server.send(ObcFrames.steer(dir, pressed = true))
+        // Recorded and queued in one step (pressGate), so a stop() in between releases it after
+        // the press (to the clients connected now, which are the ones the press goes to).
+        val queued = synchronized(pressGate) {
+            held = dir
+            heldTo = server.status.value.clientIds
+            server.sendQueued(ObcFrames.steer(dir, pressed = true))
+        }
+        val pressed = queued?.await() ?: emptySet()
         if (pressed.isEmpty()) {
             if (held == dir) { held = SteerDir.NONE; heldTo = emptySet() }
             return if (server.status.value.clients == 0) RideResult.NO_APP else RideResult.FAILED
         }
+        if (epoch.get() != ep) return RideResult.OFF   // a whole stop() ran meanwhile and released it
         if (stoppingNow) {
             // stop() raced this press. If beforeStop() saw it (held was set before the send), its
             // release is already queued; otherwise release it here, if the server still takes work.
