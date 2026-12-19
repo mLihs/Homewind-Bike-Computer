@@ -2,7 +2,7 @@
 
 Karoo 3 extension for [Homewind](https://homewind.io), the fan controller for indoor cyclists: it turns the Xiaomi or Dyson fan you already own into a training fan that follows your heart rate or power. The extension shows Homewind's fan state in Karoo data fields and changes fan speed and fan mode from the Karoo, from SRAM AXS bonus buttons or Wireless Blips.
 
-**Status: 1.7.4.** Two modes: Homewind Companion (a Homewind device; uses Homewind **2.2**'s state API, works with 2.0 and 2.1 over the WebSocket) and Homewind Karoo (the Karoo controls Xiaomi or Dyson fans itself).
+**Status: 1.7.5.** Two modes: Homewind Companion (a Homewind device; uses Homewind **2.2**'s state API, works with 2.0 and 2.1 over the WebSocket) and Homewind Karoo (the Karoo controls Xiaomi or Dyson fans itself).
 
 Karoo 3 only. Karoo and Homewind must be in the same Wi-Fi. Install, requirements and FAQ for riders: [main README](../README.md#homewind-for-karoo-3).
 

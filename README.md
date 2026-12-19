@@ -10,7 +10,7 @@ Homewind turns the Xiaomi or Dyson fan you already own into a training fan: your
 
 | Folder | Device | Status |
 | --- | --- | --- |
-| [`karoo3/`](karoo3/) | Hammerhead Karoo 3 (karoo-ext extension) | 1.7.4 |
+| [`karoo3/`](karoo3/) | Hammerhead Karoo 3 (karoo-ext extension) | 1.7.5 |
 
 Planned: Garmin (Connect IQ).
 
