@@ -8,6 +8,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.SystemClock
 import io.homewind.karoo.Prefs
 import io.homewind.ridecontrol.core.RideResult
 import io.homewind.ridecontrol.core.RideState
@@ -67,6 +68,9 @@ object SteerRuntime : SensorEventListener {
 
     /** Strength last handed to the target for [lastDir] (inside [lock]). */
     private var lastStrength = -1.0
+
+    /** After a failed press: send again from this time on (elapsedRealtime ms, 0 = none; inside [lock]). */
+    private var retryAt = 0L
 
     // Field key sequence (guarded by tapLock).
     private val tapLock = Any()
@@ -240,12 +244,14 @@ object SteerRuntime : SensorEventListener {
             val prev = _status.value
             if (prev.dir != dir || abs(prev.angle - angle) >= 0.5) _status.value = Status(true, angle, dir)
             val strength = if (dir == SteerDir.NONE) 0.0 else SteerTuning.strengthStep(angle)
-            val send = dir != lastDir || (dir != SteerDir.NONE && strength != lastStrength)
+            val retry = retryAt != 0L && dir != SteerDir.NONE && SystemClock.elapsedRealtime() >= retryAt
+            val send = dir != lastDir || (dir != SteerDir.NONE && strength != lastStrength) || retry
             if (dir != lastDir) ShiftLog.d(if (dir == SteerDir.NONE) "steer: straight" else "steer: $dir")
             lastDir = dir
             sess = session
             if (send) {
                 lastStrength = strength
+                retryAt = 0L
                 // Launched under the lock: bar changes reach apply() in the order they were made.
                 ShiftRuntime.scope.launch { apply(dir, strength, sess) }
             }
@@ -267,7 +273,10 @@ object SteerRuntime : SensorEventListener {
             val target = if (running) dir else SteerDir.NONE
             val r = ShiftRuntime.steer(target, strength)
             // Not sent: the next sensor event tries again (the target dropped the direction).
-            if (r == RideResult.FAILED && target != SteerDir.NONE) synchronized(lock) { lastStrength = -1.0 }
+            // At most once per pulse period, like the pulses (a dead socket fails every press).
+            if (r == RideResult.FAILED && target != SteerDir.NONE) synchronized(lock) {
+                retryAt = SystemClock.elapsedRealtime() + SteerTuning.PULSE_PERIOD_MS
+            }
             if (r != RideResult.SENT) ShiftLog.d("steer: $target $r")
         }
     }

@@ -39,14 +39,14 @@ The Karoo's motion sensor (gyroscope + accelerometer, no magnetometer) measures 
 | under 4° (or back under 3°) | not pressed |
 | 4° | pressed 100 of 400 ms (slow turn) |
 | 8° | pressed 250 of 400 ms |
-| 12° and more | held (full turn) |
+| about 12° and more | held (full turn) |
 
 Up to 1.7.4 the key was held from 10° until the bar was back under 7°. Switch **Steering with the Karoo (beta)** in the settings, under Virtual Shifting; it runs only while Virtual Shifting is on and an app is connected.
 
 - Straight is where the bar is when the app connects; **Set straight** resets it.
 - While no key is held, inside ±4° for 3 s, straight follows the bar slowly (5 s time constant). That catches sensor drift (measured <1° in 7 min) and a trainer that turns on the mat in standing efforts (measured ~2°). A very slow turn-in (about 1°/s) therefore needs more bar before it steers; a normal turn-in does not.
 - A key held while the bar does not move (±1°) for 8 s counts as an offset: that position becomes straight.
-- Since 1.7.6 the app hands the angle to the ride control library as a strength (`steer(dir, strength)`, 0 at 4°, 1 at 12°); the library's `ObcTarget` does the pulses (and a Zwift target would use a paddle value instead).
+- Since 1.7.6 the app hands the angle to the ride control library as a strength (`steer(dir, strength)`, 0 at 4°, 1 at 12°, sent in 20 steps; held from about 11.8°); the library's `ObcTarget` does the pulses (and a Zwift target would use a paddle value instead).
 - **All values** (angles, pulse, field keys) are in `app/src/main/kotlin/io/homewind/karoo/shift/SteerTuning.kt`; change them there only.
 - The sensor measures turning in the room, not against the frame: on a rocker plate or with a front wheel stuck on a rubber mat the whole bike turns with it. A turntable under the front wheel helps.
 - Zwift steering would go through Homewind (Zwift Click/Ride emulation); that needs Homewind firmware and is not built.
