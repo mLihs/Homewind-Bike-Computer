@@ -9,12 +9,15 @@ import android.hardware.SensorManager
 import android.os.Handler
 import android.os.HandlerThread
 import io.homewind.karoo.Prefs
+import io.homewind.ridecontrol.core.RideResult
+import io.homewind.ridecontrol.core.RideState
+import io.homewind.ridecontrol.core.RideTarget
+import io.homewind.ridecontrol.core.SteerDir
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -26,9 +29,13 @@ import kotlin.math.atan2
  * steer keys 0x18 / 0x19 in the connected app (MyWhoosh).
  *
  * Runs only while the steering switch is on, Virtual Shifting is on and an app is connected;
- * otherwise the sensor is off. Sensor events come on their own thread; every key change goes
- * through [keys] (a FIFO mutex around the sends), so frames never interleave and a release
- * can never be overtaken by an older press.
+ * otherwise the sensor is off. Sensor events come on their own thread; every bar change goes
+ * through [keys] (a FIFO mutex around the session check and the call), so changes keep their
+ * order and a change from a stopped sensor session never goes out.
+ *
+ * The key itself is held by the ride control target ([ShiftRuntime.steer] / [ShiftRuntime.turn]):
+ * it presses the key again for apps that connect later (also after a Wi-Fi return), follows the
+ * field key's ownership model (800 ms, the bar takes over) and releases a held key on stop.
  */
 object SteerRuntime : SensorEventListener {
     private val lock = Any()
@@ -44,15 +51,8 @@ object SteerRuntime : SensorEventListener {
     private val r = FloatArray(9)
     private val v4 = FloatArray(4)
 
-    /** Serialises key frames; [held] and [blocked] only change inside it. */
+    /** Serialises bar changes (session check and call), in the order the sensor gave them. */
     private val keys = Mutex()
-    private var held = SteerDir.NONE
-
-    /** True while [held] is a field tap's key (not the bar's); inside [keys] only. */
-    private var tapOwns = false
-
-    /** Set by [releaseNow] (direct mode stopping); no new press until the sensor starts again. */
-    private var blocked = false
 
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()
@@ -68,19 +68,8 @@ object SteerRuntime : SensorEventListener {
         sm = ctx.getSystemService(SensorManager::class.java)
         ShiftRuntime.scope.launch {
             combine(Prefs.steering(ctx), Prefs.virtualShifting(ctx), ShiftRuntime.state) { steer, shifting, s ->
-                steer && shifting && s.kind == ShiftState.Kind.APP
+                steer && shifting && s.kind == RideState.Kind.APP
             }.distinctUntilChanged().collect { on -> if (on) startSensor() else stopSensor() }
-        }
-        // An app joined (reconnect while the old socket is still open): it never saw the held key.
-        ShiftRuntime.scope.launch {
-            ShiftRuntime.connects.collect {
-                keys.withLock {
-                    if (held != SteerDir.NONE) {
-                        ShiftRuntime.sendFrame(ObcFrames.steer(held, pressed = true))
-                        ShiftLog.d("steer: $held pressed again for a new app")
-                    }
-                }
-            }
         }
     }
 
@@ -95,63 +84,18 @@ object SteerRuntime : SensorEventListener {
     }
 
     /**
-     * Steer key from the field: held [TAP_HOLD_MS] like a long press (MyWhoosh turns at the next
-     * junction). Skipped while the bar holds a steer key; live steering waits until it is done.
+     * Steer key from the field: held [RideTarget.TURN_HOLD_MS] like a long press (MyWhoosh turns
+     * at the next junction). The target drops it (FAILED) during another field key or while the
+     * bar holds a steer key; the bar may take the key over during the hold.
      */
     fun tapSteer(dir: SteerDir) {
         if (dir == SteerDir.NONE) return
-        // One tap at a time; taps during a tap are dropped, they do not queue up.
-        if (!tapBusy.compareAndSet(false, true)) return
         ShiftRuntime.scope.launch {
-            try {
-                // Press under the lock, as the held key: releaseNow, a new app's re-press and
-                // the bar all see it. The lock is not held during the hold time.
-                val pressed = keys.withLock {
-                    when {
-                        blocked || ShiftRuntime.state.value.kind != ShiftState.Kind.APP -> {
-                            ShiftRuntime.notifyNoApp()
-                            false
-                        }
-                        held != SteerDir.NONE -> {
-                            ShiftLog.d("steer key $dir skipped: bar holds $held")
-                            false
-                        }
-                        else -> {
-                            ShiftRuntime.sendFrame(ObcFrames.steer(dir, pressed = true))
-                            held = dir
-                            tapOwns = true
-                            true
-                        }
-                    }
-                }
-                if (!pressed) return@launch
-                delay(TAP_HOLD_MS)
-                keys.withLock {
-                    // Still the tap's key (not released or taken over by the bar): let go.
-                    if (tapOwns && held == dir) release()
-                }
-                ShiftLog.d("steer key $dir held $TAP_HOLD_MS ms")
-            } finally {
-                tapBusy.set(false)
+            when (val r = ShiftRuntime.turn(dir)) {
+                RideResult.SENT -> ShiftLog.d("steer key $dir held ${RideTarget.TURN_HOLD_MS} ms")
+                RideResult.FAILED -> ShiftLog.d("steer key $dir skipped (field key running, bar holds a key, or not sent)")
+                RideResult.NO_APP, RideResult.OFF -> ShiftRuntime.notifySteer(r)
             }
-        }
-    }
-
-    private val tapBusy = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    /** BikeControl holds a steer key tap for 800 ms (own capture, 2026-12-10). */
-    private const val TAP_HOLD_MS = 800L
-
-    /** Direct mode starts again: steer keys may press again (cleared by [releaseNow]). */
-    suspend fun unblock() {
-        keys.withLock { blocked = false }
-    }
-
-    /** Direct mode is about to stop: let go of a held key while the app is still connected. */
-    suspend fun releaseNow() {
-        keys.withLock {
-            blocked = true
-            release()
         }
     }
 
@@ -164,7 +108,6 @@ object SteerRuntime : SensorEventListener {
             ShiftLog.d("steer: no game rotation vector")
             return
         }
-        keys.withLock { blocked = false }
         synchronized(lock) {
             if (thread != null) return
             logic.reset()
@@ -220,32 +163,16 @@ object SteerRuntime : SensorEventListener {
 
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
 
-    /** Lets go of the held key and presses [dir]. */
+    /** Hands the bar's direction to the target (NONE lets go). */
     private suspend fun apply(dir: SteerDir, from: Long? = null) {
         keys.withLock {
             // A press queued before the sensor stopped must not go out after the final release,
             // nor in a later session.
             val (running, current) = synchronized(lock) { (thread != null) to session }
             if (from != null && from != current) return@withLock
-            val target = if (!running || blocked) SteerDir.NONE else dir
-            // The bar decides from here on, also when it keeps the tap's key.
-            tapOwns = false
-            if (target == held) return@withLock
-            release()
-            if (target != SteerDir.NONE) {
-                ShiftRuntime.sendFrame(ObcFrames.steer(target, pressed = true))
-                held = target
-                ShiftLog.d("steer: $target pressed")
-            }
+            val target = if (running) dir else SteerDir.NONE
+            val r = ShiftRuntime.steer(target)
+            ShiftLog.d("steer: $target $r")
         }
-    }
-
-    /** Inside [keys] only. */
-    private suspend fun release() {
-        if (held == SteerDir.NONE) return
-        ShiftRuntime.sendFrame(ObcFrames.steer(held, pressed = false))
-        ShiftLog.d("steer: $held released")
-        held = SteerDir.NONE
-        tapOwns = false
     }
 }

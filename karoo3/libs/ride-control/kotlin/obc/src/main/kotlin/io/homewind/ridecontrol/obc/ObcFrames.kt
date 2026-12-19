@@ -1,9 +1,18 @@
 // Written from the OpenBikeControl specification (MIT) and Homewind captures; contains no third-party implementation code.
-package io.homewind.karoo.shift
+package io.homewind.ridecontrol.obc
+
+import io.homewind.ridecontrol.core.NavDir
+import io.homewind.ridecontrol.core.RideState
+import io.homewind.ridecontrol.core.ShiftDir
+import io.homewind.ridecontrol.core.SteerDir
 
 /**
  * OpenBikeControl (OBC) messages over TCP, from the spec (`PROTOCOL.md`, `MDNS.md`) and the
  * MyWhoosh 5.7.0 captures of 2026-12-07/08.
+ *
+ * Ported unchanged from the Karoo app (karoo3/.../shift/ObcFrames.kt, 2026-12-19); navigation,
+ * select and back IDs added from the spec's button table (PROTOCOL.md: 0x10 up, 0x11 down,
+ * 0x12 left, 0x13 right, 0x14 select/confirm, 0x15 back/cancel).
  *
  * Device → app (what the Karoo sends):
  * - `01 <button> <state>` button state; shift up `01 01 01` / `01 01 00`, down `01 02 01` / `01 02 00`,
@@ -28,6 +37,14 @@ object ObcFrames {
     const val BUTTON_STEER_LEFT = 0x18
     const val BUTTON_STEER_RIGHT = 0x19
 
+    /** Spec button table (PROTOCOL.md, navigation range 0x10-0x1F). Not yet tried with an app. */
+    const val BUTTON_NAV_UP = 0x10
+    const val BUTTON_NAV_DOWN = 0x11
+    const val BUTTON_NAV_LEFT = 0x12
+    const val BUTTON_NAV_RIGHT = 0x13
+    const val BUTTON_SELECT = 0x14
+    const val BUTTON_BACK = 0x15
+
     private const val PRESSED = 0x01
     private const val RELEASED = 0x00
     private const val NO_BATTERY = 0xFF
@@ -37,7 +54,7 @@ object ObcFrames {
     const val HAPTIC_LENGTH = 4
 
     /** Shown when the app sent no (usable) app id. */
-    const val GENERIC_APP = "App"
+    const val GENERIC_APP = RideState.GENERIC_APP
 
     /** Longest app name shown in the field. */
     const val MAX_NAME = 32
@@ -66,6 +83,13 @@ object ObcFrames {
         ShiftDir.DOWN -> BUTTON_SHIFT_DOWN
     }
 
+    fun buttonId(dir: NavDir): Int = when (dir) {
+        NavDir.UP -> BUTTON_NAV_UP
+        NavDir.DOWN -> BUTTON_NAV_DOWN
+        NavDir.LEFT -> BUTTON_NAV_LEFT
+        NavDir.RIGHT -> BUTTON_NAV_RIGHT
+    }
+
     private fun button(id: Int, state: Int) = byteArrayOf(TYPE_BUTTON.toByte(), id.toByte(), state.toByte())
 
     /**
@@ -84,8 +108,6 @@ object ObcFrames {
     fun hex(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size): String =
         (offset until offset + length).joinToString(" ") { "%02X".format(bytes[it].toInt() and 0xFF) }
 }
-
-enum class ShiftDir { UP, DOWN }
 
 /** A message the app sent, as far as the Karoo cares. */
 sealed class ObcMessage {

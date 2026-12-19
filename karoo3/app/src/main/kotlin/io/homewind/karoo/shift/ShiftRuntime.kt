@@ -5,6 +5,15 @@ import android.content.Context
 import android.os.SystemClock
 import io.homewind.karoo.Prefs
 import io.homewind.karoo.net.WifiWatcher
+import io.homewind.ridecontrol.android.NsdAnnouncer
+import io.homewind.ridecontrol.core.AnnouncerListener
+import io.homewind.ridecontrol.core.RideResult
+import io.homewind.ridecontrol.core.RideState
+import io.homewind.ridecontrol.core.ShiftDir
+import io.homewind.ridecontrol.core.SteerDir
+import io.homewind.ridecontrol.obc.ObcAnnouncement
+import io.homewind.ridecontrol.obc.ObcServer
+import io.homewind.ridecontrol.obc.ObcTarget
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -14,10 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executors
 
 /**
@@ -49,19 +55,14 @@ object ShiftRuntime {
     private val demand = ShiftDemand(scope)
     private val recording = MutableStateFlow(false)
 
-    private val _state = MutableStateFlow(ShiftState.OFF)
-
-    private val _connects = MutableStateFlow(0L)
-
-    /** Connections accepted so far (steering re-sends a held key when it rises). */
-    val connects: StateFlow<Long> = _connects.asStateFlow()
+    private val _state = MutableStateFlow(RideState.OFF)
 
     /** What the "Virtual Shifting" field shows. */
-    val state: StateFlow<ShiftState> = _state.asStateFlow()
+    val state: StateFlow<RideState> = _state.asStateFlow()
 
     private var parts: Parts? = null
 
-    private class Parts(val server: ObcServer, val target: ShiftTarget, val controller: ShiftController)
+    private class Parts(val server: ObcServer, val target: ObcTarget, val controller: ShiftController)
 
     private val clock = { SystemClock.elapsedRealtime() }
     private val alerts = ShiftAlerts(clock, ::showAlert)
@@ -103,24 +104,33 @@ object ShiftRuntime {
         if (controller == null) {
             // Switch never on (or never needed) in this process: nothing to shift with.
             ShiftLog.d("shift $dir while direct mode is not running")
-            alerts.onResult(ShiftResult.OFF)
+            alerts.onResult(RideResult.OFF)
             return
         }
         controller.enqueue(dir)
     }
 
-    /** Steer key without an app: the same alert as a shift (OFF when direct mode does not run). */
-    fun notifyNoApp() {
-        alerts.onResult(if (synchronized(lock) { parts } == null) ShiftResult.OFF else ShiftResult.NO_APP)
+    /** Result of a steer key from the field: NO_APP and OFF show the same alert as a shift. */
+    fun notifySteer(result: RideResult) {
+        if (result == RideResult.NO_APP || result == RideResult.OFF) alerts.onResult(result)
     }
 
     /**
-     * Writes [frame] to every connected app (steering keys); false when direct mode does not run
-     * or no app got it. Call from [scope] so frames keep their order.
+     * Held steering (the bar): LEFT / RIGHT stay pressed until NONE. The target re-presses a held
+     * key for apps that connect later and releases it on stop. OFF when direct mode does not run.
      */
-    suspend fun sendFrame(frame: ByteArray): Boolean {
-        val server = synchronized(lock) { parts?.server } ?: return false
-        return server.send(frame).isNotEmpty()
+    suspend fun steer(dir: SteerDir): RideResult {
+        val target = synchronized(lock) { parts?.target } ?: return RideResult.OFF
+        return target.steer(dir)
+    }
+
+    /**
+     * One press of the steer key (field key, held [io.homewind.ridecontrol.core.RideTarget.TURN_HOLD_MS]).
+     * FAILED during another turn or while the bar holds a key. OFF when direct mode does not run.
+     */
+    suspend fun turn(dir: SteerDir): RideResult {
+        val target = synchronized(lock) { parts?.target } ?: return RideResult.OFF
+        return target.turn(dir)
     }
 
     /** Port the server listens on, 0 when it does not run (settings screen). */
@@ -130,49 +140,36 @@ object ShiftRuntime {
     fun shutdown() {
         demand.clear()
         val target = synchronized(lock) { parts?.target } ?: return
-        // Let go of a held steer key while the app is still connected (short wait, main thread).
-        runBlocking { withTimeoutOrNull(RELEASE_WAIT_MS) { SteerRuntime.releaseNow() } }
-        target.stop()
+        target.stop() // releases a held steer key first; never blocks
     }
-
-    private const val RELEASE_WAIT_MS = 300L
 
     private suspend fun startTarget(ctx: Context) {
         val p = synchronized(lock) { parts ?: createParts(ctx).also { parts = it } }
-        SteerRuntime.unblock() // steer keys work again after an earlier stop
         p.target.start()
     }
 
-    private suspend fun stopTarget() {
+    private fun stopTarget() {
         val target = synchronized(lock) { parts }?.target ?: return
-        SteerRuntime.releaseNow() // before the sockets close
-        target.stop()
+        target.stop() // releases a held steer key before the sockets close
     }
 
     /** Created on first use only, so nothing of the OBC part exists while the switch stays off. */
     private fun createParts(ctx: Context): Parts {
         val log: (String) -> Unit = ShiftLog::d
         val server = ObcServer(clock = clock, log = log)
-        val announcer = NsdAnnouncer(ctx, Prefs.obcDeviceId(ctx), log)
-        val target = DirectObcTarget(server, announcer, WifiWatcher.up, scope, log = log)
-        val controller = ShiftController(target, alerts, clock, log)
-        scope.launch { controller.run() }
-        scope.launch {
-            // Server restarts count from 0 again; this flow only ever rises.
-            var last = 0L
-            server.status.collect {
-                if (it.connects < last) last = 0
-                if (it.connects > last) {
-                    _connects.value += it.connects - last
-                    last = it.connects
-                }
-            }
+        // The library's announcer logs to logcat only; its state goes to the shift log here.
+        val announcer = NsdAnnouncer(ctx).apply {
+            setListener(AnnouncerListener { state, detail -> log("mDNS $state${detail?.let { " \"$it\"" }.orEmpty()}") })
         }
+        val deviceId = Prefs.obcDeviceId(ctx)
+        val target = ObcTarget(server, announcer, { port -> ObcAnnouncement.build(port, deviceId) }, WifiWatcher.up, scope, log = log)
+        val controller = ShiftController(target::shift, alerts, clock, log)
+        scope.launch { controller.run() }
         scope.launch {
             combine(target.state, recording) { s, r -> s to r }.collect { (s, r) ->
                 if (s != _state.value) ShiftLog.d("state ${s.kind} ${s.app.orEmpty()}")
                 _state.value = s
-                demand.setAppConnected(s.kind == ShiftState.Kind.APP) // a connected app keeps the server up
+                demand.setAppConnected(s.kind == RideState.Kind.APP) // a connected app keeps the server up
                 alerts.onState(s, r)
             }
         }

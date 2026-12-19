@@ -1,6 +1,8 @@
 // Written from the OpenBikeControl specification (MIT) and Homewind captures; contains no third-party implementation code.
 package io.homewind.karoo.shift
 
+import io.homewind.ridecontrol.core.RideState
+import io.homewind.ridecontrol.core.ShiftDir
 import android.content.Context
 import android.os.RemoteException
 import androidx.compose.runtime.Composable
@@ -83,7 +85,7 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
         val job = ShiftRuntime.scope.launch(Dispatchers.Default) {
             if (config.preview) {
                 // Field picker: example state, no server.
-                render(context, config, emitter, ShiftState.app("MyWhoosh"))
+                render(context, config, emitter, RideState.app("MyWhoosh"))
                 return@launch
             }
             // StateFlow is conflated already: a slow render sees only the newest state.
@@ -98,7 +100,7 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
     }
 
     /** Draws [state]; false when the Karoo is gone and the view should stop. */
-    private suspend fun render(context: Context, config: ViewConfig, emitter: ViewEmitter, state: ShiftState): Boolean {
+    private suspend fun render(context: Context, config: ViewConfig, emitter: ViewEmitter, state: RideState): Boolean {
         return try {
             val result = glance.compose(context, DpSize.Unspecified) { Taps(!config.preview) { Content(config, state) } }
             emitter.updateView(result.remoteViews)
@@ -115,9 +117,9 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
     }
 
     @Composable
-    private fun Content(config: ViewConfig, state: ShiftState) {
+    private fun Content(config: ViewConfig, state: RideState) {
         val widthDp = config.viewSize.first / LocalContext.current.resources.displayMetrics.density
-        val active = state.kind == ShiftState.Kind.APP
+        val active = state.kind == RideState.Kind.APP
         val down = actionRunCallback<ShiftDownAction>()
         val up = actionRunCallback<ShiftUpAction>()
         Rounded(BACKGROUND, GlanceModifier.fillMaxSize()) {
@@ -142,9 +144,9 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
     }
 
     @Composable
-    private fun StateLabel(state: ShiftState, modifier: GlanceModifier) {
+    private fun StateLabel(state: RideState, modifier: GlanceModifier) {
         // Wi-Fi off: a tap on the text opens WifiActivity (turns Wi-Fi on), as on the other fields.
-        val tappable = if (state.kind == ShiftState.Kind.NO_WIFI) modifier.tap(actionStartActivity<WifiActivity>()) else modifier
+        val tappable = if (state.kind == RideState.Kind.NO_WIFI) modifier.tap(actionStartActivity<WifiActivity>()) else modifier
         Column(
             modifier = tappable.padding(horizontal = 2.dp, vertical = 2.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -152,12 +154,12 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
         ) {
             Text(TITLE, style = small(), maxLines = 1)
             val color = when (state.kind) {
-                ShiftState.Kind.APP -> GREEN
-                ShiftState.Kind.LOST -> ORANGE
+                RideState.Kind.APP -> GREEN
+                RideState.Kind.LOST -> ORANGE
                 else -> Color.White
             }
             Text(state.text, style = bold(18).copy(color = ColorProvider(color)), maxLines = 1)
-            if (state.kind == ShiftState.Kind.NO_WIFI) {
+            if (state.kind == RideState.Kind.NO_WIFI) {
                 Text(
                     "Tap to turn Wi-Fi on",
                     style = TextStyle(color = ColorProvider(GREEN), fontSize = 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),

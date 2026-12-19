@@ -1,8 +1,9 @@
 // Written from the OpenBikeControl specification (MIT) and Homewind captures; contains no third-party implementation code.
 package io.homewind.karoo.shift
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
+import io.homewind.ridecontrol.core.RideState
+import io.homewind.ridecontrol.core.RideResult
+import io.homewind.ridecontrol.core.ShiftDir
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,13 +14,10 @@ class ShiftControllerTest {
     private var now = 0L
     private val clock = { now }
 
-    private class FakeTarget(var result: ShiftResult = ShiftResult.SENT) : ShiftTarget {
+    private class FakeTarget(var result: RideResult = RideResult.SENT) {
         val sent = mutableListOf<ShiftDir>()
         var fail = false
-        override val state: StateFlow<ShiftState> = MutableStateFlow(ShiftState.WAITING)
-        override fun start() {}
-        override fun stop() {}
-        override suspend fun shift(dir: ShiftDir): ShiftResult {
+        suspend fun shift(dir: ShiftDir): RideResult {
             if (fail) throw IllegalStateException("boom")
             sent += dir
             return result
@@ -29,7 +27,7 @@ class ShiftControllerTest {
     private val target = FakeTarget()
     private val fired = mutableListOf<ShiftAlert>()
     private val alerts = ShiftAlerts(clock, { fired += it })
-    private val controller = ShiftController(target, alerts, clock)
+    private val controller = ShiftController(target::shift, alerts, clock)
 
     @Test fun sendsInOrder() = runTest {
         controller.enqueue(ShiftDir.UP)
@@ -65,7 +63,7 @@ class ShiftControllerTest {
     }
 
     @Test fun noAppAlertAtMostEveryTenSeconds() = runTest {
-        target.result = ShiftResult.NO_APP
+        target.result = RideResult.NO_APP
         controller.enqueue(ShiftDir.UP)
         controller.enqueue(ShiftDir.UP)
         controller.drain()
@@ -81,7 +79,7 @@ class ShiftControllerTest {
     }
 
     @Test fun offAndFailedAlerts() = runTest {
-        target.result = ShiftResult.OFF
+        target.result = RideResult.OFF
         controller.enqueue(ShiftDir.UP)
         controller.drain()
         target.fail = true
@@ -91,35 +89,35 @@ class ShiftControllerTest {
     }
 
     @Test fun lostAlertOnAppToLostOnly() {
-        alerts.onState(ShiftState.WAITING, recording = false)
-        alerts.onState(ShiftState.LOST, recording = false) // was not "app" just before
+        alerts.onState(RideState.WAITING, recording = false)
+        alerts.onState(RideState.LOST, recording = false) // was not "app" just before
         assertTrue(fired.isEmpty())
-        alerts.onState(ShiftState.app("MyWhoosh"), recording = false)
-        alerts.onState(ShiftState.LOST, recording = false)
+        alerts.onState(RideState.app("MyWhoosh"), recording = false)
+        alerts.onState(RideState.LOST, recording = false)
         assertEquals(listOf(ShiftAlert.LOST), fired)
     }
 
     @Test fun lostAlertRateLimitedWhenFlapping() {
         repeat(5) {
-            alerts.onState(ShiftState.app("MyWhoosh"), recording = true)
-            alerts.onState(ShiftState.LOST, recording = true)
+            alerts.onState(RideState.app("MyWhoosh"), recording = true)
+            alerts.onState(RideState.LOST, recording = true)
             now += 5_000
         }
         assertEquals(listOf(ShiftAlert.LOST), fired)
         now = 60_000
-        alerts.onState(ShiftState.app("MyWhoosh"), recording = true)
-        alerts.onState(ShiftState.LOST, recording = true)
+        alerts.onState(RideState.app("MyWhoosh"), recording = true)
+        alerts.onState(RideState.LOST, recording = true)
         assertEquals(2, fired.size)
     }
 
     @Test fun noWifiAlertOnlyWhileRecording() {
-        alerts.onState(ShiftState.NO_WIFI, recording = false)
+        alerts.onState(RideState.NO_WIFI, recording = false)
         assertTrue(fired.isEmpty())
         // Recording starts with Wi-Fi still off (the Karoo turns it off in the ride app).
-        alerts.onState(ShiftState.NO_WIFI, recording = true)
+        alerts.onState(RideState.NO_WIFI, recording = true)
         assertEquals(listOf(ShiftAlert.NO_WIFI), fired)
         // Same condition again: no repeat.
-        alerts.onState(ShiftState.NO_WIFI, recording = true)
+        alerts.onState(RideState.NO_WIFI, recording = true)
         assertEquals(1, fired.size)
     }
 }

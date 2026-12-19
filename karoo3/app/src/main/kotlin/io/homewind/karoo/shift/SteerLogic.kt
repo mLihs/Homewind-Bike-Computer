@@ -1,9 +1,8 @@
 // Written from the OpenBikeControl specification (MIT) and Homewind captures; contains no third-party implementation code.
 package io.homewind.karoo.shift
 
+import io.homewind.ridecontrol.core.SteerDir
 import kotlin.math.abs
-
-enum class SteerDir { NONE, LEFT, RIGHT }
 
 /**
  * Bar angle → steer key, from the Karoo heading (degrees, from the game rotation vector).

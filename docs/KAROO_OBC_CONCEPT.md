@@ -1,5 +1,9 @@
 # Step 1 — Karoo 3 as OpenBikeControl controller (direct mode)
 
+> Since 2026-12-19 the OBC code (frames, server, target, announcer) lives in the ride control
+> library (`mLihs/homewind-ride-controler-lib`, copied to `karoo3/libs/ride-control`). The file
+> names below describe the original app code.
+
 For: a fresh Claude Opus agent working in `mLihs/Homewind-Bike-Computer` (`karoo3/`).
 Status: **final**, rev 3, 2026-12-08 (independent review and maintainer decisions incorporated). Part of the 3-step plan in
 `claude/VIRTUAL_SHIFTING_CONCEPT.md` (Homewind project on claude.ai, not in this repo):

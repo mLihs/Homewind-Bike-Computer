@@ -39,7 +39,7 @@ SOFTWARE.
 
 The Dyson login and the local Dyson MQTT control in the Homewind firmware and in DysonFanAsync were written from the behaviour documented by these projects (no code copied): [opendyson](https://github.com/libdyson-wg/opendyson), [libdyson-rest](https://github.com/cmgrayb/libdyson-rest), [libdyson-neon](https://github.com/libdyson-wg/libdyson-neon), [libpurecool](https://github.com/CharlesBlonde/libpurecool) and the Tasmota Dyson notes. The Karoo port (`light/setup/DysonCloud.kt`, `light/fan/dyson/`) was made from the Homewind code only; none of these projects was opened for it.
 
-Virtual Shifting and Steering speak the OpenBikeControl protocol (https://github.com/OpenBikeControl/openbikecontrol-protocol, MIT). They were written from the specification and Homewind's own captures; no OpenBikeControl or BikeControl code is included.
+Virtual Shifting and Steering speak the OpenBikeControl protocol (https://github.com/OpenBikeControl/openbikecontrol-protocol, MIT). They were written from the specification and Homewind's own captures; no OpenBikeControl or BikeControl code is included. The OBC code is in Homewind's ride control library (`libs/ride-control`), written the same way.
 
 ## Libraries in the app
 

@@ -1,6 +1,8 @@
 // Written from the OpenBikeControl specification (MIT) and Homewind captures; contains no third-party implementation code.
 package io.homewind.karoo.shift
 
+import io.homewind.ridecontrol.core.RideState
+import io.homewind.ridecontrol.core.SteerDir
 import android.content.Context
 import android.os.RemoteException
 import androidx.compose.runtime.Composable
@@ -82,11 +84,11 @@ class SteerField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
                 return@launch
             }
             combine(Prefs.steering(context), Prefs.virtualShifting(context), ShiftRuntime.state, SteerRuntime.status) { on, shifting, shift, st ->
-                val app = shifting && shift.kind == ShiftState.Kind.APP
+                val app = shifting && shift.kind == RideState.Kind.APP
                 when {
                     !on -> View(false, "Steering off", MUTED, SteerDir.NONE, app)
                     !shifting -> View(true, "Needs Virtual Shifting", ORANGE, SteerDir.NONE)
-                    shift.kind != ShiftState.Kind.APP || !st.running -> View(true, if (app) "Waiting for sensor" else "Waiting for app", MUTED, SteerDir.NONE, app)
+                    shift.kind != RideState.Kind.APP || !st.running -> View(true, if (app) "Waiting for sensor" else "Waiting for app", MUTED, SteerDir.NONE, app)
                     else -> {
                         val a = st.angle.roundToInt()
                         View(true, "${if (a > 0) "+" else ""}$a°", GREEN, st.dir, app)

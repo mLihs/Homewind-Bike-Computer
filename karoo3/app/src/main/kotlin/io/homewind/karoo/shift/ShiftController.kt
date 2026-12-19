@@ -1,6 +1,9 @@
 // Written from the OpenBikeControl specification (MIT) and Homewind captures; contains no third-party implementation code.
 package io.homewind.karoo.shift
 
+import io.homewind.ridecontrol.core.RideState
+import io.homewind.ridecontrol.core.RideResult
+import io.homewind.ridecontrol.core.ShiftDir
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 
@@ -10,10 +13,11 @@ import kotlinx.coroutines.channels.Channel
  *
  * - At most [capacity] shifts wait; more are dropped.
  * - A shift that waited longer than [maxAgeMs] is dropped (the rider has moved on).
- * - Each [ShiftResult] goes to [alerts].
+ * - Each [RideResult] goes to [alerts].
  */
 class ShiftController(
-    private val target: ShiftTarget,
+    /** Sends one shift and returns after its release (RideTarget.shift, later the RideControlSwitch's). */
+    private val shift: suspend (ShiftDir) -> RideResult,
     private val alerts: ShiftAlerts,
     private val clock: () -> Long,
     private val log: (String) -> Unit = {},
@@ -48,12 +52,12 @@ class ShiftController(
             return
         }
         val result = try {
-            target.shift(request.dir)
+            shift(request.dir)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             log("${request.dir} failed: $e")
-            ShiftResult.FAILED
+            RideResult.FAILED
         }
         log("shift ${request.dir}: $result (queued $waited ms)")
         alerts.onResult(result)
@@ -88,25 +92,25 @@ class ShiftAlerts(
     private val limits: Map<ShiftAlert, Long> = LIMITS,
 ) {
     private val last = mutableMapOf<ShiftAlert, Long>()
-    private var previous: ShiftState.Kind? = null
+    private var previous: RideState.Kind? = null
     private var noWifiWhileRecording = false
 
     @Synchronized
-    fun onResult(result: ShiftResult) {
+    fun onResult(result: RideResult) {
         when (result) {
-            ShiftResult.SENT -> Unit
-            ShiftResult.NO_APP -> fire(ShiftAlert.NO_APP)
-            ShiftResult.OFF -> fire(ShiftAlert.OFF)
-            ShiftResult.FAILED -> fire(ShiftAlert.FAILED)
+            RideResult.SENT -> Unit
+            RideResult.NO_APP -> fire(ShiftAlert.NO_APP)
+            RideResult.OFF -> fire(ShiftAlert.OFF)
+            RideResult.FAILED -> fire(ShiftAlert.FAILED)
         }
     }
 
     @Synchronized
-    fun onState(state: ShiftState, recording: Boolean) {
+    fun onState(state: RideState, recording: Boolean) {
         val before = previous
         previous = state.kind
-        if (before == ShiftState.Kind.APP && state.kind == ShiftState.Kind.LOST) fire(ShiftAlert.LOST)
-        val noWifi = recording && state.kind == ShiftState.Kind.NO_WIFI
+        if (before == RideState.Kind.APP && state.kind == RideState.Kind.LOST) fire(ShiftAlert.LOST)
+        val noWifi = recording && state.kind == RideState.Kind.NO_WIFI
         if (noWifi && !noWifiWhileRecording) fire(ShiftAlert.NO_WIFI)
         noWifiWhileRecording = noWifi
     }

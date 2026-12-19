@@ -15,8 +15,8 @@ import io.homewind.karoo.light.setup.FanStore
 import io.homewind.karoo.net.HomewindHttp
 import io.homewind.karoo.net.WifiWatcher
 import io.homewind.karoo.shift.ShiftRuntime
-import io.homewind.karoo.shift.ShiftState
-import io.homewind.karoo.shift.SteerDir
+import io.homewind.ridecontrol.core.RideState
+import io.homewind.ridecontrol.core.SteerDir
 import io.homewind.karoo.shift.SteerRuntime
 import io.homewind.karoo.ui.Info
 import io.homewind.karoo.ui.ViewKit
@@ -262,11 +262,11 @@ class SettingsActivity : Activity() {
         val s = ShiftRuntime.state.value
         val port = ShiftRuntime.port()
         val (label, color) = when (s.kind) {
-            ShiftState.Kind.OFF -> "Off" to MUTED
-            ShiftState.Kind.NO_WIFI -> "Wi-Fi off" to ORANGE
-            ShiftState.Kind.WAITING -> "Waiting for the app (controller \"Homewind Karoo\"" + (if (port > 0) ", port $port" else "") + ")" to Color.WHITE
-            ShiftState.Kind.APP -> "Connected: ${s.text}" to GREEN
-            ShiftState.Kind.LOST -> "Connection lost: reconnect in the app" to ORANGE
+            RideState.Kind.OFF -> "Off" to MUTED
+            RideState.Kind.NO_WIFI -> "Wi-Fi off" to ORANGE
+            RideState.Kind.WAITING -> "Waiting for the app (controller \"Homewind Karoo\"" + (if (port > 0) ", port $port" else "") + ")" to Color.WHITE
+            RideState.Kind.APP -> "Connected: ${s.text}" to GREEN
+            RideState.Kind.LOST -> "Connection lost: reconnect in the app" to ORANGE
         }
         shiftStatus.text = label
         shiftStatus.setTextColor(color)

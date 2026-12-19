@@ -22,7 +22,7 @@ import io.homewind.karoo.fields.hrField
 import io.homewind.karoo.fields.powerField
 import io.homewind.karoo.fields.speedField
 import io.homewind.karoo.light.LightRuntime
-import io.homewind.karoo.shift.ShiftDir
+import io.homewind.ridecontrol.core.ShiftDir
 import io.homewind.karoo.shift.SteerField
 import io.homewind.karoo.shift.ShiftField
 import io.homewind.karoo.shift.ShiftRuntime

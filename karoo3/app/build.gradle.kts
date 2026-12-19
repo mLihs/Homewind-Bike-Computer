@@ -63,7 +63,13 @@ android {
     kotlinOptions { jvmTarget = "17" }
 
     sourceSets {
-        getByName("main").java.srcDir("src/main/kotlin")
+        // Ride control library (libs/ride-control, a copy of mLihs/homewind-ride-controler-lib, see its README).
+        getByName("main").java.srcDirs(
+            "src/main/kotlin",
+            "../libs/ride-control/kotlin/core/src/main/kotlin",
+            "../libs/ride-control/kotlin/obc/src/main/kotlin",
+            "../libs/ride-control/kotlin/android/src/main/kotlin",
+        )
         getByName("test").java.srcDir("src/test/kotlin")
     }
 
