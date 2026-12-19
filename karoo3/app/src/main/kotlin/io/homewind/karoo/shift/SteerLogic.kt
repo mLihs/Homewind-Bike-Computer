@@ -1,3 +1,4 @@
+// Written from the OpenBikeControl specification (MIT) and Homewind captures; contains no third-party implementation code.
 package io.homewind.karoo.shift
 
 import kotlin.math.abs
