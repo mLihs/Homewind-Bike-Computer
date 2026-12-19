@@ -116,8 +116,9 @@ object ShiftRuntime {
     }
 
     /**
-     * Held steering (the bar): LEFT / RIGHT stay pressed until NONE. The target re-presses a held
-     * key for apps that connect later and releases it on stop. OFF when direct mode does not run.
+     * Held steering (the bar): LEFT / RIGHT stay pressed until NONE. The target presses a held key
+     * for an app that connects while another stays connected, and releases it on stop. OFF when
+     * direct mode does not run.
      */
     suspend fun steer(dir: SteerDir): RideResult {
         val target = synchronized(lock) { parts?.target } ?: return RideResult.OFF
@@ -140,7 +141,8 @@ object ShiftRuntime {
     fun shutdown() {
         demand.clear()
         val target = synchronized(lock) { parts?.target } ?: return
-        target.stop() // releases a held steer key first; never blocks
+        // Releases a held steer key first; waits up to 1 s for the server thread (main thread).
+        target.stop()
     }
 
     private suspend fun startTarget(ctx: Context) {

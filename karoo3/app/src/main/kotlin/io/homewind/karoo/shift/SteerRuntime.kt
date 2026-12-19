@@ -34,8 +34,9 @@ import kotlin.math.atan2
  * order and a change from a stopped sensor session never goes out.
  *
  * The key itself is held by the ride control target ([ShiftRuntime.steer] / [ShiftRuntime.turn]):
- * it presses the key again for apps that connect later (also after a Wi-Fi return), follows the
- * field key's ownership model (800 ms, the bar takes over) and releases a held key on stop.
+ * it presses it for an app that connects while another stays connected, follows the field key's
+ * ownership model (800 ms, the bar takes over) and releases a held key on stop. When the last app
+ * goes (Wi-Fi off, app closed) the sensor stops and lets go; the bar presses again once it is back.
  */
 object SteerRuntime : SensorEventListener {
     private val lock = Any()

@@ -12,7 +12,10 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 dst="$here/libs/ride-control"
 modules="core obc android"   # add zwift for phase 2
 
-test -z "$(git -C "$src" status --porcelain -- kotlin)" || { echo "library checkout has local changes in kotlin/" >&2; exit 1; }
+for m in $modules; do
+    test -d "$src/kotlin/$m/src/main/kotlin" || { echo "$src is not a homewind-ride-controler-lib checkout (no kotlin/$m)" >&2; exit 1; }
+done
+test -z "$(git -C "$src" status --porcelain --ignored -- kotlin)" || { echo "library checkout has local changes in kotlin/" >&2; exit 1; }
 rev="$(git -C "$src" rev-parse HEAD)"
 
 rm -rf "$dst/kotlin"
