@@ -17,8 +17,9 @@ import kotlinx.coroutines.sync.withLock
  *   do not wait for them. select() calls are serialised among themselves.
  * - If the new target's start() throws, nothing changes: the old target stays
  *   selected and the exception is passed on.
- * - The last steer() state is carried over: the old target releases its key, then the
- *   new target gets steer(last) once (after select() has started it). turn() is not.
+ * - The last steer() state (direction and strength) is carried over: the old target releases its
+ *   key, then the new target gets steer(last, lastStrength) once (after select() has started it).
+ *   turn() is not.
  * - Never call the switch (or a target) from a target's own internal thread, such as
  *   the Zwift transport thread (e.g. from a log callback).
  */
@@ -36,6 +37,10 @@ class RideControlSwitch(initial: RideTarget? = null) {
     @Volatile var lastSteer: SteerDir = SteerDir.NONE
         private set
 
+    /** The strength of the last steer() (1.0 for steer(dir) and after releaseAll()). */
+    @Volatile var lastStrength: Double = 1.0
+        private set
+
     suspend fun select(target: RideTarget?, stopOld: Boolean = false, startNew: Boolean = true) {
         selectLock.withLock {
             if (current === target) return
@@ -48,7 +53,10 @@ class RideControlSwitch(initial: RideTarget? = null) {
             }
             if (target != null) steerLock.withLock {
                 val last = lastSteer
-                if (last != SteerDir.NONE) withCurrent(Unit) { if (it === target) it.steer(last) }
+                val strength = lastStrength
+                if (last != SteerDir.NONE) withCurrent(Unit) {
+                    if (it === target) { if (strength >= 1.0) it.steer(last) else it.steer(last, strength) }
+                }
             }
         }
     }
@@ -73,7 +81,14 @@ class RideControlSwitch(initial: RideTarget? = null) {
     suspend fun shift(dir: ShiftDir) = withCurrent(RideResult.OFF) { it.shift(dir) }
     suspend fun steer(dir: SteerDir): RideResult = steerLock.withLock {
         lastSteer = dir
+        lastStrength = 1.0
         withCurrent(RideResult.OFF) { it.steer(dir) }
+    }
+    suspend fun steer(dir: SteerDir, strength: Double): RideResult = steerLock.withLock {
+        val s = RideTarget.steerStrength(strength)
+        lastSteer = dir
+        lastStrength = s
+        withCurrent(RideResult.OFF) { it.steer(dir, s) }
     }
     suspend fun turn(dir: SteerDir, holdMs: Long = RideTarget.TURN_HOLD_MS) = withCurrent(RideResult.OFF) { it.turn(dir, holdMs) }
     suspend fun nav(dir: NavDir) = withCurrent(RideResult.OFF) { it.nav(dir) }
@@ -81,6 +96,7 @@ class RideControlSwitch(initial: RideTarget? = null) {
     suspend fun back() = withCurrent(RideResult.OFF) { it.back() }
     suspend fun releaseAll() = steerLock.withLock {
         lastSteer = SteerDir.NONE
+        lastStrength = 1.0
         withCurrent(Unit) { it.releaseAll() }
     }
 }

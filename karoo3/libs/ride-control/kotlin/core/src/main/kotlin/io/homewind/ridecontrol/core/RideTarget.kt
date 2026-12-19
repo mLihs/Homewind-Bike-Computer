@@ -98,6 +98,17 @@ interface RideTarget {
     suspend fun steer(dir: SteerDir): RideResult
 
     /**
+     * Held steering with a strength: LEFT / RIGHT with strength in 0.0..1.0 (0 = weakest steering
+     * that still steers, 1 = full). NONE = straight (strength ignored). steer(dir) means
+     * steer(dir, 1.0). Outside 0..1 is clamped; NaN counts as 1.0 ([steerStrength]).
+     * May be called often (up to ~50 per second); a call that changes only the strength is cheap
+     * and sends nothing by itself on OBC (pulse width per period) and at most a new paddle value
+     * on Zwift (rate-limited). A target without strength support steers at full strength
+     * (this default).
+     */
+    suspend fun steer(dir: SteerDir, strength: Double): RideResult = steer(dir)
+
+    /**
      * One press of the turn key: press, [holdMs], release, as if the rider pressed it once.
      * FAILED while a held steer key is active (the bar has priority) or for NONE.
      */
@@ -113,6 +124,9 @@ interface RideTarget {
     companion object {
         /** The Karoo field key holds a turn for 800 ms. */
         const val TURN_HOLD_MS = 800L
+
+        /** Clamps a steer strength to 0..1; NaN counts as 1.0 (full, as steer(dir)). */
+        fun steerStrength(strength: Double): Double = if (strength.isNaN()) 1.0 else strength.coerceIn(0.0, 1.0)
 
         fun command(dir: ShiftDir) = if (dir == ShiftDir.UP) Command.SHIFT_UP else Command.SHIFT_DOWN
         fun command(dir: NavDir) = when (dir) {

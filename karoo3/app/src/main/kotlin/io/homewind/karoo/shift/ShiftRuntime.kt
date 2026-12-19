@@ -14,6 +14,7 @@ import io.homewind.ridecontrol.core.SteerDir
 import io.homewind.ridecontrol.obc.ObcAnnouncement
 import io.homewind.ridecontrol.obc.ObcServer
 import io.homewind.ridecontrol.obc.ObcTarget
+import io.homewind.ridecontrol.obc.SteerPulse
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -122,9 +123,9 @@ object ShiftRuntime {
      * for an app that connects while another stays connected, and releases it on stop. OFF when
      * direct mode does not run.
      */
-    suspend fun steer(dir: SteerDir): RideResult {
+    suspend fun steer(dir: SteerDir, strength: Double = 1.0): RideResult {
         val target = synchronized(lock) { parts?.target } ?: return RideResult.OFF
-        return target.steer(dir)
+        return target.steer(dir, strength)
     }
 
     /**
@@ -168,7 +169,11 @@ object ShiftRuntime {
             setListener(AnnouncerListener { state, detail -> log("mDNS $state${detail?.let { " \"$it\"" }.orEmpty()}") })
         }
         val deviceId = Prefs.obcDeviceId(ctx)
-        val target = ObcTarget(server, announcer, { port -> ObcAnnouncement.build(port, deviceId) }, WifiWatcher.up, scope, log = log)
+        val target = ObcTarget(
+            server, announcer, { port -> ObcAnnouncement.build(port, deviceId) }, WifiWatcher.up, scope,
+            log = log,
+            pulse = SteerPulse(periodMs = SteerTuning.PULSE_PERIOD_MS, minDuty = SteerTuning.PULSE_MIN_DUTY),
+        )
         val controller = ShiftController(target::shift, alerts, clock, log)
         scope.launch { controller.run() }
         scope.launch {

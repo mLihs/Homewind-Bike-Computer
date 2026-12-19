@@ -6,40 +6,29 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class SteerPulseTest {
-    private val p = SteerPulse()
-
+class SteerTuningTest {
     @Test
-    fun startAngleGivesMinimumDuty() {
-        assertEquals(100L, p.onMs(4.0))
-        assertEquals(100L, p.onMs(-4.0))
+    fun strengthIsZeroAtThePressAngle() {
+        assertEquals(0.0, SteerTuning.strength(4.0), 1e-9)
+        assertEquals(0.0, SteerTuning.strength(-4.0), 1e-9)
+        assertEquals(0.0, SteerTuning.strength(3.5), 1e-9)   // inside the release hysteresis
     }
 
     @Test
-    fun insideReleaseHysteresisStaysAtMinimum() {
-        assertEquals(100L, p.onMs(3.5))
+    fun strengthIsLinearToFullAtTwelve() {
+        assertEquals(0.5, SteerTuning.strength(8.0), 1e-9)
+        assertEquals(1.0, SteerTuning.strength(12.0), 1e-9)
+        assertEquals(1.0, SteerTuning.strength(-30.0), 1e-9)
     }
 
     @Test
-    fun fullAngleAndBeyondIsHeld() {
-        assertEquals(400L, p.onMs(12.0))
-        assertEquals(400L, p.onMs(-30.0))
-    }
-
-    @Test
-    fun midAngleIsLinear() {
-        // 8° = halfway: 0.25 + 0.75 * 0.5 = 0.625 of 400 ms
-        assertEquals(250L, p.onMs(8.0))
-    }
-
-    @Test
-    fun strongerAngleNeverPressesShorter() {
-        var last = 0L
+    fun strongerAngleNeverGivesLessStrength() {
+        var last = 0.0
         var a = 0.0
         while (a <= 20.0) {
-            val on = p.onMs(a)
-            assertTrue("$a°: $on < $last", on >= last)
-            last = on
+            val s = SteerTuning.strength(a)
+            assertTrue("$a°: $s < $last", s >= last)
+            last = s
             a += 0.25
         }
     }
