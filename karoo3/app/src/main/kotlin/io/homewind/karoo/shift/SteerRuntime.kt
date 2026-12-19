@@ -33,8 +33,8 @@ import kotlin.math.atan2
 /**
  * Steering with the Karoo (beta): the bar angle from the game rotation vector presses the OBC
  * steer keys 0x18 / 0x19 in the connected app (MyWhoosh). OBC keys are on/off only, so a stronger
- * angle means a longer press per period ([SteerPulse]): from 4° short pulses (slow turn), from
- * 12° held (full turn).
+ * angle means a longer press per period ([SteerPulse]): short pulses from the press angle (slow
+ * turn), held from the full angle (full turn). All values: [SteerTuning].
  *
  * Runs only while the steering switch is on, Virtual Shifting is on and an app is connected;
  * otherwise the sensor is off. Sensor events come on their own thread; every bar change goes
@@ -56,9 +56,9 @@ object SteerRuntime : SensorEventListener {
     // Deadband = press threshold: "straight" follows a small offset (sensor step, trainer turned on
     // the mat) whenever no key is held, so the margin to a false press stays the full 4°.
     private val logic = SteerLogic(
-        pressDeg = SteerPulse.START_DEG,
-        releaseDeg = SteerPulse.RELEASE_DEG,
-        deadbandDeg = SteerPulse.START_DEG,
+        pressDeg = SteerTuning.BAR_PRESS_DEG,
+        releaseDeg = SteerTuning.BAR_RELEASE_DEG,
+        deadbandDeg = SteerTuning.BAR_RECENTRE_DEG,
     )
     private val pulse = SteerPulse()
     private var lastDir = SteerDir.NONE
@@ -187,10 +187,9 @@ object SteerRuntime : SensorEventListener {
         }
     }
 
-    /** Field key: presses per tap, press time and pause (maintainer 2026-12-19: 3 x 500 ms). */
-    private const val TAP_COUNT = 3
-    private const val TAP_HOLD_MS = 500L
-    private const val TAP_GAP_MS = 200L
+    private const val TAP_COUNT = SteerTuning.TAP_COUNT
+    private const val TAP_HOLD_MS = SteerTuning.TAP_HOLD_MS
+    private const val TAP_GAP_MS = SteerTuning.TAP_GAP_MS
 
     fun available(context: Context): Boolean =
         context.getSystemService(SensorManager::class.java)?.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) != null

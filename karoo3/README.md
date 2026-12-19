@@ -22,18 +22,31 @@ MyWhoosh holds one controller at a time and does not reconnect by itself: after 
 
 MyWhoosh 5.7.0 uses steer left / right (0x18 / 0x19) to pick the way at junctions, held like a long press; it lists navigation and camera keys in its app info but does not act on them yet. The **Steering** field has:
 
-- **◀ / ▶** at the sides: steer left / right, held 800 ms (what BikeControl sends for a tap).
+- **◀ / ▶** at the sides: a tap steers left / right **3 × 500 ms** with 200 ms pauses (1.7.5). A new tap ends the running presses after the current one and starts 3 in the tapped direction. The bar has priority. (Up to 1.7.4: one press of 800 ms, what BikeControl sends for a tap.)
 - **ON / OFF** in the middle: steering with the Karoo (same switch as in the settings).
 - Below it the bar angle, or why steering waits; **tap the angle to set straight**.
 
-Karoo fields only take taps (no long press), so ON / OFF and set straight are separate tap areas.
+Karoo fields only take taps: the field gets the finished tap, not press and release (the press colour on the key is drawn by the Karoo itself). So a key cannot stay pressed while the finger is on it; ON / OFF and set straight are separate tap areas.
+
+Up to 1.7.4, keys at the same place in two fields could run each other's action (Shift − ran Steering ◀ when both fields were on one page). Since 1.7.5 every field key has its own PendingIntent (`ui/FieldKeys.kt`).
 
 ### Steering with the Karoo (beta, 1.4.0)
 
-The Karoo's motion sensor (gyroscope + accelerometer, no magnetometer) measures the bar angle. Turn the bar about 10° and the app gets the OpenBikeControl steer key (0x18 left, 0x19 right) held until the bar is back under 7°. Switch **Steering with the Karoo (beta)** in the settings, under Virtual Shifting; it runs only while Virtual Shifting is on and an app is connected.
+The Karoo's motion sensor (gyroscope + accelerometer, no magnetometer) measures the bar angle and presses the OpenBikeControl steer key (0x18 left, 0x19 right). OBC steer keys are on/off only, so since 1.7.5 **a stronger angle steers faster**: the key is pressed part of every 400 ms period (pulse width).
+
+| Bar angle | Steer key |
+|---|---|
+| under 4° (or back under 3°) | not pressed |
+| 4° | pressed 100 of 400 ms (slow turn) |
+| 8° | pressed 250 of 400 ms |
+| 12° and more | held (full turn) |
+
+Up to 1.7.4 the key was held from 10° until the bar was back under 7°. Switch **Steering with the Karoo (beta)** in the settings, under Virtual Shifting; it runs only while Virtual Shifting is on and an app is connected.
 
 - Straight is where the bar is when the app connects; **Set straight** resets it.
-- Inside ±3° for 3 s, straight follows the bar slowly (5 s time constant). That catches sensor drift (measured <1° in 7 min) and a trainer that turns on the mat in standing efforts (measured ~2°).
+- While no key is held, inside ±4° for 3 s, straight follows the bar slowly (5 s time constant). That catches sensor drift (measured <1° in 7 min) and a trainer that turns on the mat in standing efforts (measured ~2°). A very slow turn-in (about 1°/s) therefore needs more bar before it steers; a normal turn-in does not.
+- A key held while the bar does not move (±1°) for 8 s counts as an offset: that position becomes straight.
+- **All values** (angles, pulse, field keys) are in `app/src/main/kotlin/io/homewind/karoo/shift/SteerTuning.kt`; change them there only.
 - The sensor measures turning in the room, not against the frame: on a rocker plate or with a front wheel stuck on a rubber mat the whole bike turns with it. A turntable under the front wheel helps.
 - Zwift steering would go through Homewind (Zwift Click/Ride emulation); that needs Homewind firmware and is not built.
 

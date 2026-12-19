@@ -32,13 +32,10 @@ class SteerPulse(
     }
 
     companion object {
-        /** Press from here (SteerLogic press threshold); release below [RELEASE_DEG]. */
-        const val START_DEG = 4.0
-        const val RELEASE_DEG = 3.0
-        /** Held all the time from here. */
-        const val FULL_DEG = 12.0
-        /** 100 ms of 400 ms at the start angle. */
-        const val MIN_DUTY = 0.25
-        const val PERIOD_MS = 400L
+        const val START_DEG = SteerTuning.BAR_PRESS_DEG
+        const val RELEASE_DEG = SteerTuning.BAR_RELEASE_DEG
+        const val FULL_DEG = SteerTuning.BAR_FULL_DEG
+        const val MIN_DUTY = SteerTuning.PULSE_MIN_DUTY
+        const val PERIOD_MS = SteerTuning.PULSE_PERIOD_MS
     }
 }
