@@ -19,8 +19,8 @@ android {
         // versionCode = (major * 10000 + minor * 100 + patch) * 100 (CI checks it); the last two
         // digits are free for betas. The Karoo compares it with latestVersionCode in manifest.json
         // to offer updates. (Up to 1.6.2 the code had no "* 100"; 1.6.2 = 10602.)
-        versionCode = 1070700
-        versionName = "1.7.7"
+        versionCode = 1080000
+        versionName = "1.8.0"
         // Beta builds (karoo3.yml, manual run with beta=true) override both: name "<version>-beta.<run>",
         // code = release − 100 + n (n-th beta of this version, 1..99): every beta installs over the
         // one before, and the release of this version installs over all of them.
@@ -68,6 +68,7 @@ android {
             "src/main/kotlin",
             "../libs/ride-control/kotlin/core/src/main/kotlin",
             "../libs/ride-control/kotlin/obc/src/main/kotlin",
+            "../libs/ride-control/kotlin/zwift/src/main/kotlin",
             "../libs/ride-control/kotlin/android/src/main/kotlin",
         )
         getByName("test").java.srcDir("src/test/kotlin")

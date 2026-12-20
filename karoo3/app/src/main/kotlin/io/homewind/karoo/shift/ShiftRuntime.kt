@@ -7,14 +7,23 @@ import io.homewind.karoo.Prefs
 import io.homewind.karoo.net.WifiWatcher
 import io.homewind.ridecontrol.android.NsdAnnouncer
 import io.homewind.ridecontrol.core.AnnouncerListener
+import io.homewind.ridecontrol.core.RideControlSwitch
 import io.homewind.ridecontrol.core.RideResult
 import io.homewind.ridecontrol.core.RideState
+import io.homewind.ridecontrol.core.RideTarget
 import io.homewind.ridecontrol.core.ShiftDir
 import io.homewind.ridecontrol.core.SteerDir
 import io.homewind.ridecontrol.obc.ObcAnnouncement
 import io.homewind.ridecontrol.obc.ObcServer
 import io.homewind.ridecontrol.obc.ObcTarget
 import io.homewind.ridecontrol.obc.SteerPulse
+import io.homewind.ridecontrol.zwift.ZwiftTarget
+import io.homewind.ridecontrol.zwift.controller.Config
+import io.homewind.ridecontrol.zwift.controller.Controller
+import io.homewind.ridecontrol.zwift.net.NetConfig
+import io.homewind.ridecontrol.zwift.net.TcpNetTransport
+import io.homewind.ridecontrol.zwift.net.instanceName
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -24,11 +33,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
 /**
- * Virtual Shifting (direct mode) for the process: owns the shift target and the controller.
+ * Virtual Shifting (direct mode) for the process: owns the ride control targets (OpenBikeControl
+ * and Zwift, one selected at a time through a [RideControlSwitch], Prefs.rideApp) and the shift
+ * controller.
  *
  * Isolated from the fan/sensor features: own single-thread dispatcher, own [SupervisorJob]
  * and exception handler; nothing of the OBC part is created while the switch is off, and no
@@ -63,7 +76,18 @@ object ShiftRuntime {
 
     private var parts: Parts? = null
 
-    private class Parts(val server: ObcServer, val target: ObcTarget, val controller: ShiftController)
+    private class Parts(
+        val obcServer: ObcServer,
+        val obc: ObcTarget,
+        val zwift: ZwiftTarget,
+        val switch: RideControlSwitch,
+        val controller: ShiftController,
+    ) {
+        fun target(app: Prefs.RideApp): RideTarget = if (app == Prefs.RideApp.ZWIFT) zwift else obc
+    }
+
+    /** The target the switch has selected (null = stopped); the state follows it. */
+    private val selected = MutableStateFlow<RideTarget?>(null)
 
     private val clock = { SystemClock.elapsedRealtime() }
 
@@ -83,9 +107,13 @@ object ShiftRuntime {
         ShiftLog.init(ctx)
         WifiWatcher.start(ctx)
         scope.launch {
-            combine(Prefs.virtualShifting(ctx), demand.demand) { on, needed -> ShiftDemand.run(on, needed) }
+            // The app to serve while direct mode runs, null = stopped. A change of the ride app
+            // while running stops the old target (its keys released) and starts the new one.
+            combine(Prefs.virtualShifting(ctx), demand.demand, Prefs.rideApp(ctx)) { on, needed, app ->
+                if (ShiftDemand.run(on, needed)) app else null
+            }
                 .distinctUntilChanged()
-                .collect { run -> if (run) startTarget(ctx) else stopTarget() }
+                .collect { app -> if (app != null) startTarget(ctx, app) else stopTarget() }
         }
     }
 
@@ -124,8 +152,8 @@ object ShiftRuntime {
      * while another stays connected, and is released on stop. OFF when direct mode does not run.
      */
     suspend fun steer(dir: SteerDir, strength: Double = 1.0): RideResult {
-        val target = synchronized(lock) { parts?.target } ?: return RideResult.OFF
-        return target.steer(dir, strength)
+        val switch = synchronized(lock) { parts?.switch } ?: return RideResult.OFF
+        return if (strength >= 1.0) switch.steer(dir) else switch.steer(dir, strength)
     }
 
     /**
@@ -133,29 +161,41 @@ object ShiftRuntime {
      * the bar holds a key. OFF when direct mode does not run.
      */
     suspend fun turn(dir: SteerDir, holdMs: Long): RideResult {
-        val target = synchronized(lock) { parts?.target } ?: return RideResult.OFF
-        return target.turn(dir, holdMs)
+        val switch = synchronized(lock) { parts?.switch } ?: return RideResult.OFF
+        return switch.turn(dir, holdMs)
     }
 
-    /** Port the server listens on, 0 when it does not run (settings screen). */
-    fun port(): Int = synchronized(lock) { parts?.server?.status?.value?.port } ?: 0
+    /** Port the OpenBikeControl server listens on, 0 when it does not run (settings screen). */
+    fun port(): Int = synchronized(lock) { parts?.obcServer?.status?.value?.port } ?: 0
+
+    /** The name Zwift shows for this Karoo ("Homewind Karoo A3F2"); stays the same per Karoo. */
+    fun zwiftName(context: Context): String =
+        instanceName(Config(addr = Prefs.zwiftIdentity(context.applicationContext).addr), ZWIFT_NET)
+
+    /** Zwift: the network announcement and port; [NetConfig.instance] plus the address suffix. */
+    private val ZWIFT_NET = NetConfig(instance = "Homewind Karoo")
 
     /** Service destroyed: stop at once, forget all users. */
     fun shutdown() {
         demand.clear()
-        val target = synchronized(lock) { parts?.target } ?: return
+        val target = synchronized(lock) { parts }?.switch?.current ?: return
         // Releases a held steer key first; waits up to 1 s for the server thread (main thread).
         target.stop()
     }
 
-    private suspend fun startTarget(ctx: Context) {
+    private suspend fun startTarget(ctx: Context, app: Prefs.RideApp) {
         val p = synchronized(lock) { parts ?: createParts(ctx).also { parts = it } }
-        p.target.start()
+        val target = p.target(app)
+        if (p.switch.current !== target) ShiftLog.d("ride app $app")
+        // Starts the new target first; then releases and stops the old one (app change).
+        p.switch.select(target, stopOld = true)
+        selected.value = target
     }
 
-    private fun stopTarget() {
-        val target = synchronized(lock) { parts }?.target ?: return
-        target.stop() // releases a held steer key before the sockets close
+    private suspend fun stopTarget() {
+        val p = synchronized(lock) { parts } ?: return
+        p.switch.select(null, stopOld = true) // releases a held steer key before the sockets close
+        selected.value = null
     }
 
     /** Created on first use only, so nothing of the OBC part exists while the switch stays off. */
@@ -174,17 +214,35 @@ object ShiftRuntime {
             log = log,
             pulse = SteerPulse(periodMs = SteerTuning.PULSE_PERIOD_MS, minDuty = SteerTuning.PULSE_MIN_DUTY),
         )
-        val controller = ShiftController(target::shift, alerts, clock, log)
+        val zwift = createZwift(ctx, log)
+        val switch = RideControlSwitch()
+        val controller = ShiftController(switch::shift, alerts, clock, log)
         scope.launch { controller.run() }
         scope.launch {
-            combine(target.state, recording) { s, r -> s to r }.collect { (s, r) ->
+            @OptIn(ExperimentalCoroutinesApi::class)
+            val state = selected.flatMapLatest { it?.state ?: flowOf(RideState.OFF) }
+            combine(state, recording) { s, r -> s to r }.collect { (s, r) ->
                 if (s != _state.value) ShiftLog.d("state ${s.kind} ${s.app.orEmpty()}")
                 _state.value = s
                 demand.setAppConnected(s.kind == RideState.Kind.APP) // a connected app keeps the server up
                 alerts.onState(s, r)
             }
         }
-        return Parts(server, target, controller)
+        return Parts(server, target, zwift, switch, controller)
+    }
+
+    /**
+     * Zwift over the network (WFTNP): the Karoo announces itself as "Homewind Karoo XXXX" with a
+     * controller and a trainer service; in Zwift pair it as trainer, then under Controls, then set
+     * the trainer back to the real one. Own announcer instance (one per service).
+     */
+    private fun createZwift(ctx: Context, log: (String) -> Unit): ZwiftTarget {
+        val id = Prefs.zwiftIdentity(ctx)
+        val announcer = NsdAnnouncer(ctx).apply {
+            setListener(AnnouncerListener { state, detail -> log("zwift mDNS $state${detail?.let { " \"$it\"" }.orEmpty()}") })
+        }
+        val transport = TcpNetTransport(Controller(Config(addr = id.addr)), ZWIFT_NET, id, announcer, log = { log("zwift $it") })
+        return ZwiftTarget(transport, WifiWatcher.up, scope, log = { log("zwift $it") })
     }
 
     private fun showAlert(alert: ShiftAlert) {
