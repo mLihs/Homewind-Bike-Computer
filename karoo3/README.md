@@ -18,7 +18,7 @@ New in 1.2.0, works without a Homewind. The Karoo itself announces an OpenBikeCo
 
 **When the server runs** (1.8.0): while Virtual Shifting is on and
 - a Karoo ride is recording or paused, or the Homewind settings are open (for pairing); it stops 10 s after the ride ends;
-- with **Control without recording (indoor)** on (default off), also while a Homewind field is on screen or an app is connected. That is for riding in front of the Karoo's play button while MyWhoosh or Zwift records the ride (the Karoo has no indoor mode without recording, and a second recording would double the ride in Strava).
+- with **Control without recording (indoor)** on (default off), also while a Homewind field is on screen or an app is connected. A connected app keeps it running even on the Karoo home screen (a ride page without a Homewind field stops the field views); to stop it, close the app or turn Virtual Shifting off. That is for riding in front of the Karoo's play button while MyWhoosh or Zwift records the ride (the Karoo has no indoor mode without recording, and a second recording would double the ride in Strava).
 
 The Virtual Shifting field shows "Starts with the ride" while it waits for a recording. Order without the indoor option: start the ride on the Karoo, then connect in MyWhoosh or Zwift (pairing in the settings works too, but the server stops 10 s after you leave them, and the app does not reconnect by itself).
 
@@ -68,7 +68,7 @@ stops the old one (keys released) and starts the new one.
   XXXX from the Karoo's own address). The identity (address, serial, MAC text) is created once and
   kept in the app's settings: Zwift remembers the device by it.
 - In Zwift: pair "Homewind Karoo XXXX" **as trainer** first, then select it **under Controls**,
-  then set the trainer slot back to your real trainer. Restart Zwift if the Karoo does not appear.
+  then set the trainer slot back to your real trainer. Restart Zwift if the Karoo does not appear. After every Zwift restart, pick the Karoo as trainer again before the controls come back (measured 2026-12-20).
 - Shifting, the steer keys and steering with the bar work as with MyWhoosh. Zwift steers the same
   with any strength (measured with the ESP32), so a stronger bar angle makes no difference there.
 - The trainer service sends 0 W / 0 rpm; it only opens the door for the controller. Set the
