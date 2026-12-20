@@ -163,9 +163,43 @@ jobs:
     permissions:
       contents: write # create the tag and the release
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: karoo3/RELEASE_NOTES.md
+          sparse-checkout-cone-mode: false
+
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: homewind-karoo3-apk
+
+      # Release text: the version's section of karoo3/RELEASE_NOTES.md, then how to install.
+      - name: Release notes
+        env:
+          NAME: ${{ needs.build.outputs.name }}
+          CODE: ${{ needs.build.outputs.code }}
+          VARIANT: ${{ needs.build.outputs.variant }}
+        run: |
+          python3 - <<'PY'
+          import os
+          name = os.environ["NAME"]
+          try:
+              lines = open("karoo3/RELEASE_NOTES.md", encoding="utf-8").read().splitlines()
+          except OSError:
+              lines = []
+          out, on = [], False
+          for line in lines:
+              if line.startswith("## "):
+                  on = line[3:].strip() == name
+                  continue
+              if on and line.strip():
+                  out.append(line)
+          body = "\n".join(out)
+          body += (f"\n\nHomewind for Hammerhead Karoo 3, version {name} (code {os.environ['CODE']}). "
+                   f"Build: {os.environ['VARIANT']}. Install the APK on the Karoo "
+                   "(Companion app sideload or `adb install -r`).\n")
+          open("release-body.md", "w", encoding="utf-8").write(body.lstrip())
+          print(body)
+          PY
 
       - name: Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
@@ -175,9 +209,7 @@ jobs:
           name: Karoo 3 v${{ needs.build.outputs.name }}
           generate_release_notes: true
           make_latest: true
-          body: |
-            Homewind for Hammerhead Karoo 3, version ${{ needs.build.outputs.name }} (code ${{ needs.build.outputs.code }}).
-            Build: ${{ needs.build.outputs.variant }}. Install the APK on the Karoo (Companion app sideload or `adb install -r`).
+          body_path: release-body.md
           files: homewind-karoo3-v${{ needs.build.outputs.name }}.apk
           fail_on_unmatched_files: true
 
@@ -195,12 +227,27 @@ jobs:
           python3 - <<'PY'
           import json, os
           name, code, tag, repo = os.environ["NAME"], int(os.environ["CODE"]), os.environ["TAG"], os.environ["REPO"]
+          def notes(version):
+              """Section of karoo3/RELEASE_NOTES.md for version (base x.y.z for betas), as plain text."""
+              base = version.split("-")[0]
+              try:
+                  lines = open("karoo3/RELEASE_NOTES.md", encoding="utf-8").read().splitlines()
+              except OSError:
+                  return ""
+              out, on = [], False
+              for line in lines:
+                  if line.startswith("## "):
+                      on = line[3:].strip() == base
+                      continue
+                  if on and line.startswith("- "):
+                      out.append(line[2:].strip())
+              return " ".join(out)
           # Icon and carousel images for the Karoo's extension list: karoo3/store/ on main.
           STORE = f"https://raw.githubusercontent.com/{repo}/main/karoo3/store"
           DESCRIPTION = ("Your fan follows your effort. Controls Xiaomi and Dyson fans by heart rate and power: "
                          "with a Homewind device on your Wi-Fi, or straight from the Karoo with the sensors paired on it. "
                          "Data fields for fan speed, mode, sensors and graphs; plus, minus and mode on AXS buttons. "
-                         "Virtual Shifting and steering (beta) for MyWhoosh and other OpenBikeControl apps. More at homewind.io")
+                         "Virtual Shifting and steering with the bar (beta, the further you turn the faster) for MyWhoosh and other OpenBikeControl apps. More at homewind.io")
           manifest = {
               "label": "Homewind",
               "packageName": "io.homewind.karoo",
@@ -209,7 +256,7 @@ jobs:
               "latestVersionCode": code,
               "developer": "Martin Lihs",
               "description": DESCRIPTION,
-              "releaseNotes": f"Version {name}. Changes: https://github.com/{repo}/releases/tag/{tag}",
+              "releaseNotes": (f"Version {name}. " + notes(name) + f" Changes: https://github.com/{repo}/releases/tag/{tag}").replace("  ", " "),
               "iconUrl": f"{STORE}/icon.png",
               "screenshotUrls": [f"{STORE}/preview{i}.jpg" for i in (1, 2, 3)],
               "tags": ["performance"],
@@ -235,6 +282,11 @@ jobs:
     permissions:
       contents: write # create the tag and the pre-release
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: karoo3/RELEASE_NOTES.md
+          sparse-checkout-cone-mode: false
+
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: homewind-karoo3-apk
@@ -265,12 +317,27 @@ jobs:
           python3 - <<'PY'
           import json, os
           name, code, tag, repo = os.environ["NAME"], int(os.environ["CODE"]), os.environ["TAG"], os.environ["REPO"]
+          def notes(version):
+              """Section of karoo3/RELEASE_NOTES.md for version (base x.y.z for betas), as plain text."""
+              base = version.split("-")[0]
+              try:
+                  lines = open("karoo3/RELEASE_NOTES.md", encoding="utf-8").read().splitlines()
+              except OSError:
+                  return ""
+              out, on = [], False
+              for line in lines:
+                  if line.startswith("## "):
+                      on = line[3:].strip() == base
+                      continue
+                  if on and line.startswith("- "):
+                      out.append(line[2:].strip())
+              return " ".join(out)
           # Icon and carousel images for the Karoo's extension list: karoo3/store/ on main.
           STORE = f"https://raw.githubusercontent.com/{repo}/main/karoo3/store"
           DESCRIPTION = ("Your fan follows your effort. Controls Xiaomi and Dyson fans by heart rate and power: "
                          "with a Homewind device on your Wi-Fi, or straight from the Karoo with the sensors paired on it. "
                          "Data fields for fan speed, mode, sensors and graphs; plus, minus and mode on AXS buttons. "
-                         "Virtual Shifting and steering (beta) for MyWhoosh and other OpenBikeControl apps. More at homewind.io")
+                         "Virtual Shifting and steering with the bar (beta, the further you turn the faster) for MyWhoosh and other OpenBikeControl apps. More at homewind.io")
           manifest = {
               "label": "Homewind",
               "packageName": "io.homewind.karoo",
@@ -279,7 +346,7 @@ jobs:
               "latestVersionCode": code,
               "developer": "Martin Lihs",
               "description": "Beta channel. " + DESCRIPTION,
-              "releaseNotes": f"Beta {name}. Changes: https://github.com/{repo}/releases/tag/{tag}",
+              "releaseNotes": (f"Beta {name}. " + notes(name) + f" Changes: https://github.com/{repo}/releases/tag/{tag}").replace("  ", " "),
               "iconUrl": f"{STORE}/icon.png",
               "screenshotUrls": [f"{STORE}/preview{i}.jpg" for i in (1, 2, 3)],
               "tags": ["performance"],

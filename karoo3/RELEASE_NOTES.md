@@ -1,0 +1,17 @@
+# Release notes (Homewind for Karoo 3)
+
+One section per version, newest first. The release workflow puts the section of the released
+version into the GitHub release and, as plain text, into the update manifest (`releaseNotes`,
+shown on the Karoo). Keep each section short; lines start with "- ".
+
+## 1.7.6
+
+- Steering with the bar now runs fully in Homewind's ride control library; it feels the same as in 1.7.5.
+- A steer press that did not go out is sent again.
+
+## 1.7.5
+
+- Virtual Shifting and steering now run on Homewind's ride control library.
+- Steering with the bar: starts at about 4°, the further you turn the faster it steers, full from about 12°.
+- Steer keys ◀ ▶ on the field: one tap gives 3 short presses; a new tap restarts in its direction.
+- Fixed: with the Shift and Steering fields on one page, Shift − could run Steering ◀ (also the fan keys could mix up).
