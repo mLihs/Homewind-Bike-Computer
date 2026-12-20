@@ -184,9 +184,8 @@ object ShiftRuntime {
         val p = synchronized(lock) { parts } ?: return
         val target = p.switch.current ?: return
         // Releases a held steer key first; waits for the server thread (OBC up to 1 s, Zwift up
-        // to 3 s; main thread). Then the switch forgets it, so a later start starts it again.
+        // to 3 s; main thread). The collector's stop (demand cleared) resets the switch.
         target.stop()
-        scope.launch { stopTarget() }
     }
 
     private suspend fun startTarget(ctx: Context, app: Prefs.RideApp) {
@@ -273,7 +272,7 @@ object ShiftRuntime {
 
     private const val ZWIFT_TRAINER_W = 150
     private const val ZWIFT_TRAINER_RPM = 85
-    private val ZWIFT_QUIET = Regex("NET (TX key|RX type)")
+    private val ZWIFT_QUIET = Regex("NET (TX key|RX type|RX FTMS)")
 
     private fun showAlert(alert: ShiftAlert) {
         val switchOn = appContext?.let { Prefs.virtualShifting(it).value } == true
