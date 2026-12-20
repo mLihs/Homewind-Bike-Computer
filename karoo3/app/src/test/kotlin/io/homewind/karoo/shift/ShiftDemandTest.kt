@@ -72,46 +72,31 @@ class ShiftDemandTest {
         eventually { !d.demand.value }
     }
 
-    @Test fun rideEndedStopsDespiteConnectedApp() {
-        d.acquire(ShiftDemand.RIDE_KEY)
-        d.setAppConnected(true)
-        d.rideEnded() // ride saved, MyWhoosh / Zwift still open
-        assertTrue(d.demand.value) // grace first
-        eventually { !d.demand.value }
-    }
-
-    @Test fun rideEndedKeepsRunningWhileAFieldIsShown() {
-        d.acquire(ShiftDemand.RIDE_KEY)
+    @Test fun withoutIndoorOnlyRideAndSettingsCount() {
+        d.setIndoor(false)
         d.acquire("view:shift")
         d.setAppConnected(true)
-        d.rideEnded()
-        Thread.sleep(grace * 2)
+        assertFalse(d.demand.value) // a field or an app alone does not start it
+        d.acquire(ShiftDemand.SETTINGS_KEY)
+        assertTrue(d.demand.value) // settings open: pairing
+        d.release(ShiftDemand.SETTINGS_KEY)
+        eventually { !d.demand.value }
+        d.acquire(ShiftDemand.RIDE_KEY)
         assertTrue(d.demand.value)
-        d.release("view:shift")
+        d.release(ShiftDemand.RIDE_KEY) // ride ended, app still connected, field still shown
         eventually { !d.demand.value }
     }
 
-    @Test fun nextRideCountsTheAppAgain() {
+    @Test fun switchingIndoorOnKeepsItRunningWithTheApp() {
+        d.setIndoor(false)
         d.acquire(ShiftDemand.RIDE_KEY)
         d.setAppConnected(true)
-        d.rideEnded()
-        d.acquire(ShiftDemand.RIDE_KEY) // next ride starts before the grace ran out
+        d.setIndoor(true)
+        d.release(ShiftDemand.RIDE_KEY)
         Thread.sleep(grace * 2)
         assertTrue(d.demand.value)
-    }
-
-    @Test fun afterTheStopAConnectedAppCountsAgain() {
-        d.acquire(ShiftDemand.RIDE_KEY)
-        d.setAppConnected(true)
-        d.rideEnded()
+        d.setIndoor(false) // off again: nothing holds it any more
         eventually { !d.demand.value }
-        d.setAppConnected(false) // the stop disconnected the app
-        // Later, riding without recording: settings open, app connects, settings closed.
-        d.acquire("settings")
-        d.setAppConnected(true)
-        d.release("settings")
-        Thread.sleep(grace * 2)
-        assertTrue(d.demand.value)
     }
 
     @Test fun appReconnectDuringGraceKeepsRunning() {

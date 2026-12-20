@@ -238,6 +238,27 @@ object Prefs {
                 ?.let { v -> RideApp.entries.firstOrNull { it.name == v } } ?: RideApp.OBC,
         ).also { rideAppState = it }
 
+    private const val KEY_INDOOR = "control_without_recording"
+    private var indoorState: MutableStateFlow<Boolean>? = null
+
+    /**
+     * "Control without recording" (default off): Virtual Shifting also runs without a Karoo ride
+     * recording, while a Homewind field is shown or an app is connected (riding with the ride
+     * app recording). Off: only during a recording or paused ride, and in the settings for pairing.
+     */
+    fun controlWithoutRecording(context: Context): StateFlow<Boolean> = indoorFlow(context).asStateFlow()
+
+    fun setControlWithoutRecording(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_INDOOR, on).apply()
+        indoorFlow(context).value = on
+    }
+
+    @Synchronized
+    private fun indoorFlow(context: Context): MutableStateFlow<Boolean> =
+        indoorState ?: MutableStateFlow(
+            context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_INDOOR, false),
+        ).also { indoorState = it }
+
     private const val KEY_ZWIFT_ID = "zwift_identity"
 
     /**

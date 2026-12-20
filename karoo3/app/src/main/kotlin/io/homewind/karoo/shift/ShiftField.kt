@@ -1,6 +1,7 @@
 // Written from the OpenBikeControl specification (MIT) and Homewind captures; contains no third-party implementation code.
 package io.homewind.karoo.shift
 
+import io.homewind.karoo.Prefs
 import io.homewind.karoo.ui.FieldKey
 import io.homewind.karoo.ui.fieldKey
 import io.homewind.ridecontrol.core.RideState
@@ -156,6 +157,13 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
                 else -> Color.White
             }
             Text(state.text, style = bold(18).copy(color = ColorProvider(color)), maxLines = 1)
+            val ctx = LocalContext.current
+            if (state.kind == RideState.Kind.OFF && Prefs.virtualShifting(ctx).value &&
+                !Prefs.controlWithoutRecording(ctx).value
+            ) {
+                // Direct mode waits for a recorded ride ("Control without recording" is off).
+                Text("Starts with the ride", style = small(), maxLines = 1)
+            }
             if (state.kind == RideState.Kind.NO_WIFI) {
                 Text(
                     "Tap to turn Wi-Fi on",

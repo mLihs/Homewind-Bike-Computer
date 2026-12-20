@@ -7,7 +7,7 @@ shown on the Karoo). Keep each section short; lines start with "- ".
 ## 1.8.0
 
 - Zwift (beta): Virtual Shifting and steering also in Zwift, over Wi-Fi. Choose the ride app in the Homewind settings; in Zwift pair "Homewind Karoo XXXX" as trainer, then under Controls, then set your real trainer again.
-- After a ride on the Karoo ends, a ride app left open no longer keeps Virtual Shifting running (saves battery).
+- Virtual Shifting now runs only during a recorded ride (and in the settings for pairing). New setting **Control without recording (indoor)**: turn it on to shift and steer without recording on the Karoo, as before.
 - Texts: no more promise of junction turns from the steer keys (MyWhoosh takes none over OpenBikeControl).
 
 ## 1.7.7

@@ -62,7 +62,7 @@ object ShiftRuntime {
 
     /** Users that keep direct mode running while the switch is on. */
     const val RIDE = ShiftDemand.RIDE_KEY
-    const val SETTINGS = "settings"
+    const val SETTINGS = ShiftDemand.SETTINGS_KEY
 
     private val lock = Any()
     @Volatile private var appContext: Context? = null
@@ -107,6 +107,9 @@ object ShiftRuntime {
         ShiftLog.init(ctx)
         WifiWatcher.start(ctx)
         scope.launch {
+            Prefs.controlWithoutRecording(ctx).collect { demand.setIndoor(it) }
+        }
+        scope.launch {
             // The app to serve while direct mode runs, null = stopped. A change of the ride app
             // while running stops the old target (its keys released) and starts the new one.
             combine(Prefs.virtualShifting(ctx), demand.demand, Prefs.rideApp(ctx)) { on, needed, app ->
@@ -125,13 +128,8 @@ object ShiftRuntime {
 
     /** Ride state from the extension: recording or paused keeps direct mode running. */
     fun setRecording(active: Boolean) {
-        val was = recording.value
         recording.value = active
-        when {
-            active -> acquire(RIDE)
-            was -> demand.rideEnded() // ride over: an app left open no longer keeps it running
-            else -> release(RIDE)
-        }
+        if (active) acquire(RIDE) else release(RIDE)
     }
 
     /** One path for bonus actions and field keys; returns at once (binder thread). */

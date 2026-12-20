@@ -68,6 +68,10 @@ class SettingsActivity : Activity() {
         root.addView(switch("Virtual Shifting (direct)", Prefs.virtualShifting(this).value) { Prefs.setVirtualShifting(this, it) }, kit.block(4))
         // Which app the Karoo shifts and steers in: OpenBikeControl apps (MyWhoosh ...) or Zwift.
         root.addView(rideAppChoice(), kit.block(4))
+        // Off (default): only during a recorded ride. On: also without recording (ride app records).
+        root.addView(switch("Control without recording (indoor)", Prefs.controlWithoutRecording(this).value, small = true) {
+            Prefs.setControlWithoutRecording(this, it)
+        }, kit.block(4))
         shiftStatus = kit.text("", 14f, bold = true)
         root.addView(shiftStatus)
         // Steering with the Karoo (beta): bar angle → steer keys in the connected app.

@@ -16,10 +16,9 @@ import kotlinx.coroutines.launch
  * settings screen) or an app is connected. When the last of them goes, [demand] turns false
  * after [graceMs] (page swipes stop and restart field views; a reconnecting app).
  *
- * A connected app keeps direct mode up without any user (riding in MyWhoosh or Zwift without
- * recording on the Karoo). After a Karoo ride ends ([rideEnded]) it no longer counts until the
- * next ride starts: a ride app left open does not keep the server, Wi-Fi and steering sensor
- * running (maintainer 2026-12-20).
+ * Without [indoor] ("Control without recording", default off in the settings) only a recording
+ * or paused ride ([RIDE_KEY]) and the open settings ([SETTINGS_KEY], for pairing) count: fields
+ * and a connected app then neither start nor keep direct mode, so it does not run outside a ride.
  *
  * Only sets a flag: nothing of the OBC part is created here.
  */
@@ -27,22 +26,16 @@ class ShiftDemand(private val scope: CoroutineScope, private val graceMs: Long =
     private val lock = Any()
     private val users = mutableSetOf<String>()
     private var appConnected = false
-    private var appIgnored = false    // after a ride ended, until the next acquire(RIDE_KEY) or until direct mode stops
+    private var indoor = true
     private var pendingStop: Job? = null
 
     private val _demand = MutableStateFlow(false)
     val demand: StateFlow<Boolean> = _demand.asStateFlow()
 
-    fun acquire(key: String) = update {
-        users += key
-        if (key == RIDE_KEY) appIgnored = false
-    }
+    fun acquire(key: String) = update { users += key }
 
-    /** A Karoo ride ended (saved or discarded): a connected app alone no longer keeps it running. */
-    fun rideEnded() = update {
-        users -= RIDE_KEY
-        appIgnored = true
-    }
+    /** "Control without recording": fields and a connected app also keep direct mode running. */
+    fun setIndoor(on: Boolean) = update { indoor = on }
 
     fun release(key: String) = update { users -= key }
 
@@ -54,7 +47,6 @@ class ShiftDemand(private val scope: CoroutineScope, private val graceMs: Long =
         synchronized(lock) {
             users.clear()
             appConnected = false
-            appIgnored = false
             pendingStop?.cancel()
             pendingStop = null
             _demand.value = false
@@ -76,24 +68,22 @@ class ShiftDemand(private val scope: CoroutineScope, private val graceMs: Long =
                         // A newer acquire may have replaced or cancelled this timer meanwhile.
                         if (pendingStop !== self) return@launch
                         pendingStop = null
-                        if (!held()) {
-                            _demand.value = false
-                            // Stopped: the app is disconnected, a later connection counts again.
-                            appIgnored = false
-                        }
+                        if (!held()) _demand.value = false
                     }
                 }
             }
         }
     }
 
-    private fun held() = users.isNotEmpty() || (appConnected && !appIgnored)
+    private fun held() =
+        if (indoor) users.isNotEmpty() || appConnected else RIDE_KEY in users || SETTINGS_KEY in users
 
     companion object {
         const val GRACE_MS = 10_000L
 
-        /** The user key of a recording or paused ride (ShiftRuntime.RIDE). */
+        /** User keys: a recording or paused ride, the open Homewind settings. */
         const val RIDE_KEY = "ride"
+        const val SETTINGS_KEY = "settings"
 
         /** Direct mode runs while the switch is on and it is needed. */
         fun run(switchOn: Boolean, needed: Boolean): Boolean = switchOn && needed
