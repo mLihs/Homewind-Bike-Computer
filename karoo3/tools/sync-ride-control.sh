@@ -10,7 +10,7 @@ set -euo pipefail
 src="${1:?path to a homewind-ride-controler-lib checkout}"
 here="$(cd "$(dirname "$0")/.." && pwd)"
 dst="$here/libs/ride-control"
-modules="core obc android"   # add zwift for phase 2
+modules="core obc zwift android"
 
 for m in $modules; do
     test -d "$src/kotlin/$m/src/main/kotlin" || { echo "$src is not a homewind-ride-controler-lib checkout (no kotlin/$m)" >&2; exit 1; }

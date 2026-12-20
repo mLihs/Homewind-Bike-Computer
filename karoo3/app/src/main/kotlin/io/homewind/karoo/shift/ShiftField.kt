@@ -1,6 +1,7 @@
 // Written from the OpenBikeControl specification (MIT) and Homewind captures; contains no third-party implementation code.
 package io.homewind.karoo.shift
 
+import io.homewind.karoo.Prefs
 import io.homewind.karoo.ui.FieldKey
 import io.homewind.karoo.ui.fieldKey
 import io.homewind.ridecontrol.core.RideState
@@ -57,6 +58,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import java.util.UUID
 
 /**
@@ -82,13 +85,19 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
         val job = ShiftRuntime.scope.launch(Dispatchers.Default) {
             if (config.preview) {
                 // Field picker: example state, no server.
-                render(context, config, emitter, RideState.app("MyWhoosh"))
+                render(context, config, emitter, RideState.app("MyWhoosh"), false)
                 return@launch
             }
             // StateFlow is conflated already: a slow render sees only the newest state.
-            ShiftRuntime.state
-                .collect { state ->
-                    if (!render(context, config, emitter, state)) throw CancellationException("host gone")
+            // The hint depends on the switch and the setting too, so redraw when they change.
+            combine(
+                ShiftRuntime.state,
+                Prefs.virtualShifting(context),
+                Prefs.controlWithoutRecording(context),
+            ) { state, on, indoor -> state to (on && !indoor) }
+                .distinctUntilChanged()
+                .collect { (state, waitsForRide) ->
+                    if (!render(context, config, emitter, state, waitsForRide)) throw CancellationException("host gone")
                     delay(HomewindGraphicField.MIN_RENDER_MS)
                 }
         }
@@ -97,9 +106,9 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
     }
 
     /** Draws [state]; false when the Karoo is gone and the view should stop. */
-    private suspend fun render(context: Context, config: ViewConfig, emitter: ViewEmitter, state: RideState): Boolean {
+    private suspend fun render(context: Context, config: ViewConfig, emitter: ViewEmitter, state: RideState, waitsForRide: Boolean): Boolean {
         return try {
-            val result = glance.compose(context, DpSize.Unspecified) { Taps(!config.preview) { Content(config, state) } }
+            val result = glance.compose(context, DpSize.Unspecified) { Taps(!config.preview) { Content(config, state, waitsForRide) } }
             emitter.updateView(result.remoteViews)
             true
         } catch (e: CancellationException) {
@@ -114,7 +123,7 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
     }
 
     @Composable
-    private fun Content(config: ViewConfig, state: RideState) {
+    private fun Content(config: ViewConfig, state: RideState, waitsForRide: Boolean) {
         val widthDp = config.viewSize.first / LocalContext.current.resources.displayMetrics.density
         val active = state.kind == RideState.Kind.APP
         val down = fieldKey(FieldKey.SHIFT_DOWN)
@@ -124,13 +133,13 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
                 // Wide: − | state | +
                 Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                     ShiftKey(R.drawable.ic_minus, down, GlanceModifier.width(56.dp).fillMaxHeight(), active)
-                    StateLabel(state, GlanceModifier.defaultWeight().fillMaxHeight())
+                    StateLabel(state, waitsForRide, GlanceModifier.defaultWeight().fillMaxHeight())
                     ShiftKey(R.drawable.ic_plus, up, GlanceModifier.width(56.dp).fillMaxHeight(), active)
                 }
             } else {
                 // Narrow: state on top, the two keys below.
                 Column(modifier = GlanceModifier.fillMaxSize()) {
-                    StateLabel(state, GlanceModifier.fillMaxWidth())
+                    StateLabel(state, waitsForRide, GlanceModifier.fillMaxWidth())
                     Row(modifier = GlanceModifier.defaultWeight().fillMaxWidth()) {
                         ShiftKey(R.drawable.ic_minus, down, GlanceModifier.defaultWeight().fillMaxHeight(), active)
                         ShiftKey(R.drawable.ic_plus, up, GlanceModifier.defaultWeight().fillMaxHeight(), active)
@@ -141,7 +150,7 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
     }
 
     @Composable
-    private fun StateLabel(state: RideState, modifier: GlanceModifier) {
+    private fun StateLabel(state: RideState, waitsForRide: Boolean, modifier: GlanceModifier) {
         // Wi-Fi off: a tap on the text opens WifiActivity (turns Wi-Fi on), as on the other fields.
         val tappable = if (state.kind == RideState.Kind.NO_WIFI) modifier.tap(actionStartActivity<WifiActivity>()) else modifier
         Column(
@@ -156,6 +165,10 @@ class ShiftField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
                 else -> Color.White
             }
             Text(state.text, style = bold(18).copy(color = ColorProvider(color)), maxLines = 1)
+            if (state.kind == RideState.Kind.OFF && waitsForRide) {
+                // Direct mode waits for a recorded ride ("Control without recording" is off).
+                Text("Starts with the ride", style = small(), maxLines = 1)
+            }
             if (state.kind == RideState.Kind.NO_WIFI) {
                 Text(
                     "Tap to turn Wi-Fi on",

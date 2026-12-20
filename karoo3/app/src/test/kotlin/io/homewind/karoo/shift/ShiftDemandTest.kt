@@ -72,6 +72,41 @@ class ShiftDemandTest {
         eventually { !d.demand.value }
     }
 
+    @Test fun withoutIndoorOnlyRideAndSettingsCount() {
+        d.setIndoor(false)
+        d.acquire("view:shift")
+        d.setAppConnected(true)
+        assertFalse(d.demand.value) // a field or an app alone does not start it
+        d.acquire(ShiftDemand.SETTINGS_KEY)
+        assertTrue(d.demand.value) // settings open: pairing
+        d.release(ShiftDemand.SETTINGS_KEY)
+        eventually { !d.demand.value }
+        d.acquire(ShiftDemand.RIDE_KEY)
+        assertTrue(d.demand.value)
+        d.release(ShiftDemand.RIDE_KEY) // ride ended, app still connected, field still shown
+        eventually { !d.demand.value }
+    }
+
+    @Test fun startingWithIndoorOffAFieldDoesNotStartIt() {
+        val off = ShiftDemand(scope, grace, initialIndoor = false)
+        off.acquire("view:shift")
+        assertFalse(off.demand.value)
+        off.setIndoor(true)
+        assertTrue(off.demand.value)
+    }
+
+    @Test fun switchingIndoorOnKeepsItRunningWithTheApp() {
+        d.setIndoor(false)
+        d.acquire(ShiftDemand.RIDE_KEY)
+        d.setAppConnected(true)
+        d.setIndoor(true)
+        d.release(ShiftDemand.RIDE_KEY)
+        Thread.sleep(grace * 2)
+        assertTrue(d.demand.value)
+        d.setIndoor(false) // off again: nothing holds it any more
+        eventually { !d.demand.value }
+    }
+
     @Test fun appReconnectDuringGraceKeepsRunning() {
         d.setAppConnected(true)
         assertTrue(d.demand.value)

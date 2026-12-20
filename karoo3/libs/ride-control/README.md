@@ -1,7 +1,7 @@
 # ride-control (copy)
 
 Kotlin sources of [mLihs/homewind-ride-controler-lib](https://github.com/mLihs/homewind-ride-controler-lib)
-(`kotlin/core`, `kotlin/obc`, `kotlin/android`), Homewind's own code. The app compiles them as
+(`kotlin/core`, `kotlin/obc`, `kotlin/zwift`, `kotlin/android`), Homewind's own code. The app compiles them as
 extra source folders (`app/build.gradle.kts`), so the library's own Gradle build is not needed.
 
 - `UPSTREAM` holds the library commit the copy comes from.

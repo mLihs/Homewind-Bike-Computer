@@ -4,6 +4,12 @@ One section per version, newest first. The release workflow puts the section of 
 version into the GitHub release and, as plain text, into the update manifest (`releaseNotes`,
 shown on the Karoo). Keep each section short; lines start with "- ".
 
+## 1.8.0
+
+- Zwift (beta): Virtual Shifting and steering also in Zwift, over Wi-Fi. Choose the ride app in the Homewind settings; in Zwift pair "Homewind Karoo XXXX" as trainer, then under Controls, then set your real trainer again.
+- Virtual Shifting now runs only during a recorded ride (and in the settings for pairing). New setting **Control without recording (indoor)**: turn it on to shift and steer without recording on the Karoo, as before.
+- Texts: no more promise of junction turns from the steer keys (MyWhoosh takes none over OpenBikeControl).
+
 ## 1.7.7
 
 - Texts: steering with the bar (starts at about 4°, the further you turn the faster, full from about 12°) and the steer keys (one tap = 3 short presses) in the info screen and the field description.

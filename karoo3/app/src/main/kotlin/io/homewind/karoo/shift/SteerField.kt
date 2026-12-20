@@ -56,7 +56,7 @@ import kotlin.math.roundToInt
 /**
  * Steering field for MyWhoosh (OpenBikeControl):
  *
- * - ◀ / ▶ outer keys: steer left / right, held 800 ms like BikeControl (turn at the junction).
+ * - ◀ / ▶ outer keys: steer left / right, 3 short presses per tap (SteerRuntime.tapSteer).
  * - Middle top: ON / OFF for steering with the Karoo (same setting as in the app settings).
  *   Glance fields only support taps, no long press, so on/off is its own key.
  * - Middle bottom: bar angle (or why steering waits); tap = set straight.
@@ -119,7 +119,7 @@ class SteerField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
 
     @Composable
     private fun Content(config: ViewConfig, view: View) {
-        // [◀]  [ON/OFF over angle]  [▶] — the outer keys are the junction steer keys,
+        // [◀]  [ON/OFF over angle]  [▶] — the outer keys are the steer keys,
         // dimmed without an app (a tap then shows the no-app alert).
         val steerBg = if (view.app) STEER_KEY else STEER_KEY.copy(alpha = 0.25f)
         val narrow = config.viewSize.first < config.viewSize.second * 2

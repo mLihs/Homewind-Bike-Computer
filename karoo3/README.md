@@ -16,11 +16,17 @@ New in 1.2.0, works without a Homewind. The Karoo itself announces an OpenBikeCo
 2. Open the ride app, turn Wi-Fi on, then in MyWhoosh enable OpenBikeControl and accept **Homewind Karoo**.
 3. Map **Shift Up** / **Shift Down** to bonus buttons, or put the **Virtual Shifting** field on a page.
 
+**When the server runs** (1.8.0): while Virtual Shifting is on and
+- a Karoo ride is recording or paused, or the Homewind settings are open (for pairing); it stops 10 s after the ride ends;
+- with **Control without recording (indoor)** on (default off), also while a Homewind field is on screen or an app is connected. A connected app keeps it running even on the Karoo home screen (a ride page without a Homewind field stops the field views); to stop it, close the app or turn Virtual Shifting off. That is for riding in front of the Karoo's play button while MyWhoosh or Zwift records the ride (the Karoo has no indoor mode without recording, and a second recording would double the ride in Strava).
+
+The Virtual Shifting field shows "Starts with the ride" while it waits for a recording. Order without the indoor option: start the ride on the Karoo, then connect in MyWhoosh or Zwift (pairing in the settings works too, but the server stops 10 s after you leave them, and the app does not reconnect by itself).
+
 MyWhoosh holds one controller at a time and does not reconnect by itself: after a Wi-Fi drop the field shows *Reconnect*; connect again in MyWhoosh's setup. Details: [`docs/KAROO_OBC_CONCEPT.md`](../docs/KAROO_OBC_CONCEPT.md).
 
 ### Steering field (1.6.0)
 
-MyWhoosh 5.7.0 uses steer left / right (0x18 / 0x19) to pick the way at junctions, held like a long press; it lists navigation and camera keys in its app info but does not act on them yet. The **Steering** field has:
+MyWhoosh 5.7.0 steers with steer left / right (0x18 / 0x19); it takes **no junction turn** over OpenBikeControl with any key (measured with the ESP32, 2026-12-20). It lists navigation and camera keys in its app info but does not act on them yet. The **Steering** field has:
 
 - **◀ / ▶** at the sides: a tap steers left / right **3 × 500 ms** with 200 ms pauses (1.7.5). A new tap ends the running presses after the current one and starts 3 in the tapped direction. The bar has priority. (Up to 1.7.4: one press of 800 ms, what BikeControl sends for a tap.)
 - **ON / OFF** in the middle: steering with the Karoo (same switch as in the settings).
@@ -30,7 +36,7 @@ Karoo fields only take taps: the field gets the finished tap, not press and rele
 
 Up to 1.7.4, keys at the same place in two fields could run each other's action (Shift − ran Steering ◀ when both fields were on one page). Since 1.7.5 every field key has its own PendingIntent (`ui/FieldKeys.kt`).
 
-### Steering with the Karoo (beta, 1.4.0)
+## Steering with the Karoo (beta, 1.4.0)
 
 The Karoo's motion sensor (gyroscope + accelerometer, no magnetometer) measures the bar angle and presses the OpenBikeControl steer key (0x18 left, 0x19 right). OBC steer keys are on/off only, so since 1.7.5 **a stronger angle steers faster**: the key is pressed part of every 400 ms period (pulse width).
 
@@ -50,6 +56,26 @@ Up to 1.7.4 the key was held from 10° until the bar was back under 7°. Switch 
 - **All values** (angles, pulse, field keys) are in `app/src/main/kotlin/io/homewind/karoo/shift/SteerTuning.kt`; change them there only.
 - The sensor measures turning in the room, not against the frame: on a rocker plate or with a front wheel stuck on a rubber mat the whole bike turns with it. A turntable under the front wheel helps.
 - Zwift steering would go through Homewind (Zwift Click/Ride emulation); that needs Homewind firmware and is not built.
+
+## Zwift (beta, 1.8.0)
+
+Virtual Shifting and steering also work with Zwift, over Wi-Fi (WFTNP, the network path of the
+ride control library's `ZwiftTarget`). One ride app at a time: Homewind settings → below
+"Virtual Shifting (direct)": "MyWhoosh and other OpenBikeControl apps" or "Zwift". A change
+stops the old one (keys released) and starts the new one.
+
+- The Karoo announces itself as **"Homewind Karoo XXXX"** (`_wahoo-fitness-tnp._tcp`, port 36866,
+  XXXX from the Karoo's own address). The identity (address, serial, MAC text) is created once and
+  kept in the app's settings: Zwift remembers the device by it.
+- In Zwift: pair "Homewind Karoo XXXX" **as trainer** first, then select it **under Controls**,
+  then set the trainer slot back to your real trainer. Restart Zwift if the Karoo does not appear. After every Zwift restart, pick the Karoo as trainer again before the controls come back (measured 2026-12-20).
+- Shifting, the steer keys and steering with the bar work as with MyWhoosh. Zwift steers the same
+  with any strength (measured with the ESP32), so a stronger bar angle makes no difference there.
+- The trainer service sends 0 W / 0 rpm; it only opens the door for the controller. Set the
+  trainer slot back to your real trainer, or the ride shows 0 W. (Measured on the Karoo with 0 W,
+  2026-12-20: Zwift offers and connects the controller.)
+- Not measured on a Karoo yet (measured with the ESP32): whether Android's NsdManager accepts the
+  17-character service name, and the whole Zwift session.
 
 ## The two modes: Homewind Companion and Homewind Karoo
 

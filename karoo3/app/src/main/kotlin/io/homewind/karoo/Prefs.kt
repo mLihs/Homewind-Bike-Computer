@@ -5,6 +5,7 @@ import io.homewind.karoo.core.FanMode
 import io.homewind.karoo.core.HostAddress
 import io.homewind.karoo.light.logic.FanConst
 import io.homewind.karoo.light.logic.HrRange
+import io.homewind.ridecontrol.zwift.net.DeviceIdentity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -214,6 +215,73 @@ object Prefs {
     fun setLightEngineActive(context: Context, active: Boolean) {
         if (lightEngineActive(context) != active) prefs(context).edit().putBoolean(KEY_LIGHT_ACTIVE, active).commit()
     }
+
+    // ---- Ride app for Virtual Shifting and steering: OpenBikeControl (MyWhoosh ...) or Zwift ----
+
+    /** Which protocol Virtual Shifting speaks; one at a time. */
+    enum class RideApp { OBC, ZWIFT }
+
+    private const val KEY_RIDE_APP = "ride_app"
+    private var rideAppState: MutableStateFlow<RideApp>? = null
+
+    fun rideApp(context: Context): StateFlow<RideApp> = rideAppFlow(context).asStateFlow()
+
+    fun setRideApp(context: Context, app: RideApp) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_RIDE_APP, app.name).apply()
+        rideAppFlow(context).value = app
+    }
+
+    @Synchronized
+    private fun rideAppFlow(context: Context): MutableStateFlow<RideApp> =
+        rideAppState ?: MutableStateFlow(
+            context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_RIDE_APP, null)
+                ?.let { v -> RideApp.entries.firstOrNull { it.name == v } } ?: RideApp.OBC,
+        ).also { rideAppState = it }
+
+    private const val KEY_INDOOR = "control_without_recording"
+    private var indoorState: MutableStateFlow<Boolean>? = null
+
+    /**
+     * "Control without recording" (default off): Virtual Shifting also runs without a Karoo ride
+     * recording, while a Homewind field is shown or an app is connected (riding with the ride
+     * app recording). Off: only during a recording or paused ride, and in the settings for pairing.
+     */
+    fun controlWithoutRecording(context: Context): StateFlow<Boolean> = indoorFlow(context).asStateFlow()
+
+    fun setControlWithoutRecording(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_INDOOR, on).apply()
+        indoorFlow(context).value = on
+    }
+
+    @Synchronized
+    private fun indoorFlow(context: Context): MutableStateFlow<Boolean> =
+        indoorState ?: MutableStateFlow(
+            context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_INDOOR, false),
+        ).also { indoorState = it }
+
+    private const val KEY_ZWIFT_ID = "zwift_identity"
+
+    /**
+     * The Karoo's identity for Zwift (address, serial base, MAC text), created once and kept:
+     * Zwift remembers a device by it, a new one has to be paired again.
+     * Stored as "<addr 12 hex>;<serial>;<mac>".
+     */
+    @Synchronized
+    fun zwiftIdentity(context: Context): DeviceIdentity {
+        val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        prefs.getString(KEY_ZWIFT_ID, null)?.let { parseIdentity(it) }?.let { return it }
+        val id = DeviceIdentity.random()
+        val text = id.addr.joinToString("") { "%02X".format(it.toInt() and 0xFF) } + ";" + id.serialNumber + ";" + id.macAddress
+        prefs.edit().putString(KEY_ZWIFT_ID, text).apply()
+        return id
+    }
+
+    private fun parseIdentity(text: String): DeviceIdentity? = runCatching {
+        val (addrHex, serial, mac) = text.split(";")
+        require(addrHex.length == 12)
+        val addr = ByteArray(6) { i -> addrHex.substring(2 * i, 2 * i + 2).toInt(16).toByte() }
+        DeviceIdentity(addr, serial.toLong(), mac)
+    }.getOrNull()
 
     /** OBC device id (mDNS TXT `id`): random, made once per install, then stable. */
     @Synchronized

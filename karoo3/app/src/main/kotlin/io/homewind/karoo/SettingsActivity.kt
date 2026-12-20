@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
@@ -64,6 +66,12 @@ class SettingsActivity : Activity() {
         // Extras (both modes).
         root.addView(kit.infoRow("Extras", Info.EXTRAS))
         root.addView(switch("Virtual Shifting (direct)", Prefs.virtualShifting(this).value) { Prefs.setVirtualShifting(this, it) }, kit.block(4))
+        // Which app the Karoo shifts and steers in: OpenBikeControl apps (MyWhoosh ...) or Zwift.
+        root.addView(rideAppChoice(), kit.block(4))
+        // Off (default): only during a recorded ride. On: also without recording (ride app records).
+        root.addView(switch("Control without recording (indoor)", Prefs.controlWithoutRecording(this).value, small = true) {
+            Prefs.setControlWithoutRecording(this, it)
+        }, kit.block(4))
         shiftStatus = kit.text("", 14f, bold = true)
         root.addView(shiftStatus)
         // Steering with the Karoo (beta): bar angle → steer keys in the connected app.
@@ -95,6 +103,26 @@ class SettingsActivity : Activity() {
         scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(root) }
         setContentView(scroll)
         showTiles()
+    }
+
+    private fun rideAppChoice() = RadioGroup(this).apply {
+        orientation = RadioGroup.VERTICAL
+        val options = listOf(
+            Prefs.RideApp.OBC to "MyWhoosh and other OpenBikeControl apps",
+            Prefs.RideApp.ZWIFT to "Zwift",
+        )
+        val current = Prefs.rideApp(this@SettingsActivity).value
+        for ((app, label) in options) {
+            addView(RadioButton(this@SettingsActivity).apply {
+                id = View.generateViewId()
+                text = label
+                textSize = 16f
+                setTextColor(Color.WHITE)
+                minHeight = kit.dp(48)
+                isChecked = app == current
+                setOnCheckedChangeListener { _, on -> if (on) Prefs.setRideApp(this@SettingsActivity, app) }
+            })
+        }
     }
 
     private fun switch(label: String, checked: Boolean, small: Boolean = false, onChange: (Boolean) -> Unit) = Switch(this).apply {
@@ -264,7 +292,12 @@ class SettingsActivity : Activity() {
         val (label, color) = when (s.kind) {
             RideState.Kind.OFF -> "Off" to MUTED
             RideState.Kind.NO_WIFI -> "Wi-Fi off" to ORANGE
-            RideState.Kind.WAITING -> "Waiting for the app (controller \"Homewind Karoo\"" + (if (port > 0) ", port $port" else "") + ")" to Color.WHITE
+            RideState.Kind.WAITING ->
+                if (Prefs.rideApp(this).value == Prefs.RideApp.ZWIFT) {
+                    "Waiting for Zwift: pair \"${ShiftRuntime.zwiftName(this)}\" as trainer, then under Controls, then set your trainer again" to Color.WHITE
+                } else {
+                    "Waiting for the app (controller \"Homewind Karoo\"" + (if (port > 0) ", port $port" else "") + ")" to Color.WHITE
+                }
             RideState.Kind.APP -> "Connected: ${s.text}" to GREEN
             RideState.Kind.LOST -> "Connection lost: reconnect in the app" to ORANGE
         }

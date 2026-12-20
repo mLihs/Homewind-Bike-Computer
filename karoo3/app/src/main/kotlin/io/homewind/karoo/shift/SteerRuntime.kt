@@ -112,7 +112,7 @@ object SteerRuntime : SensorEventListener {
 
     /**
      * Steer key from the field: [TAP_COUNT] presses of [TAP_HOLD_MS] with [TAP_GAP_MS] between
-     * (MyWhoosh turns at the next junction, or steers a bit). A new tap ends the running sequence
+     * (MyWhoosh 5.7.0 steers with it; it takes no junction turn over OBC, measured 2026-12-20). A new tap ends the running sequence
      * after its current press (at most [TAP_HOLD_MS] later) and starts [TAP_COUNT] presses in the
      * tapped direction. The bar has priority: while it holds a key the sequence stops.
      *
