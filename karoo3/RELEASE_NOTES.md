@@ -4,6 +4,11 @@ One section per version, newest first. The release workflow puts the section of 
 version into the GitHub release and, as plain text, into the update manifest (`releaseNotes`,
 shown on the Karoo). Keep each section short; lines start with "- ".
 
+## 1.7.7
+
+- Texts: steering with the bar (starts at about 4°, the further you turn the faster, full from about 12°) and the steer keys (one tap = 3 short presses) in the info screen and the field description.
+- Steering with the bar runs fully in Homewind's ride control library (since 1.7.6); a steer press that did not go out is sent again.
+
 ## 1.7.6
 
 - Steering with the bar now runs fully in Homewind's ride control library; it feels the same as in 1.7.5.
