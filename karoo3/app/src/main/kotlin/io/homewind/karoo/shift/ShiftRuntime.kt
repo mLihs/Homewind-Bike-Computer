@@ -260,18 +260,12 @@ object ShiftRuntime {
         val zlog: (String) -> Unit = { if (!ZWIFT_QUIET.containsMatchIn(it)) log("zwift $it") }
         val transport = TcpNetTransport(Controller(Config(addr = id.addr)), ZWIFT_NET, id, announcer, log = zlog)
         val target = ZwiftTarget(transport, WifiWatcher.up, scope, log = zlog)
-        // The trainer service is only Zwift's door opener for the controller. All device tests
-        // ran with 150 W / 85 rpm (zeros are untested): set it on every start of the server.
-        scope.launch {
-            transport.status.collect { st ->
-                if (st.running) target.setTrainerData(ZWIFT_TRAINER_W, ZWIFT_TRAINER_RPM)
-            }
-        }
+        // The trainer service is only Zwift's door opener for the controller. It sends the library
+        // default 0 W / 0 rpm (maintainer 2026-12-20): a Karoo left as power source in Zwift then
+        // shows nothing instead of a made-up ride. First test with zeros (ESP tests used 150 W).
         return target
     }
 
-    private const val ZWIFT_TRAINER_W = 150
-    private const val ZWIFT_TRAINER_RPM = 85
     private val ZWIFT_QUIET = Regex("NET (TX key|RX type|RX FTMS)")
 
     private fun showAlert(alert: ShiftAlert) {
