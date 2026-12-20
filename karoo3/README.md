@@ -66,8 +66,8 @@ stops the old one (keys released) and starts the new one.
 - Shifting, the steer keys and steering with the bar work as with MyWhoosh. Zwift steers the same
   with any strength (measured with the ESP32), so a stronger bar angle makes no difference there.
 - The trainer service sends 0 W / 0 rpm; it only opens the door for the controller. Set the
-  trainer slot back to your real trainer, or the ride shows 0 W. (The ESP32 tests used 150 W;
-  0 W is tested first on the Karoo.)
+  trainer slot back to your real trainer, or the ride shows 0 W. (Measured on the Karoo with 0 W,
+  2026-12-20: Zwift offers and connects the controller.)
 - Not measured on a Karoo yet (measured with the ESP32): whether Android's NsdManager accepts the
   17-character service name, and the whole Zwift session.
 
