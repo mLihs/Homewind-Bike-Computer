@@ -95,9 +95,21 @@ class ShiftDemandTest {
         d.acquire(ShiftDemand.RIDE_KEY)
         d.setAppConnected(true)
         d.rideEnded()
-        eventually { !d.demand.value }
+        d.acquire(ShiftDemand.RIDE_KEY) // next ride starts before the grace ran out
+        Thread.sleep(grace * 2)
+        assertTrue(d.demand.value)
+    }
+
+    @Test fun afterTheStopAConnectedAppCountsAgain() {
         d.acquire(ShiftDemand.RIDE_KEY)
-        d.release(ShiftDemand.RIDE_KEY) // e.g. ride discarded quickly; app still connected
+        d.setAppConnected(true)
+        d.rideEnded()
+        eventually { !d.demand.value }
+        d.setAppConnected(false) // the stop disconnected the app
+        // Later, riding without recording: settings open, app connects, settings closed.
+        d.acquire("settings")
+        d.setAppConnected(true)
+        d.release("settings")
         Thread.sleep(grace * 2)
         assertTrue(d.demand.value)
     }

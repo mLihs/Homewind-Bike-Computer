@@ -27,7 +27,7 @@ class ShiftDemand(private val scope: CoroutineScope, private val graceMs: Long =
     private val lock = Any()
     private val users = mutableSetOf<String>()
     private var appConnected = false
-    private var appIgnored = false    // after a ride ended, until the next acquire(RIDE_KEY)
+    private var appIgnored = false    // after a ride ended, until the next acquire(RIDE_KEY) or until direct mode stops
     private var pendingStop: Job? = null
 
     private val _demand = MutableStateFlow(false)
@@ -76,7 +76,11 @@ class ShiftDemand(private val scope: CoroutineScope, private val graceMs: Long =
                         // A newer acquire may have replaced or cancelled this timer meanwhile.
                         if (pendingStop !== self) return@launch
                         pendingStop = null
-                        if (!held()) _demand.value = false
+                        if (!held()) {
+                            _demand.value = false
+                            // Stopped: the app is disconnected, a later connection counts again.
+                            appIgnored = false
+                        }
                     }
                 }
             }

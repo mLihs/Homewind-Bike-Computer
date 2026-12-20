@@ -42,7 +42,7 @@ class Info(val title: String, val paragraphs: List<String>) {
             listOf(
                 "Virtual Shifting and Steering work in both modes.",
                 "Virtual Shifting: for MyWhoosh and other OpenBikeControl apps. Enable OpenBikeControl in the app; in MyWhoosh, accept the controller \"Homewind Karoo\" (that is this Karoo, in both modes). Works with AXS bonus buttons and Blips, not with the plain shift paddles.",
-                "Zwift (beta, not yet tested on a Karoo): choose Zwift below Virtual Shifting. In Zwift, pair \"Homewind Karoo\" (with 4 characters after it) as trainer first, then select it under Controls, then set your real trainer again (the Karoo sends 0 W). Restart Zwift if it does not appear.",
+                "Zwift (beta): choose Zwift below Virtual Shifting. In Zwift, pair \"Homewind Karoo\" (with 4 characters after it) as trainer first, then select it under Controls, then set your real trainer again (the Karoo sends 0 W). Restart Zwift if it does not appear.",
                 "In a ride: open the ride app, turn Wi-Fi on, then connect in the app.",
                 "Steering with the Karoo (beta): turn the bar to steer left or right in MyWhoosh or Zwift. It starts at about 4°; in MyWhoosh the further you turn, the faster it steers, full from about 12° (Zwift steers at one speed). Straight is where the bar is when the app connects; it follows slowly while you ride straight. Needs Virtual Shifting and a connected app.",
                 "Steering field: a tap on ◀ or ▶ gives 3 short steer presses; a new tap restarts in its direction.",
