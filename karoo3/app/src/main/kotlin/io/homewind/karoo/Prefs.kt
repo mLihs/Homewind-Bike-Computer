@@ -216,8 +216,6 @@ object Prefs {
         if (lightEngineActive(context) != active) prefs(context).edit().putBoolean(KEY_LIGHT_ACTIVE, active).commit()
     }
 
-    /** OBC device id (mDNS TXT `id`): random, made once per install, then stable. */
-    @Synchronized
     // ---- Ride app for Virtual Shifting and steering: OpenBikeControl (MyWhoosh ...) or Zwift ----
 
     /** Which protocol Virtual Shifting speaks; one at a time. */
@@ -264,6 +262,8 @@ object Prefs {
         DeviceIdentity(addr, serial.toLong(), mac)
     }.getOrNull()
 
+    /** OBC device id (mDNS TXT `id`): random, made once per install, then stable. */
+    @Synchronized
     fun obcDeviceId(context: Context): String {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
         prefs.getString(KEY_OBC_ID, null)?.let { return it }
