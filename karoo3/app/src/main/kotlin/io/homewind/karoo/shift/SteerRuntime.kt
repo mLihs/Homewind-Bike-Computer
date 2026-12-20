@@ -28,7 +28,7 @@ import kotlin.math.abs
 import kotlin.math.atan2
 
 /**
- * Steering with the Karoo (beta): the bar angle from the game rotation vector presses the OBC
+ * Steering with the Karoo: the bar angle from the game rotation vector presses the OBC
  * steer keys 0x18 / 0x19 in the connected app (MyWhoosh). The angle becomes a steering strength
  * ([SteerTuning.strength]); the target turns it into pulses on OBC (keys are on/off only: short
  * pulses from the press angle, held from the full angle). All values: [SteerTuning].

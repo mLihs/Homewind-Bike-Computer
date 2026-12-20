@@ -36,7 +36,7 @@ Karoo fields only take taps: the field gets the finished tap, not press and rele
 
 Up to 1.7.4, keys at the same place in two fields could run each other's action (Shift − ran Steering ◀ when both fields were on one page). Since 1.7.5 every field key has its own PendingIntent (`ui/FieldKeys.kt`).
 
-## Steering with the Karoo (beta, 1.4.0)
+## Steering with the Karoo (1.4.0)
 
 The Karoo's motion sensor (gyroscope + accelerometer, no magnetometer) measures the bar angle and presses the OpenBikeControl steer key (0x18 left, 0x19 right). OBC steer keys are on/off only, so since 1.7.5 **a stronger angle steers faster**: the key is pressed part of every 400 ms period (pulse width).
 
@@ -47,7 +47,7 @@ The Karoo's motion sensor (gyroscope + accelerometer, no magnetometer) measures 
 | 8° | pressed 250 of 400 ms |
 | about 12° and more | held (full turn) |
 
-Up to 1.7.4 the key was held from 10° until the bar was back under 7°. Switch **Steering with the Karoo (beta)** in the settings, under Virtual Shifting; it runs only while Virtual Shifting is on and an app is connected.
+Up to 1.7.4 the key was held from 10° until the bar was back under 7°. Switch **Steering with the Karoo** in the settings, under Virtual Shifting; it runs only while Virtual Shifting is on and an app is connected.
 
 - Straight is where the bar is when the app connects; **Set straight** resets it.
 - While no key is held, inside ±4° for 3 s, straight follows the bar slowly (5 s time constant). That catches sensor drift (measured <1° in 7 min) and a trainer that turns on the mat in standing efforts (measured ~2°). A very slow turn-in (about 1°/s) therefore needs more bar before it steers; a normal turn-in does not.
@@ -57,7 +57,7 @@ Up to 1.7.4 the key was held from 10° until the bar was back under 7°. Switch 
 - The sensor measures turning in the room, not against the frame: on a rocker plate or with a front wheel stuck on a rubber mat the whole bike turns with it. A turntable under the front wheel helps.
 - Zwift: steering works over Wi-Fi since 1.8.0 (see Zwift below); Zwift steers at one speed.
 
-## Zwift (beta, 1.8.0)
+## Zwift (1.8.0)
 
 Virtual Shifting and steering also work with Zwift, over Wi-Fi (WFTNP, the network path of the
 ride control library's `ZwiftTarget`). One ride app at a time: Homewind settings → below

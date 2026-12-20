@@ -4,6 +4,11 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.StyleSpan
+import android.text.style.ForegroundColorSpan
+import android.graphics.Typeface
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -39,6 +44,7 @@ class SettingsActivity : Activity() {
     private lateinit var deviceDiagnosis: LinearLayout
     private lateinit var shiftStatus: TextView
     private lateinit var shiftDetail: TextView
+    private lateinit var zwiftHint: TextView
     private var steerStatus: TextView? = null
     private lateinit var demoBanner: TextView
     private var liveTestRunning = false
@@ -71,6 +77,9 @@ class SettingsActivity : Activity() {
         ride.addView(switch("Virtual Shifting (direct)", Prefs.virtualShifting(this).value) { Prefs.setVirtualShifting(this, it) }, kit.block(4))
         // Which app the Karoo shifts and steers in: OpenBikeControl apps (MyWhoosh ...) or Zwift.
         ride.addView(rideAppChoice(), kit.block(4))
+        // Zwift: how it shows up and the steps after every Zwift start (shown while Zwift is chosen).
+        zwiftHint = kit.text("", 13f, color = MUTED).apply { text = zwiftSteps() }
+        ride.addView(zwiftHint, kit.block(2))
         // Off (default): only during a recorded ride. On: also without recording (ride app records).
         ride.addView(switch("Control without recording (indoor)", Prefs.controlWithoutRecording(this).value, small = true) {
             Prefs.setControlWithoutRecording(this, it)
@@ -81,7 +90,7 @@ class SettingsActivity : Activity() {
         ride.addView(shiftDetail, kit.block(4))
         // Steering with the Karoo (beta): bar angle → steer keys in the connected app.
         if (SteerRuntime.available(this)) {
-            ride.addView(switch("Steering with the Karoo (beta)", Prefs.steering(this).value) { Prefs.setSteering(this, it) }, kit.block(12))
+            ride.addView(switch("Steering with the Karoo", Prefs.steering(this).value) { Prefs.setSteering(this, it) }, kit.block(12))
             steerStatus = kit.badge()
             ride.addView(steerStatus, kit.badgeBlock(8))
             ride.addView(kit.button("Set straight") { SteerRuntime.setStraight() }, kit.block(6))
@@ -108,6 +117,18 @@ class SettingsActivity : Activity() {
         scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(root) }
         setContentView(scroll)
         showTiles()
+    }
+
+    /** "Shows up in Zwift as **Homewind Karoo XXXX**." plus the steps after every Zwift start. */
+    private fun zwiftSteps(): CharSequence {
+        val name = ShiftRuntime.zwiftName(this)
+        return SpannableStringBuilder("Shows up in Zwift as ").apply {
+            val start = length
+            append(name)
+            setSpan(StyleSpan(Typeface.BOLD), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(ForegroundColorSpan(Color.WHITE), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            append(". After every Zwift start: pick it as trainer, then under Controls, then your normal trainer again.")
+        }
     }
 
     private fun rideAppChoice() = RadioGroup(this).apply {
@@ -301,10 +322,7 @@ class SettingsActivity : Activity() {
             RideState.Kind.NO_WIFI -> Triple("Wi-Fi off", ORANGE, "Turn Wi-Fi on to connect.")
             RideState.Kind.WAITING ->
                 if (zwift) {
-                    Triple(
-                        "Waiting for Zwift", ViewKit.BADGE_GREY,
-                        "Pair \"${ShiftRuntime.zwiftName(this)}\" as trainer, then under Controls, then set your trainer again.",
-                    )
+                    Triple("Waiting for Zwift", ViewKit.BADGE_GREY, "") // the steps are under the ride app choice
                 } else {
                     Triple(
                         "Waiting for the app", ViewKit.BADGE_GREY,
@@ -315,6 +333,7 @@ class SettingsActivity : Activity() {
             RideState.Kind.LOST -> Triple("Connection lost", ORANGE, "Reconnect in the app.")
         }
         kit.setBadge(shiftStatus, label, color)
+        zwiftHint.visibility = if (zwift) View.VISIBLE else View.GONE
         shiftDetail.text = detail
         shiftDetail.visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
         showSteerStatus()

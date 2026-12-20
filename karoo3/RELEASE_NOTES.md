@@ -7,6 +7,7 @@ shown on the Karoo). Keep each section short; lines start with "- ".
 ## 1.8.1
 
 - Settings: Virtual Shifting, the ride app, Control without recording and Steering are now their own section "Virtual Ride Control" on a grey card (was "Extras"); the connection and steering status are coloured badges as on the start tiles.
+- Zwift and Steering with the Karoo are no longer beta. With Zwift chosen, the settings show how the Karoo appears in Zwift (name in bold) and the steps after every Zwift start.
 
 ## 1.8.0
 
