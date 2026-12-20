@@ -38,6 +38,7 @@ class SettingsActivity : Activity() {
     private lateinit var diag: TextView
     private lateinit var deviceDiagnosis: LinearLayout
     private lateinit var shiftStatus: TextView
+    private lateinit var shiftDetail: TextView
     private var steerStatus: TextView? = null
     private lateinit var demoBanner: TextView
     private var liveTestRunning = false
@@ -74,13 +75,15 @@ class SettingsActivity : Activity() {
         ride.addView(switch("Control without recording (indoor)", Prefs.controlWithoutRecording(this).value, small = true) {
             Prefs.setControlWithoutRecording(this, it)
         }, kit.block(4))
-        shiftStatus = kit.text("", 14f, bold = true)
-        ride.addView(shiftStatus)
+        shiftStatus = kit.badge()
+        ride.addView(shiftStatus, kit.badgeBlock(10))
+        shiftDetail = kit.text("", 13f, color = MUTED)
+        ride.addView(shiftDetail, kit.block(4))
         // Steering with the Karoo (beta): bar angle → steer keys in the connected app.
         if (SteerRuntime.available(this)) {
             ride.addView(switch("Steering with the Karoo (beta)", Prefs.steering(this).value) { Prefs.setSteering(this, it) }, kit.block(12))
-            steerStatus = kit.text("", 14f, bold = true)
-            ride.addView(steerStatus)
+            steerStatus = kit.badge()
+            ride.addView(steerStatus, kit.badgeBlock(8))
             ride.addView(kit.button("Set straight") { SteerRuntime.setStraight() }, kit.block(6))
         }
 
@@ -291,20 +294,29 @@ class SettingsActivity : Activity() {
     private fun showShiftStatus() {
         val s = ShiftRuntime.state.value
         val port = ShiftRuntime.port()
-        val (label, color) = when (s.kind) {
-            RideState.Kind.OFF -> "Off" to MUTED
-            RideState.Kind.NO_WIFI -> "Wi-Fi off" to ORANGE
+        val zwift = Prefs.rideApp(this).value == Prefs.RideApp.ZWIFT
+        // Badge as on the start tiles; the how-to goes in the muted line below.
+        val (label, color, detail) = when (s.kind) {
+            RideState.Kind.OFF -> Triple("Off", ViewKit.BADGE_GREY, "")
+            RideState.Kind.NO_WIFI -> Triple("Wi-Fi off", ORANGE, "Turn Wi-Fi on to connect.")
             RideState.Kind.WAITING ->
-                if (Prefs.rideApp(this).value == Prefs.RideApp.ZWIFT) {
-                    "Waiting for Zwift: pair \"${ShiftRuntime.zwiftName(this)}\" as trainer, then under Controls, then set your trainer again" to Color.WHITE
+                if (zwift) {
+                    Triple(
+                        "Waiting for Zwift", ViewKit.BADGE_GREY,
+                        "Pair \"${ShiftRuntime.zwiftName(this)}\" as trainer, then under Controls, then set your trainer again.",
+                    )
                 } else {
-                    "Waiting for the app (controller \"Homewind Karoo\"" + (if (port > 0) ", port $port" else "") + ")" to Color.WHITE
+                    Triple(
+                        "Waiting for the app", ViewKit.BADGE_GREY,
+                        "Controller \"Homewind Karoo\"" + (if (port > 0) ", port $port" else ""),
+                    )
                 }
-            RideState.Kind.APP -> "Connected: ${s.text}" to GREEN
-            RideState.Kind.LOST -> "Connection lost: reconnect in the app" to ORANGE
+            RideState.Kind.APP -> Triple("Connected: ${s.text}", GREEN, "")
+            RideState.Kind.LOST -> Triple("Connection lost", ORANGE, "Reconnect in the app.")
         }
-        shiftStatus.text = label
-        shiftStatus.setTextColor(color)
+        kit.setBadge(shiftStatus, label, color)
+        shiftDetail.text = detail
+        shiftDetail.visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
         showSteerStatus()
     }
 
@@ -312,17 +324,16 @@ class SettingsActivity : Activity() {
         val view = steerStatus ?: return
         val st = SteerRuntime.status.value
         val (label, color) = when {
-            !Prefs.steering(this).value -> "Steering off" to MUTED
+            !Prefs.steering(this).value -> "Steering off" to ViewKit.BADGE_GREY
             !Prefs.virtualShifting(this).value -> "Steering needs Virtual Shifting" to ORANGE
-            !st.running -> "Steering waits for a connected app" to MUTED
+            !st.running -> "Steering waits for a connected app" to ViewKit.BADGE_GREY
             else -> {
                 val a = st.angle.roundToInt()
                 val key = when (st.dir) { SteerDir.LEFT -> "  ◀ LEFT"; SteerDir.RIGHT -> "  RIGHT ▶"; SteerDir.NONE -> "" }
                 "Steering ${if (a > 0) "+" else ""}$a°$key" to GREEN
             }
         }
-        view.text = label
-        view.setTextColor(color)
+        kit.setBadge(view, label, color)
     }
 
     override fun onDestroy() {

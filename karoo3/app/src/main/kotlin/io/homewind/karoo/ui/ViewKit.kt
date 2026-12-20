@@ -204,6 +204,19 @@ class ViewKit(private val context: Context) {
         setOnClickListener { onClick() }
     }
 
+    /** Status badge as on the start tiles: black text on a small coloured label, as wide as its text. */
+    fun badge() = text("", 13f, bold = true, color = Color.BLACK).apply {
+        setPadding(dp(8), dp(3), dp(8), dp(3))
+    }
+
+    fun setBadge(view: TextView, label: String, color: Int) {
+        view.text = label
+        view.background = rounded(color, 6)
+    }
+
+    /** Layout for a [badge] in a column: its own width, [top] dp above. */
+    fun badgeBlock(top: Int) = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(top) }
+
     /** Black text on a coloured bar. */
     fun banner(value: String, color: Int = ORANGE) = text(value, 14f, bold = true, color = Color.BLACK).apply {
         background = rounded(color)
