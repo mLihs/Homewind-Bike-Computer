@@ -170,7 +170,10 @@ object ShiftRuntime {
 
     /** The name Zwift shows for this Karoo ("Homewind Karoo A3F2"); stays the same per Karoo. */
     fun zwiftName(context: Context): String =
-        instanceName(Config(addr = Prefs.zwiftIdentity(context.applicationContext).addr), ZWIFT_NET)
+        zwiftNameCache ?: instanceName(Config(addr = Prefs.zwiftIdentity(context.applicationContext).addr), ZWIFT_NET)
+            .also { zwiftNameCache = it }
+
+    @Volatile private var zwiftNameCache: String? = null
 
     /** Zwift: the network announcement and port; [NetConfig.instance] plus the address suffix. */
     private val ZWIFT_NET = NetConfig(instance = "Homewind Karoo")
@@ -178,22 +181,34 @@ object ShiftRuntime {
     /** Service destroyed: stop at once, forget all users. */
     fun shutdown() {
         demand.clear()
-        val target = synchronized(lock) { parts }?.switch?.current ?: return
-        // Releases a held steer key first; waits up to 1 s for the server thread (main thread).
+        val p = synchronized(lock) { parts } ?: return
+        val target = p.switch.current ?: return
+        // Releases a held steer key first; waits for the server thread (OBC up to 1 s, Zwift up
+        // to 3 s; main thread). Then the switch forgets it, so a later start starts it again.
         target.stop()
+        scope.launch { stopTarget() }
     }
 
     private suspend fun startTarget(ctx: Context, app: Prefs.RideApp) {
         val p = synchronized(lock) { parts ?: createParts(ctx).also { parts = it } }
         val target = p.target(app)
         if (p.switch.current !== target) ShiftLog.d("ride app $app")
-        // Starts the new target first; then releases and stops the old one (app change).
-        p.switch.select(target, stopOld = true)
+        // The field follows the new target from now on (not the old one stopping).
+        val before = selected.value
         selected.value = target
+        try {
+            // Starts the new target first; then releases and stops the old one (app change).
+            p.switch.select(target, stopOld = true)
+        } catch (e: Exception) {
+            selected.value = before
+            throw e
+        }
     }
 
     private suspend fun stopTarget() {
         val p = synchronized(lock) { parts } ?: return
+        // The switch would press a held steer again on the next start: forget it first.
+        p.switch.releaseAll()
         p.switch.select(null, stopOld = true) // releases a held steer key before the sockets close
         selected.value = null
     }
@@ -241,9 +256,24 @@ object ShiftRuntime {
         val announcer = NsdAnnouncer(ctx).apply {
             setListener(AnnouncerListener { state, detail -> log("zwift mDNS $state${detail?.let { " \"$it\"" }.orEmpty()}") })
         }
-        val transport = TcpNetTransport(Controller(Config(addr = id.addr)), ZWIFT_NET, id, announcer, log = { log("zwift $it") })
-        return ZwiftTarget(transport, WifiWatcher.up, scope, log = { log("zwift $it") })
+        // Key frames (paddle updates up to 5 a second while the bar steers) and Zwift's requests
+        // are not logged one by one; connect, disconnect, warnings and the state are.
+        val zlog: (String) -> Unit = { if (!ZWIFT_QUIET.containsMatchIn(it)) log("zwift $it") }
+        val transport = TcpNetTransport(Controller(Config(addr = id.addr)), ZWIFT_NET, id, announcer, log = zlog)
+        val target = ZwiftTarget(transport, WifiWatcher.up, scope, log = zlog)
+        // The trainer service is only Zwift's door opener for the controller. All device tests
+        // ran with 150 W / 85 rpm (zeros are untested): set it on every start of the server.
+        scope.launch {
+            transport.status.collect { st ->
+                if (st.running) target.setTrainerData(ZWIFT_TRAINER_W, ZWIFT_TRAINER_RPM)
+            }
+        }
+        return target
     }
+
+    private const val ZWIFT_TRAINER_W = 150
+    private const val ZWIFT_TRAINER_RPM = 85
+    private val ZWIFT_QUIET = Regex("NET (TX key|RX type)")
 
     private fun showAlert(alert: ShiftAlert) {
         val switchOn = appContext?.let { Prefs.virtualShifting(it).value } == true

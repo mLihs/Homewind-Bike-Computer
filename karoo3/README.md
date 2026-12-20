@@ -20,7 +20,7 @@ MyWhoosh holds one controller at a time and does not reconnect by itself: after 
 
 ### Steering field (1.6.0)
 
-MyWhoosh 5.7.0 uses steer left / right (0x18 / 0x19) to pick the way at junctions, held like a long press; it lists navigation and camera keys in its app info but does not act on them yet. The **Steering** field has:
+MyWhoosh 5.7.0 steers with steer left / right (0x18 / 0x19); it takes **no junction turn** over OpenBikeControl with any key (measured with the ESP32, 2026-12-20). It lists navigation and camera keys in its app info but does not act on them yet. The **Steering** field has:
 
 - **◀ / ▶** at the sides: a tap steers left / right **3 × 500 ms** with 200 ms pauses (1.7.5). A new tap ends the running presses after the current one and starts 3 in the tapped direction. The bar has priority. (Up to 1.7.4: one press of 800 ms, what BikeControl sends for a tap.)
 - **ON / OFF** in the middle: steering with the Karoo (same switch as in the settings).
@@ -63,8 +63,10 @@ stops the old one (keys released) and starts the new one.
   kept in the app's settings: Zwift remembers the device by it.
 - In Zwift: pair "Homewind Karoo XXXX" **as trainer** first, then select it **under Controls**,
   then set the trainer slot back to your real trainer. Restart Zwift if the Karoo does not appear.
-- Shifting, the steer keys and steering with the bar work as with MyWhoosh; in Zwift the bar
-  strength becomes the paddle value.
+- Shifting, the steer keys and steering with the bar work as with MyWhoosh. Zwift steers the same
+  with any strength (measured with the ESP32), so a stronger bar angle makes no difference there.
+- The trainer service sends 150 W / 85 rpm (as in all device tests); it only opens the door for the
+  controller. Set the trainer slot back to your real trainer, or the ride shows no real power.
 - Not measured on a Karoo yet (measured with the ESP32): whether Android's NsdManager accepts the
   17-character service name, and the whole Zwift session.
 
