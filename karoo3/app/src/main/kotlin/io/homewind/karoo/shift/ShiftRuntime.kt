@@ -61,7 +61,7 @@ object ShiftRuntime {
     )
 
     /** Users that keep direct mode running while the switch is on. */
-    const val RIDE = "ride"
+    const val RIDE = ShiftDemand.RIDE_KEY
     const val SETTINGS = "settings"
 
     private val lock = Any()
@@ -125,8 +125,13 @@ object ShiftRuntime {
 
     /** Ride state from the extension: recording or paused keeps direct mode running. */
     fun setRecording(active: Boolean) {
+        val was = recording.value
         recording.value = active
-        if (active) acquire(RIDE) else release(RIDE)
+        when {
+            active -> acquire(RIDE)
+            was -> demand.rideEnded() // ride over: an app left open no longer keeps it running
+            else -> release(RIDE)
+        }
     }
 
     /** One path for bonus actions and field keys; returns at once (binder thread). */

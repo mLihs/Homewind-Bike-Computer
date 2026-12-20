@@ -72,6 +72,36 @@ class ShiftDemandTest {
         eventually { !d.demand.value }
     }
 
+    @Test fun rideEndedStopsDespiteConnectedApp() {
+        d.acquire(ShiftDemand.RIDE_KEY)
+        d.setAppConnected(true)
+        d.rideEnded() // ride saved, MyWhoosh / Zwift still open
+        assertTrue(d.demand.value) // grace first
+        eventually { !d.demand.value }
+    }
+
+    @Test fun rideEndedKeepsRunningWhileAFieldIsShown() {
+        d.acquire(ShiftDemand.RIDE_KEY)
+        d.acquire("view:shift")
+        d.setAppConnected(true)
+        d.rideEnded()
+        Thread.sleep(grace * 2)
+        assertTrue(d.demand.value)
+        d.release("view:shift")
+        eventually { !d.demand.value }
+    }
+
+    @Test fun nextRideCountsTheAppAgain() {
+        d.acquire(ShiftDemand.RIDE_KEY)
+        d.setAppConnected(true)
+        d.rideEnded()
+        eventually { !d.demand.value }
+        d.acquire(ShiftDemand.RIDE_KEY)
+        d.release(ShiftDemand.RIDE_KEY) // e.g. ride discarded quickly; app still connected
+        Thread.sleep(grace * 2)
+        assertTrue(d.demand.value)
+    }
+
     @Test fun appReconnectDuringGraceKeepsRunning() {
         d.setAppConnected(true)
         assertTrue(d.demand.value)

@@ -16,6 +16,8 @@ New in 1.2.0, works without a Homewind. The Karoo itself announces an OpenBikeCo
 2. Open the ride app, turn Wi-Fi on, then in MyWhoosh enable OpenBikeControl and accept **Homewind Karoo**.
 3. Map **Shift Up** / **Shift Down** to bonus buttons, or put the **Virtual Shifting** field on a page.
 
+**When the server runs:** while Virtual Shifting is on and one of these holds: a ride is recording or paused, a Homewind field is on screen, the Homewind settings or a Homewind page are open, or an app is connected (for riding in MyWhoosh / Zwift without recording on the Karoo). It stops 10 s after the last of them. Since 1.8.0 a connected app no longer counts once a Karoo ride has ended, until the next ride starts: a ride app left open does not keep Wi-Fi, server and steering sensor running.
+
 MyWhoosh holds one controller at a time and does not reconnect by itself: after a Wi-Fi drop the field shows *Reconnect*; connect again in MyWhoosh's setup. Details: [`docs/KAROO_OBC_CONCEPT.md`](../docs/KAROO_OBC_CONCEPT.md).
 
 ### Steering field (1.6.0)
