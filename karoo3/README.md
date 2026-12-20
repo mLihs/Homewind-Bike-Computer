@@ -36,7 +36,7 @@ Karoo fields only take taps: the field gets the finished tap, not press and rele
 
 Up to 1.7.4, keys at the same place in two fields could run each other's action (Shift − ran Steering ◀ when both fields were on one page). Since 1.7.5 every field key has its own PendingIntent (`ui/FieldKeys.kt`).
 
-## Steering with the Karoo (beta, 1.4.0)
+## Steering with the Karoo (1.4.0)
 
 The Karoo's motion sensor (gyroscope + accelerometer, no magnetometer) measures the bar angle and presses the OpenBikeControl steer key (0x18 left, 0x19 right). OBC steer keys are on/off only, so since 1.7.5 **a stronger angle steers faster**: the key is pressed part of every 400 ms period (pulse width).
 
@@ -47,7 +47,7 @@ The Karoo's motion sensor (gyroscope + accelerometer, no magnetometer) measures 
 | 8° | pressed 250 of 400 ms |
 | about 12° and more | held (full turn) |
 
-Up to 1.7.4 the key was held from 10° until the bar was back under 7°. Switch **Steering with the Karoo (beta)** in the settings, under Virtual Shifting; it runs only while Virtual Shifting is on and an app is connected.
+Up to 1.7.4 the key was held from 10° until the bar was back under 7°. Switch **Steering with the Karoo** in the settings, under Virtual Shifting; it runs only while Virtual Shifting is on and an app is connected.
 
 - Straight is where the bar is when the app connects; **Set straight** resets it.
 - While no key is held, inside ±4° for 3 s, straight follows the bar slowly (5 s time constant). That catches sensor drift (measured <1° in 7 min) and a trainer that turns on the mat in standing efforts (measured ~2°). A very slow turn-in (about 1°/s) therefore needs more bar before it steers; a normal turn-in does not.
@@ -57,7 +57,7 @@ Up to 1.7.4 the key was held from 10° until the bar was back under 7°. Switch 
 - The sensor measures turning in the room, not against the frame: on a rocker plate or with a front wheel stuck on a rubber mat the whole bike turns with it. A turntable under the front wheel helps.
 - Zwift: steering works over Wi-Fi since 1.8.0 (see Zwift below); Zwift steers at one speed.
 
-## Zwift (beta, 1.8.0)
+## Zwift (1.8.0)
 
 Virtual Shifting and steering also work with Zwift, over Wi-Fi (WFTNP, the network path of the
 ride control library's `ZwiftTarget`). One ride app at a time: Homewind settings → below
@@ -81,9 +81,9 @@ stops the old one (keys released) and starts the new one.
 
 Names since 2026-12-13: **Homewind Companion** is the mode with a Homewind device (ESP32) on your Wi-Fi; **Homewind Karoo** is the mode in which this Karoo controls the fans itself (before: "Homewind" and "Homewind Light"). Identifiers in the app did not change, so installs and ride pages keep their fields.
 
-The start screen **Homewind** has one tile per mode, each with a status badge (Companion: Connected / Not reachable / Wi-Fi off / Not set up; Karoo: Controlling fans / Ready / No fans set up). The mode in use is framed green. **A tap on a tile only opens its page.** The page of the mode that is not in use has **Use this mode** at the top; that is the only way to switch (never both; leaving Homewind Karoo switches its fans off at once). Below the tiles: **Extras** (Virtual Shifting, Steering; both modes), then **Diagnosis & Demo**.
+The start screen **Homewind** has one tile per mode, each with a status badge (Companion: Connected / Not reachable / Wi-Fi off / Not set up; Karoo: Controlling fans / Ready / No fans set up). The mode in use is framed green. **A tap on a tile only opens its page.** The page of the mode that is not in use has **Use this mode** at the top; that is the only way to switch (never both; leaving Homewind Karoo switches its fans off at once). Below the tiles: the section **Virtual Ride Control** on a light grey card (Virtual Shifting, ride app, Control without recording, Steering; both modes), then **Diagnosis & Demo**.
 
-**Texts on the Karoo (since 2026-12-13).** The pages show values, status lines, why something is disabled, and errors; one line each. Explanations are in info overlays: tap a heading with the ⓘ at its right (Homewind, Extras, Diagnosis & Demo, the page titles Homewind Karoo and Homewind Companion, Mode, Cooldown, Setup HR, Setup FTP, Sensors, Homewind Device, Connect Homewind, Fan Setup). Warnings with consequences come as a confirm at the moment of the action: **Use this mode** (the other mode's fans go off; two controllers fight over the same fans) and the brand switch in Fan Setup (deletes the other brand's fans). The ride page behind the field **Homewind settings** has no explanations at all.
+**Texts on the Karoo (since 2026-12-13).** The pages show values, status lines, why something is disabled, and errors; one line each. Explanations are in info overlays: tap a heading with the ⓘ at its right (Homewind, Virtual Ride Control, Diagnosis & Demo, the page titles Homewind Karoo and Homewind Companion, Mode, Cooldown, Setup HR, Setup FTP, Sensors, Homewind Device, Connect Homewind, Fan Setup). Warnings with consequences come as a confirm at the moment of the action: **Use this mode** (the other mode's fans go off; two controllers fight over the same fans) and the brand switch in Fan Setup (deletes the other brand's fans). The ride page behind the field **Homewind settings** has no explanations at all.
 
 Both pages have the same controls: **Mode** (Pure | Smart | Hybrid), **Cooldown** (XS S M L XL), a card **Heart rate · HR min · HR max** and a card **FTP**. The cards open **Setup HR** and **Setup FTP**: *Use from Karoo* or *Manual* with − / value / + (heart rate in 5 bpm steps, 50 to 200, at least 10 apart; FTP in 5 W steps, 100 to 500). *Use from Karoo* for heart rate copies the Karoo profile once: start of zone 2 = min, end of zone 4 = max (else 80 to 160). Hybrid is shown disabled with the reason below it when it cannot be chosen (no heart rate sensor, no power source, no FTP, HR range under 30 bpm). On the Homewind Karoo page this goes by what is **saved** in the Karoo's sensor list (enabled heart rate sensor, enabled power meter or trainer), not by what is connected: sensors only connect in a ride. In a ride, Hybrid runs as Smart while the power meter does not deliver.
 
