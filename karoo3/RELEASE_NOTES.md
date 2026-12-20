@@ -4,6 +4,10 @@ One section per version, newest first. The release workflow puts the section of 
 version into the GitHub release and, as plain text, into the update manifest (`releaseNotes`,
 shown on the Karoo). Keep each section short; lines start with "- ".
 
+## 1.8.1
+
+- Settings: Virtual Shifting, the ride app, Control without recording and Steering are now their own section "Virtual Ride Control" on a grey card (was "Extras").
+
 ## 1.8.0
 
 - Zwift (beta): Virtual Shifting and steering also in Zwift, over Wi-Fi. Choose the ride app in the Homewind settings; in Zwift pair "Homewind Karoo XXXX" as trainer, then under Controls, then set your real trainer again.

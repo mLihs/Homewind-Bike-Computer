@@ -37,8 +37,8 @@ class Info(val title: String, val paragraphs: List<String>) {
             ),
         )
 
-        val EXTRAS = Info(
-            "Extras",
+        val RIDE_CONTROL = Info(
+            "Virtual Ride Control",
             listOf(
                 "Virtual Shifting and Steering work in both modes.",
                 "Virtual Shifting: for MyWhoosh and other OpenBikeControl apps. Enable OpenBikeControl in the app; in MyWhoosh, accept the controller \"Homewind Karoo\" (that is this Karoo, in both modes). Works with AXS bonus buttons and Blips, not with the plain shift paddles.",

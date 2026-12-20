@@ -28,7 +28,7 @@ import kotlin.math.roundToInt
 /**
  * Start screen "Homewind": two tiles, one per mode, each with a status badge. A tap opens the
  * mode's page; the mode in use is framed green and changes only with "Use this mode" on a page.
- * Below: Extras (Virtual Shifting, Steering), then Diagnosis & Demo.
+ * Below: Virtual Ride Control (Virtual Shifting, ride app, Steering) on a grey card, then Diagnosis & Demo.
  * Plain views, no extra UI libraries.
  */
 class SettingsActivity : Activity() {
@@ -63,23 +63,25 @@ class SettingsActivity : Activity() {
         tiles = kit.column()
         root.addView(tiles)
 
-        // Extras (both modes).
-        root.addView(kit.infoRow("Extras", Info.EXTRAS))
-        root.addView(switch("Virtual Shifting (direct)", Prefs.virtualShifting(this).value) { Prefs.setVirtualShifting(this, it) }, kit.block(4))
+        // Virtual Ride Control (both modes): its own section on a light grey card.
+        val ride = kit.section()
+        root.addView(ride, kit.block(16))
+        ride.addView(kit.infoRow("Virtual Ride Control", Info.RIDE_CONTROL, top = 0))
+        ride.addView(switch("Virtual Shifting (direct)", Prefs.virtualShifting(this).value) { Prefs.setVirtualShifting(this, it) }, kit.block(4))
         // Which app the Karoo shifts and steers in: OpenBikeControl apps (MyWhoosh ...) or Zwift.
-        root.addView(rideAppChoice(), kit.block(4))
+        ride.addView(rideAppChoice(), kit.block(4))
         // Off (default): only during a recorded ride. On: also without recording (ride app records).
-        root.addView(switch("Control without recording (indoor)", Prefs.controlWithoutRecording(this).value, small = true) {
+        ride.addView(switch("Control without recording (indoor)", Prefs.controlWithoutRecording(this).value, small = true) {
             Prefs.setControlWithoutRecording(this, it)
         }, kit.block(4))
         shiftStatus = kit.text("", 14f, bold = true)
-        root.addView(shiftStatus)
+        ride.addView(shiftStatus)
         // Steering with the Karoo (beta): bar angle → steer keys in the connected app.
         if (SteerRuntime.available(this)) {
-            root.addView(switch("Steering with the Karoo (beta)", Prefs.steering(this).value) { Prefs.setSteering(this, it) }, kit.block(12))
+            ride.addView(switch("Steering with the Karoo (beta)", Prefs.steering(this).value) { Prefs.setSteering(this, it) }, kit.block(12))
             steerStatus = kit.text("", 14f, bold = true)
-            root.addView(steerStatus)
-            root.addView(kit.button("Set straight") { SteerRuntime.setStraight() }, kit.block(6))
+            ride.addView(steerStatus)
+            ride.addView(kit.button("Set straight") { SteerRuntime.setStraight() }, kit.block(6))
         }
 
         // Diagnosis & Demo stay low on the page.
