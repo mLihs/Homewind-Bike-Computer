@@ -165,7 +165,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          sparse-checkout: karoo3/RELEASE_NOTES.md
+          sparse-checkout: |
+            karoo3/RELEASE_NOTES.md
+            karoo3/store/description.txt
           sparse-checkout-cone-mode: false
 
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
@@ -244,10 +246,7 @@ jobs:
               return " ".join(out)
           # Icon and carousel images for the Karoo's extension list: karoo3/store/ on main.
           STORE = f"https://raw.githubusercontent.com/{repo}/main/karoo3/store"
-          DESCRIPTION = ("Your fan follows your effort. Controls Xiaomi and Dyson fans by heart rate and power: "
-                         "with a Homewind device on your Wi-Fi, or straight from the Karoo with the sensors paired on it. "
-                         "Data fields for fan speed, mode, sensors and graphs; plus, minus and mode on AXS buttons. "
-                         "Virtual Shifting and steering with the bar (beta, the further you turn the faster) for MyWhoosh and other OpenBikeControl apps. More at homewind.io")
+          DESCRIPTION = open("karoo3/store/description.txt", encoding="utf-8").read().strip()
           manifest = {
               "label": "Homewind",
               "packageName": "io.homewind.karoo",
@@ -284,7 +283,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          sparse-checkout: karoo3/RELEASE_NOTES.md
+          sparse-checkout: |
+            karoo3/RELEASE_NOTES.md
+            karoo3/store/description.txt
           sparse-checkout-cone-mode: false
 
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
@@ -334,10 +335,7 @@ jobs:
               return " ".join(out)
           # Icon and carousel images for the Karoo's extension list: karoo3/store/ on main.
           STORE = f"https://raw.githubusercontent.com/{repo}/main/karoo3/store"
-          DESCRIPTION = ("Your fan follows your effort. Controls Xiaomi and Dyson fans by heart rate and power: "
-                         "with a Homewind device on your Wi-Fi, or straight from the Karoo with the sensors paired on it. "
-                         "Data fields for fan speed, mode, sensors and graphs; plus, minus and mode on AXS buttons. "
-                         "Virtual Shifting and steering with the bar (beta, the further you turn the faster) for MyWhoosh and other OpenBikeControl apps. More at homewind.io")
+          DESCRIPTION = open("karoo3/store/description.txt", encoding="utf-8").read().strip()
           manifest = {
               "label": "Homewind",
               "packageName": "io.homewind.karoo",
