@@ -6,7 +6,7 @@ shown on the Karoo). Keep each section short; lines start with "- ".
 
 ## 1.8.1
 
-- Settings: Virtual Shifting, the ride app, Control without recording and Steering are now their own section "Virtual Ride Control" on a grey card (was "Extras").
+- Settings: Virtual Shifting, the ride app, Control without recording and Steering are now their own section "Virtual Ride Control" on a grey card (was "Extras"); the connection and steering status are coloured badges as on the start tiles.
 
 ## 1.8.0
 
