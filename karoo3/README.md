@@ -55,7 +55,7 @@ Up to 1.7.4 the key was held from 10° until the bar was back under 7°. Switch 
 - Since 1.7.6 the app hands the angle to the ride control library as a strength (`steer(dir, strength)`, 0 at 4°, 1 at 12°, sent in 20 steps; held from about 11.8°); the library's `ObcTarget` does the pulses (and a Zwift target would use a paddle value instead).
 - **All values** (angles, pulse, field keys) are in `app/src/main/kotlin/io/homewind/karoo/shift/SteerTuning.kt`; change them there only.
 - The sensor measures turning in the room, not against the frame: on a rocker plate or with a front wheel stuck on a rubber mat the whole bike turns with it. A turntable under the front wheel helps.
-- Zwift steering would go through Homewind (Zwift Click/Ride emulation); that needs Homewind firmware and is not built.
+- Zwift: steering works over Wi-Fi since 1.8.0 (see Zwift below); Zwift steers at one speed.
 
 ## Zwift (beta, 1.8.0)
 
@@ -74,8 +74,8 @@ stops the old one (keys released) and starts the new one.
 - The trainer service sends 0 W / 0 rpm; it only opens the door for the controller. Set the
   trainer slot back to your real trainer, or the ride shows 0 W. (Measured on the Karoo with 0 W,
   2026-12-20: Zwift offers and connects the controller.)
-- Not measured on a Karoo yet (measured with the ESP32): whether Android's NsdManager accepts the
-  17-character service name, and the whole Zwift session.
+- Measured on a Karoo 3 (2026-12-20, 1.8.0 betas): the service name is accepted; pairing,
+  shifting, steer keys and bar, Wi-Fi off/on, a change of ride app and a 30 min ride work.
 
 ## The two modes: Homewind Companion and Homewind Karoo
 
