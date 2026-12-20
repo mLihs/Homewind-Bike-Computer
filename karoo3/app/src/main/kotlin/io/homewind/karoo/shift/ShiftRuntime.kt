@@ -47,9 +47,9 @@ import java.util.concurrent.Executors
  * and exception handler; nothing of the OBC part is created while the switch is off, and no
  * Homewind host or connection is needed.
  *
- * Lifetime (maintainer decisions 2026-12-08): the target runs while the switch is on AND it is
- * needed: a ride recording or paused, any Homewind field on screen, the settings screen open, or
- * an app connected. The target itself keeps the server down while Wi-Fi is off. When the last
+ * Lifetime (maintainer decisions 2026-12-08, 2026-12-20): the target runs while the switch is on
+ * AND it is needed: a ride recording or paused, or the settings screen open (pairing). With
+ * "Control without recording (indoor)" on, also any Homewind field on screen or an app connected. The target itself keeps the server down while Wi-Fi is off. When the last
  * of them goes, it stops after [ShiftDemand.GRACE_MS] (page swipes stop and restart field views).
  */
 object ShiftRuntime {
@@ -66,7 +66,8 @@ object ShiftRuntime {
 
     private val lock = Any()
     @Volatile private var appContext: Context? = null
-    private val demand = ShiftDemand(scope)
+    // Indoor off until the Prefs value is read in attach: a field acquired first must not start it.
+    private val demand = ShiftDemand(scope, initialIndoor = false)
     private val recording = MutableStateFlow(false)
 
     private val _state = MutableStateFlow(RideState.OFF)
@@ -103,6 +104,7 @@ object ShiftRuntime {
         synchronized(lock) {
             if (appContext != null) return
             appContext = ctx
+            demand.setIndoor(Prefs.controlWithoutRecording(ctx).value) // before any acquire counts
         }
         ShiftLog.init(ctx)
         WifiWatcher.start(ctx)
@@ -241,7 +243,7 @@ object ShiftRuntime {
             combine(state, recording) { s, r -> s to r }.collect { (s, r) ->
                 if (s != _state.value) ShiftLog.d("state ${s.kind} ${s.app.orEmpty()}")
                 _state.value = s
-                demand.setAppConnected(s.kind == RideState.Kind.APP) // a connected app keeps the server up
+                demand.setAppConnected(s.kind == RideState.Kind.APP) // with indoor on, a connected app keeps the server up
                 alerts.onState(s, r)
             }
         }

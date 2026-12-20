@@ -20,7 +20,7 @@ New in 1.2.0, works without a Homewind. The Karoo itself announces an OpenBikeCo
 - a Karoo ride is recording or paused, or the Homewind settings are open (for pairing); it stops 10 s after the ride ends;
 - with **Control without recording (indoor)** on (default off), also while a Homewind field is on screen or an app is connected. That is for riding in front of the Karoo's play button while MyWhoosh or Zwift records the ride (the Karoo has no indoor mode without recording, and a second recording would double the ride in Strava).
 
-The Virtual Shifting field shows "Starts with the ride" while it waits for a recording.
+The Virtual Shifting field shows "Starts with the ride" while it waits for a recording. Order without the indoor option: start the ride on the Karoo, then connect in MyWhoosh or Zwift (pairing in the settings works too, but the server stops 10 s after you leave them, and the app does not reconnect by itself).
 
 MyWhoosh holds one controller at a time and does not reconnect by itself: after a Wi-Fi drop the field shows *Reconnect*; connect again in MyWhoosh's setup. Details: [`docs/KAROO_OBC_CONCEPT.md`](../docs/KAROO_OBC_CONCEPT.md).
 

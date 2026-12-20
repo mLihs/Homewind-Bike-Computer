@@ -87,6 +87,14 @@ class ShiftDemandTest {
         eventually { !d.demand.value }
     }
 
+    @Test fun startingWithIndoorOffAFieldDoesNotStartIt() {
+        val off = ShiftDemand(scope, grace, initialIndoor = false)
+        off.acquire("view:shift")
+        assertFalse(off.demand.value)
+        off.setIndoor(true)
+        assertTrue(off.demand.value)
+    }
+
     @Test fun switchingIndoorOnKeepsItRunningWithTheApp() {
         d.setIndoor(false)
         d.acquire(ShiftDemand.RIDE_KEY)
