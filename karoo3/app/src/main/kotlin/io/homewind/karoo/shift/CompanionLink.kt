@@ -98,6 +98,8 @@ class CompanionLink(
         if (pollJob != null) return
         gen++
         sessionEndpoint = true
+        refusals = 0
+        retryUntil = 0L
         reachable = false
         _probe.value = Probe.Unknown
         val g = gen
@@ -195,6 +197,7 @@ class CompanionLink(
     private suspend fun pollLoop(g: Long) {
         var failures = 0
         var lastOkAt = clock()
+        var wifiUpAt = if (wifiUp.value) clock() - WIFI_SETTLE_MS else -1L
         while (currentCoroutineContext().isActive) {
             val h = host()
             if (h != null) {
@@ -211,14 +214,24 @@ class CompanionLink(
                     if (result != null && result.first == 200 && "v=" in result.second) {
                         failures = 0
                         lastOkAt = now
+                        if (wifiUpAt < 0) wifiUpAt = now
                         reachable = true
                         val info = if (sessionEndpoint) CompanionProtocol.parseState(result.second) else null
                         val next = if (info == null) Probe.NoFeature else Probe.Feature(info)
+                        val prevInfo = (_probe.value as? Probe.Feature)?.info
+                        if (info != null && (prevInfo?.rc != info.rc || prevInfo.karooInput != info.karooInput)) {
+                            // Homewind changed (ready after a boot, input back to Karoo): try again now.
+                            refusals = 0
+                            retryUntil = 0L
+                        }
                         if (next != _probe.value) logProbe(next)
                         _probe.value = next
                     } else {
                         reachable = false
-                        if (wifiUp.value) {
+                        if (!wifiUp.value) wifiUpAt = -1L else if (wifiUpAt < 0) wifiUpAt = now
+                        // Right after Wi-Fi comes up the first requests often fail (address, ARP):
+                        // count failures only once it has been up for WIFI_SETTLE_MS.
+                        if (wifiUp.value && now - wifiUpAt >= WIFI_SETTLE_MS) {
                             failures++
                             val p = _probe.value
                             val gone = (p == Probe.Unknown && failures >= 2) ||
@@ -341,10 +354,10 @@ class CompanionLink(
         }
     }
 
-    /** 403 / 409 / 503 or a failed call (inside [lock]): back off 5 s, from the 4th in a row 30 s; log changes only. */
+    /** 403 / 409 / 503 or a failed call (inside [lock]): back off 5 s, from the 4th in a row 10 s; log changes only. */
     private fun refused(now: Long, why: String) {
         refusals++
-        retryUntil = now + if (refusals > 3) 30_000L else 5_000L
+        retryUntil = now + if (refusals > 3) 10_000L else 5_000L
         if (why != lastRefusal) log("companion: $why")
         lastRefusal = why
     }
@@ -410,5 +423,7 @@ class CompanionLink(
         const val TICK_MS = 25L
         /** A Homewind once seen counts as controller this long while polls fail (Karoo Wi-Fi up). */
         const val HOLD_MS = 20_000L
+        /** Failed polls count only once the Karoo's Wi-Fi has been up this long. */
+        const val WIFI_SETTLE_MS = 5_000L
     }
 }

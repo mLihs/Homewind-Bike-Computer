@@ -137,6 +137,22 @@ object ShiftRuntime {
         }
         ShiftLog.init(ctx)
         WifiWatcher.start(ctx)
+        // Field state: here, not in createParts, so "Wi-Fi off" shows before any target ran.
+        scope.launch {
+            @OptIn(ExperimentalCoroutinesApi::class)
+            val state = selected.flatMapLatest { t ->
+                // Waiting for Homewind's answer with the Karoo's Wi-Fi off: say so (turn it on).
+                t?.state ?: combine(polling, _route, WifiWatcher.up) { p, r, w ->
+                    if (p && r == null && !w) RideState.NO_WIFI else RideState.OFF
+                }
+            }
+            combine(state, recording) { s, r -> s to r }.collect { (s, r) ->
+                if (s != _state.value) ShiftLog.d("state ${s.kind} ${s.app.orEmpty()}")
+                _state.value = s
+                demand.setAppConnected(s.kind == RideState.Kind.APP) // with indoor on, a connected app keeps the server up
+                alerts.onState(s, r)
+            }
+        }
         scope.launch {
             Prefs.controlWithoutRecording(ctx).collect { demand.setIndoor(it) }
         }
@@ -309,21 +325,6 @@ object ShiftRuntime {
         val switch = RideControlSwitch()
         val controller = ShiftController(switch::shift, alerts, clock, log)
         scope.launch { controller.run() }
-        scope.launch {
-            @OptIn(ExperimentalCoroutinesApi::class)
-            val state = selected.flatMapLatest { t ->
-                // Waiting for Homewind's answer with the Karoo's Wi-Fi off: say so (turn it on).
-                t?.state ?: combine(polling, _route, WifiWatcher.up) { p, r, w ->
-                    if (p && r == null && !w) RideState.NO_WIFI else RideState.OFF
-                }
-            }
-            combine(state, recording) { s, r -> s to r }.collect { (s, r) ->
-                if (s != _state.value) ShiftLog.d("state ${s.kind} ${s.app.orEmpty()}")
-                _state.value = s
-                demand.setAppConnected(s.kind == RideState.Kind.APP) // with indoor on, a connected app keeps the server up
-                alerts.onState(s, r)
-            }
-        }
         return Parts(server, target, zwift, companion, switch, controller)
     }
 
