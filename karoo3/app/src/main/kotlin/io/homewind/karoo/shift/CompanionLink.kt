@@ -20,6 +20,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
 import kotlin.math.abs
 
@@ -28,15 +29,19 @@ import kotlin.math.abs
  *
  * - [start] / [stop]: polls `GET /api/v1/state` every second and publishes [probe] (whether the
  *   Homewind runs Virtual Ride Control). ShiftRuntime decides from it whether the Karoo's own
- *   server may run (never both as controller).
- * - [sending] on (the Companion target is selected): keeps a session (session call, 2 s limit,
- *   Retry-After, no fight with another live companion) and sends over UDP: keep-alives at 4 Hz,
- *   the bar angle on change, shift / turn events 3 times with the same id.
+ *   server may run (never both as controller). Failed polls count only while the Karoo's Wi-Fi is
+ *   up; a Homewind once seen stays [Probe.Feature] for [HOLD_MS] of failures (a short gap does not
+ *   start a second controller), then it is [Probe.Unreachable].
+ * - [setSending] on (the Companion target is selected): keeps a session (session call, 2 s limit,
+ *   Retry-After, back-off on refusals, no fight with another live companion) and sends over UDP:
+ *   keep-alives at 4 Hz, the bar angle on change, shift / turn events 3 times with the same id.
  *
- * Blocking I/O runs on [Dispatchers.IO]. The token is never logged.
+ * Blocking I/O runs on [Dispatchers.IO]; every write after a blocking call checks the generation
+ * ([gen]) so a call still running when [stop] came changes nothing. The token is never logged.
  */
 class CompanionLink(
     private val host: () -> String?,
+    private val wifiUp: StateFlow<Boolean>,
     private val scope: CoroutineScope,
     private val clock: () -> Long,
     private val log: (String) -> Unit,
@@ -44,9 +49,9 @@ class CompanionLink(
     sealed class Probe {
         /** No answer yet since [start]. */
         object Unknown : Probe()
-        /** Two polls in a row failed and nothing was known before. */
+        /** Polls fail with Wi-Fi up (2 in a row before any answer, or [HOLD_MS] after one). */
         object Unreachable : Probe()
-        /** Homewind answers without `rc` / `rc_sess`: firmware without Virtual Ride Control. */
+        /** Firmware without Virtual Ride Control (no `rc` / `rc_sess`, or the session call answered 404). */
         object NoFeature : Probe()
         data class Feature(val info: Info) : Probe()
     }
@@ -54,7 +59,7 @@ class CompanionLink(
     private val _probe = MutableStateFlow<Probe>(Probe.Unknown)
     val probe: StateFlow<Probe> = _probe.asStateFlow()
 
-    /** True while own token held and Homewind confirms it (last poll). */
+    /** Own token held and Homewind confirms it (last poll). */
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
 
@@ -63,6 +68,7 @@ class CompanionLink(
         private set
 
     private val lock = Any()
+    private var gen = 0L
     private var pollJob: Job? = null
     private var udpJob: Job? = null
 
@@ -74,9 +80,12 @@ class CompanionLink(
     private var eventId = 0
     private var lastSessionAt = Long.MIN_VALUE / 2
     private var retryUntil = 0L
-    private var lastSentAt = Long.MIN_VALUE / 2
+    private var refusals = 0
+    private var lastRefusal: String? = null
+    private var sessionEndpoint = true
     private var lastSteerAt = Long.MIN_VALUE / 2
     private var lastSteerTenths: Int? = null
+    private var sendFailLogged = false
     private var socket: DatagramSocket? = null
 
     /** Current bar angle in 0.1 degree (right positive); 0 while steering is off. */
@@ -86,17 +95,24 @@ class CompanionLink(
         private set
 
     fun start() = synchronized(lock) {
-        if (pollJob?.isActive == true) return
+        if (pollJob != null) return
+        gen++
+        sessionEndpoint = true
+        reachable = false
         _probe.value = Probe.Unknown
-        pollJob = scope.launch(Dispatchers.IO) { pollLoop() }
+        val g = gen
+        pollJob = scope.launch(Dispatchers.IO) { pollLoop(g) }
     }
 
     fun stop() {
         setSending(false)
         synchronized(lock) {
+            gen++
             pollJob?.cancel()
             pollJob = null
             reachable = false
+            token = null
+            target = null
             _probe.value = Probe.Unknown
             _connected.value = false
         }
@@ -104,17 +120,39 @@ class CompanionLink(
 
     /** The Companion target is selected (true) or not; off sends a straight angle once. */
     fun setSending(on: Boolean) {
+        val tok: Long?
+        val addr: InetAddress?
+        val p: Int
+        val seq: Int
         synchronized(lock) {
             if (sending == on) return
             sending = on
             if (on) {
                 udpJob = scope.launch(Dispatchers.IO) { udpLoop() }
-            } else {
-                udpJob?.cancel()
-                udpJob = null
-                if (_connected.value) send(CompanionProtocol.STEER, 0) // let go at once, not after 1.5 s
-                socket?.close()
-                socket = null
+                return
+            }
+            udpJob?.cancel()
+            udpJob = null
+            socket?.close()
+            socket = null
+            // Let go at once rather than after Homewind's 1.5 s.
+            tok = if (_connected.value) token else null
+            addr = target
+            p = port
+            steerSeq = (steerSeq + 1) and 0xFFFF
+            seq = steerSeq
+            lastSteerTenths = 0
+        }
+        if (tok == null || addr == null) return
+        // Off the caller's thread (shutdown runs on the main thread); own short-lived socket.
+        scope.launch(Dispatchers.IO) {
+            try {
+                DatagramSocket().use { s ->
+                    val data = CompanionProtocol.packet(CompanionProtocol.STEER, tok, seq, 0, 0)
+                    s.send(DatagramPacket(data, data.size, addr, p))
+                }
+            } catch (e: Exception) {
+                log("companion: final straight not sent: ${e.javaClass.simpleName}")
             }
         }
     }
@@ -130,19 +168,19 @@ class CompanionLink(
 
     /**
      * Shift or turn: 3 copies, [CompanionProtocol.EVENT_GAP_MS] apart, same event id. True when
-     * the first copy went out; the copies stop if the session ends in between.
+     * the first copy went out; later copies stop if the session ends in between.
      */
     suspend fun event(type: Int): Boolean {
         val id: Int
         val tok: Long
         synchronized(lock) {
             tok = token ?: return false
-            if (!_connected.value) return false
+            if (!_connected.value || !sending) return false
             eventId = (eventId + 1) and 0xFFFF
             id = eventId
         }
         val sendCopy = {
-            synchronized(lock) { token == tok && _connected.value && send(type, 0, eventIdOverride = id) }
+            synchronized(lock) { token == tok && _connected.value && sending && send(type, 0, eventIdOverride = id) }
         }
         if (!sendCopy()) return false
         repeat(CompanionProtocol.EVENT_COPIES - 1) {
@@ -154,8 +192,9 @@ class CompanionLink(
 
     // ---- poll and session ------------------------------------------------------------------
 
-    private suspend fun pollLoop() {
+    private suspend fun pollLoop(g: Long) {
         var failures = 0
+        var lastOkAt = clock()
         while (currentCoroutineContext().isActive) {
             val h = host()
             if (h != null) {
@@ -166,23 +205,36 @@ class CompanionLink(
                 } catch (e: Exception) {
                     null
                 }
-                if (result != null && result.first == 200 && "v=" in result.second) {
-                    failures = 0
-                    reachable = true
-                    val info = CompanionProtocol.parseState(result.second)
-                    val next = if (info == null) Probe.NoFeature else Probe.Feature(info)
-                    if (next != _probe.value) logProbe(next)
-                    _probe.value = next
-                } else {
-                    failures++
-                    reachable = false
-                    if (failures == 2 && _probe.value == Probe.Unknown) {
-                        log("companion: Homewind not reachable")
-                        _probe.value = Probe.Unreachable
+                val now = clock()
+                synchronized(lock) {
+                    if (g != gen) return
+                    if (result != null && result.first == 200 && "v=" in result.second) {
+                        failures = 0
+                        lastOkAt = now
+                        reachable = true
+                        val info = if (sessionEndpoint) CompanionProtocol.parseState(result.second) else null
+                        val next = if (info == null) Probe.NoFeature else Probe.Feature(info)
+                        if (next != _probe.value) logProbe(next)
+                        _probe.value = next
+                    } else {
+                        reachable = false
+                        if (wifiUp.value) {
+                            failures++
+                            val p = _probe.value
+                            val gone = (p == Probe.Unknown && failures >= 2) ||
+                                (p is Probe.Feature && now - lastOkAt >= HOLD_MS)
+                            if (gone) {
+                                log("companion: Homewind not reachable")
+                                _probe.value = Probe.Unreachable
+                            }
+                        } else {
+                            // Karoo Wi-Fi off: nothing is known about Homewind, no decision either way.
+                            failures = 0
+                            lastOkAt = now
+                        }
                     }
                 }
-                if (sending) session(h)
-                else _connected.value = false
+                if (sending) session(h, g) else synchronized(lock) { if (g == gen) _connected.value = false }
             }
             delay(CompanionProtocol.POLL_MS)
         }
@@ -199,11 +251,12 @@ class CompanionLink(
         }
     }
 
-    private fun session(h: String) {
-        val info = info()
+    private fun session(h: String, g: Long) {
         val now = clock()
         val register: Boolean
         synchronized(lock) {
+            if (g != gen) return
+            val info = info()
             if (info == null || !reachable) {
                 // Old firmware, or Homewind silent: nothing goes out until it answers again.
                 if (info == null && token != null) dropToken("no feature")
@@ -216,16 +269,27 @@ class CompanionLink(
                 now >= lastSessionAt + CompanionProtocol.SESSION_MIN_GAP_MS && now >= retryUntil
             if (register) lastSessionAt = now
         }
-        if (register) callSession(h, now)
+        if (register) callSession(h, g, now)
     }
 
     private fun dropToken(why: String) {
         token = null
         target = null
+        _connected.value = false
         log("companion: $why")
     }
 
-    private fun callSession(h: String, now: Long) {
+    private fun callSession(h: String, g: Long, now: Long) {
+        // The session is bound to the Karoo's IPv4 address; UDP goes to Homewind's IPv4 address.
+        val addr = try {
+            InetAddress.getAllByName(h.substringBefore(':')).firstOrNull { it is Inet4Address }
+        } catch (e: Exception) {
+            null
+        }
+        if (addr == null) {
+            synchronized(lock) { if (g == gen) refused(now, "no IPv4 address for Homewind") }
+            return
+        }
         val request = Request.Builder()
             .url("http://$h${CompanionProtocol.SESSION_PATH}")
             .header("X-Homewind", "1")
@@ -234,15 +298,16 @@ class CompanionLink(
         try {
             HomewindHttp.client.newCall(request).execute().use { r ->
                 val body = r.body?.string().orEmpty()
-                when (r.code) {
-                    200 -> {
-                        val s = CompanionProtocol.parseSession(body)
-                        if (s == null) {
-                            log("companion: session answer not understood")
-                            return
-                        }
-                        val addr = InetAddress.getByName(h.substringBefore(':'))
-                        synchronized(lock) {
+                val retryAfter = r.header("Retry-After")?.trim()?.toLongOrNull()
+                synchronized(lock) {
+                    if (g != gen || !sending) return // stopped meanwhile: keep nothing
+                    when (r.code) {
+                        200 -> {
+                            val s = CompanionProtocol.parseSession(body)
+                            if (s == null) {
+                                refused(now, "session answer not understood")
+                                return
+                            }
                             token = s.first
                             port = s.second
                             target = addr
@@ -250,26 +315,38 @@ class CompanionLink(
                             steerSeq = 0
                             eventId = 0
                             lastSteerTenths = null
+                            refusals = 0
+                            lastRefusal = null
                             // Counts as connected until the next poll confirms it (rc_sess=1).
                             _connected.value = info()?.let { CompanionProtocol.connected(it.copy(sess = true), true) } == true
+                            log("companion: session started (port ${s.second})")
                         }
-                        log("companion: session started (port ${s.second})")
+                        429 -> {
+                            val wait = (retryAfter ?: 2).coerceIn(1, 60)
+                            retryUntil = now + wait * 1_000
+                            log("companion: session 429, retry in ${wait}s")
+                        }
+                        404 -> {
+                            // Endpoint missing: no Virtual Ride Control until the next start.
+                            sessionEndpoint = false
+                            log("companion: session 404 (firmware without the feature)")
+                            _probe.value = Probe.NoFeature
+                        }
+                        else -> refused(now, "session ${r.code} ${body.lineSequence().firstOrNull().orEmpty().take(40)}")
                     }
-                    429 -> {
-                        val wait = r.header("Retry-After")?.trim()?.toLongOrNull() ?: 2
-                        synchronized(lock) { retryUntil = now + wait.coerceIn(1, 60) * 1_000 }
-                        log("companion: session 429, retry in ${wait}s")
-                    }
-                    404 -> {
-                        log("companion: session 404 (firmware without the feature)")
-                        _probe.value = Probe.NoFeature
-                    }
-                    else -> log("companion: session ${r.code} ${body.lineSequence().firstOrNull().orEmpty().take(40)}")
                 }
             }
         } catch (e: Exception) {
-            log("companion: session call failed: ${e.javaClass.simpleName}")
+            synchronized(lock) { if (g == gen) refused(now, "session call failed: ${e.javaClass.simpleName}") }
         }
+    }
+
+    /** 403 / 409 / 503 or a failed call (inside [lock]): back off 5 s, from the 4th in a row 30 s; log changes only. */
+    private fun refused(now: Long, why: String) {
+        refusals++
+        retryUntil = now + if (refusals > 3) 30_000L else 5_000L
+        if (why != lastRefusal) log("companion: $why")
+        lastRefusal = why
     }
 
     // ---- UDP ---------------------------------------------------------------------------------
@@ -277,16 +354,17 @@ class CompanionLink(
     private suspend fun udpLoop() {
         while (currentCoroutineContext().isActive && sending) {
             synchronized(lock) {
-                if (_connected.value && token != null) {
+                if (sending && _connected.value && token != null) {
                     val now = clock()
                     val a = angleTenths
                     val app = info()?.rc == Rc.APP
                     val last = lastSteerTenths
+                    // Steer and keep-alive are the angle samples; events do not reset this timer.
                     if (app && (last == null || abs(a - last) >= CompanionProtocol.STEER_STEP_TENTHS) &&
                         now - lastSteerAt >= CompanionProtocol.STEER_MIN_GAP_MS
                     ) {
                         send(CompanionProtocol.STEER, a)
-                    } else if (now - lastSentAt >= CompanionProtocol.KEEP_ALIVE_MS) {
+                    } else if (now - lastSteerAt >= CompanionProtocol.KEEP_ALIVE_MS) {
                         send(CompanionProtocol.KEEP_ALIVE, a)
                     }
                 }
@@ -297,7 +375,7 @@ class CompanionLink(
 
     /**
      * One packet (inside [lock]). Steer and keep-alive count the shared steer seq; events carry
-     * [eventIdOverride]. False on a send error.
+     * [eventIdOverride]. False on a send error (logged once per run of errors).
      */
     private fun send(type: Int, value: Int, eventIdOverride: Int = 0): Boolean {
         val tok = token ?: return false
@@ -309,19 +387,19 @@ class CompanionLink(
             if (isSteer) value else 0,
             if (isSteer) 0 else eventIdOverride,
         )
+        if (isSteer) lastSteerAt = clock() // also on failure: retry at the keep-alive rate, not every tick
         return try {
             val s = socket ?: DatagramSocket().also { socket = it }
             s.send(DatagramPacket(data, data.size, addr, port))
-            val now = clock()
-            lastSentAt = now
             if (isSteer) {
                 steerSeq = seq
-                lastSteerAt = now
                 lastSteerTenths = value
             }
+            sendFailLogged = false
             true
         } catch (e: Exception) {
-            log("companion: UDP send failed: ${e.javaClass.simpleName}")
+            if (!sendFailLogged) log("companion: UDP send failed: ${e.javaClass.simpleName}")
+            sendFailLogged = true
             socket?.close()
             socket = null
             false
@@ -330,5 +408,7 @@ class CompanionLink(
 
     private companion object {
         const val TICK_MS = 25L
+        /** A Homewind once seen counts as controller this long while polls fail (Karoo Wi-Fi up). */
+        const val HOLD_MS = 20_000L
     }
 }

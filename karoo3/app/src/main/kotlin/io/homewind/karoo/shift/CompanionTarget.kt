@@ -46,17 +46,20 @@ class CompanionTarget(
                 when {
                     !info.karooInput || info.rc == Rc.OFF -> RideState.OFF
                     info.rc == Rc.NOWIFI -> RideState.NO_WIFI
-                    !connected -> if (last.kind == RideState.Kind.APP) RideState.LOST else RideState.WAITING
+                    !connected -> if (wasApp()) RideState.LOST else RideState.WAITING
                     info.rc == Rc.APP -> RideState.app(info.app.ifEmpty { RideState.GENERIC_APP })
                     info.rc == Rc.LOST -> RideState.LOST
                     else -> RideState.WAITING
                 }
             }
-            else -> if (last.kind == RideState.Kind.APP) RideState.LOST else RideState.WAITING
+            else -> if (wasApp()) RideState.LOST else RideState.WAITING
         }
         last = s
         return s
     }
+
+    /** An app was connected and nothing has replaced it since: stays "Reconnect" (as the direct targets). */
+    private fun wasApp() = last.kind == RideState.Kind.APP || last.kind == RideState.Kind.LOST
 
     override fun start() {
         link.setSending(true)

@@ -317,15 +317,17 @@ class SettingsActivity : Activity() {
         val s = ShiftRuntime.state.value
         val port = ShiftRuntime.port()
         val viaHomewind = ShiftRuntime.route.value == ShiftRuntime.Route.HOMEWIND
-        val checking = ShiftRuntime.route.value == null && Prefs.virtualShifting(this).value
+        val checkingRoute = ShiftRuntime.route.value == null && Prefs.virtualShifting(this).value &&
+            !Prefs.lightMode(this).value && Prefs.host(this) != null
         val zwift = !viaHomewind && Prefs.rideApp(this).value == Prefs.RideApp.ZWIFT
         val info = if (viaHomewind) ShiftRuntime.companionInfo() else null
         val app = when (info?.proto) { "zwift" -> "Zwift"; "obc" -> "MyWhoosh"; else -> "the app" }
         // Badge as on the start tiles; the how-to goes in the muted line below.
-        val (label, color, detail) = if (checking) {
+        val (label, color, detail) = if (checkingRoute && s.kind != RideState.Kind.NO_WIFI) {
             Triple("Checking Homewind…", ViewKit.BADGE_GREY, "")
         } else if (viaHomewind) when {
             // Companion: Homewind is the controller, the Karoo sends to it.
+            !ShiftRuntime.homewindReachable && s.kind != RideState.Kind.NO_WIFI -> Triple("Homewind not reachable", ORANGE, "Through Homewind.")
             info != null && !info.karooInput -> Triple("Homewind uses its Touch", ViewKit.BADGE_GREY, "Set the input to Karoo on Homewind to shift from here.")
             s.kind == RideState.Kind.OFF -> Triple("Off", ViewKit.BADGE_GREY, "Through Homewind.")
             s.kind == RideState.Kind.NO_WIFI && info?.rc == CompanionProtocol.Rc.NOWIFI -> Triple("Homewind: no Wi-Fi", ORANGE, "Through Homewind.")

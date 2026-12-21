@@ -34,7 +34,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
@@ -96,16 +95,26 @@ object ShiftRuntime {
      */
     enum class Route { DIRECT, HOMEWIND }
 
-    /** Null = Companion mode, Homewind's answer not in yet (nothing runs meanwhile). */
+    /**
+     * Null = Companion mode and Homewind's answer not in yet, or ride control not needed (nothing
+     * runs meanwhile; decided afresh on every start, so an old answer never picks the route).
+     */
     private val _route = MutableStateFlow<Route?>(Route.DIRECT)
     val route: StateFlow<Route?> = _route.asStateFlow()
 
     private val link = CompanionLink(
         host = { appContext?.let { Prefs.host(it) } },
+        wifiUp = WifiWatcher.up,
         scope = scope,
         clock = { SystemClock.elapsedRealtime() },
         log = { ShiftLog.d(it) },
     )
+
+    /** Companion mode and ride control needed: the link asks Homewind. */
+    private val polling = MutableStateFlow(false)
+
+    /** Homewind answered the last poll (Companion route; settings status). */
+    val homewindReachable: Boolean get() = link.reachable
 
     /** The target the switch has selected (null = stopped); the state follows it. */
     private val selected = MutableStateFlow<RideTarget?>(null)
@@ -134,22 +143,24 @@ object ShiftRuntime {
         scope.launch {
             // Companion mode: ask Homewind (state poll) whether it runs Virtual Ride Control,
             // only while ride control is needed.
-            combine(Prefs.virtualShifting(ctx), demand.demand, Prefs.lightMode(ctx)) { on, needed, light ->
-                ShiftDemand.run(on, needed) && !light && Prefs.host(ctx) != null
+            combine(Prefs.virtualShifting(ctx), demand.demand, Prefs.lightMode(ctx), Prefs.hostState(ctx)) { on, needed, light, host ->
+                ShiftDemand.run(on, needed) && !light && host != null
             }
                 .distinctUntilChanged()
-                .collect { poll -> if (poll) link.start() else link.stop() }
+                .collect { poll ->
+                    polling.value = poll
+                    if (poll) link.start() else link.stop()
+                }
         }
         scope.launch {
-            combine(link.probe, Prefs.lightMode(ctx)) { probe, light -> probe to light }.collect { (probe, light) ->
+            combine(link.probe, Prefs.lightMode(ctx), Prefs.hostState(ctx)) { probe, light, host -> Triple(probe, light, host) }.collect { (probe, light, host) ->
                 val prev = _route.value
-                val next = if (light || Prefs.host(ctx) == null) Route.DIRECT else when (probe) {
+                // A short Homewind gap keeps Feature in the link (CompanionLink.HOLD_MS), so no second
+                // controller starts during it; Unreachable means gone (or never there): serve directly.
+                val next = if (light || host == null) Route.DIRECT else when (probe) {
                     is CompanionLink.Probe.Feature -> if (probe.info.homewindControls) Route.HOMEWIND else Route.DIRECT
-                    CompanionLink.Probe.NoFeature -> Route.DIRECT
-                    // Homewind silent: keep "through Homewind" once seen (no second controller
-                    // because of a short Wi-Fi gap); otherwise the Karoo serves the app itself.
-                    CompanionLink.Probe.Unreachable -> if (prev == Route.HOMEWIND) Route.HOMEWIND else Route.DIRECT
-                    CompanionLink.Probe.Unknown -> if (prev == Route.HOMEWIND) Route.HOMEWIND else null
+                    CompanionLink.Probe.NoFeature, CompanionLink.Probe.Unreachable -> Route.DIRECT
+                    CompanionLink.Probe.Unknown -> null
                 }
                 if (next != prev) {
                     ShiftLog.d("route ${next?.name ?: "waiting for Homewind"}")
@@ -300,7 +311,12 @@ object ShiftRuntime {
         scope.launch { controller.run() }
         scope.launch {
             @OptIn(ExperimentalCoroutinesApi::class)
-            val state = selected.flatMapLatest { it?.state ?: flowOf(RideState.OFF) }
+            val state = selected.flatMapLatest { t ->
+                // Waiting for Homewind's answer with the Karoo's Wi-Fi off: say so (turn it on).
+                t?.state ?: combine(polling, _route, WifiWatcher.up) { p, r, w ->
+                    if (p && r == null && !w) RideState.NO_WIFI else RideState.OFF
+                }
+            }
             combine(state, recording) { s, r -> s to r }.collect { (s, r) ->
                 if (s != _state.value) ShiftLog.d("state ${s.kind} ${s.app.orEmpty()}")
                 _state.value = s
