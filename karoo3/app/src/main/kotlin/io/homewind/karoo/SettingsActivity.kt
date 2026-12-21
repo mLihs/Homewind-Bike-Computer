@@ -21,6 +21,7 @@ import io.homewind.karoo.light.LightRuntime
 import io.homewind.karoo.light.setup.FanStore
 import io.homewind.karoo.net.HomewindHttp
 import io.homewind.karoo.net.WifiWatcher
+import io.homewind.karoo.shift.CompanionProtocol
 import io.homewind.karoo.shift.ShiftRuntime
 import io.homewind.ridecontrol.core.RideState
 import io.homewind.ridecontrol.core.SteerDir
@@ -315,9 +316,25 @@ class SettingsActivity : Activity() {
     private fun showShiftStatus() {
         val s = ShiftRuntime.state.value
         val port = ShiftRuntime.port()
-        val zwift = Prefs.rideApp(this).value == Prefs.RideApp.ZWIFT
+        val viaHomewind = ShiftRuntime.route.value == ShiftRuntime.Route.HOMEWIND
+        val checking = ShiftRuntime.route.value == null && Prefs.virtualShifting(this).value
+        val zwift = !viaHomewind && Prefs.rideApp(this).value == Prefs.RideApp.ZWIFT
+        val info = if (viaHomewind) ShiftRuntime.companionInfo() else null
+        val app = when (info?.proto) { "zwift" -> "Zwift"; "obc" -> "MyWhoosh"; else -> "the app" }
         // Badge as on the start tiles; the how-to goes in the muted line below.
-        val (label, color, detail) = when (s.kind) {
+        val (label, color, detail) = if (checking) {
+            Triple("Checking Homewind…", ViewKit.BADGE_GREY, "")
+        } else if (viaHomewind) when {
+            // Companion: Homewind is the controller, the Karoo sends to it.
+            info != null && !info.karooInput -> Triple("Homewind uses its Touch", ViewKit.BADGE_GREY, "Set the input to Karoo on Homewind to shift from here.")
+            s.kind == RideState.Kind.OFF -> Triple("Off", ViewKit.BADGE_GREY, "Through Homewind.")
+            s.kind == RideState.Kind.NO_WIFI && info?.rc == CompanionProtocol.Rc.NOWIFI -> Triple("Homewind: no Wi-Fi", ORANGE, "Through Homewind.")
+            s.kind == RideState.Kind.NO_WIFI -> Triple("Wi-Fi off", ORANGE, "Turn Wi-Fi on to connect.")
+            s.kind == RideState.Kind.APP -> Triple("Connected: ${s.text}", GREEN, "Through Homewind.")
+            s.kind == RideState.Kind.LOST -> Triple("Connection lost", ORANGE, "Reconnect $app to Homewind.")
+            info == null || !info.sess -> Triple("Connecting to Homewind", ViewKit.BADGE_GREY, "Through Homewind.")
+            else -> Triple("Waiting for $app", ViewKit.BADGE_GREY, "Through Homewind: connect $app to Homewind.")
+        } else when (s.kind) {
             RideState.Kind.OFF -> Triple("Off", ViewKit.BADGE_GREY, "")
             RideState.Kind.NO_WIFI -> Triple("Wi-Fi off", ORANGE, "Turn Wi-Fi on to connect.")
             RideState.Kind.WAITING ->

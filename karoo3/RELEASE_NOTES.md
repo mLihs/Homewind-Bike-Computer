@@ -4,6 +4,10 @@ One section per version, newest first. The release workflow puts the section of 
 version into the GitHub release and, as plain text, into the update manifest (`releaseNotes`,
 shown on the Karoo). Keep each section short; lines start with "- ".
 
+## 1.9.0
+
+- Homewind Companion with a Homewind that runs Virtual Ride Control: the Karoo shifts and steers through Homewind (Homewind is the controller for MyWhoosh or Zwift); the Karoo's own server stays off then. Older Homewind firmware or Virtual Ride Control off on Homewind: as before, the Karoo is the controller itself.
+
 ## 1.8.1
 
 - Settings: Virtual Shifting, the ride app, Control without recording and Steering are now their own section "Virtual Ride Control" on a grey card (was "Extras"); the connection and steering status are coloured badges as on the start tiles.

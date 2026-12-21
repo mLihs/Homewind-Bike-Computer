@@ -77,6 +77,16 @@ stops the old one (keys released) and starts the new one.
 - Measured on a Karoo 3 (2026-12-20, 1.8.0 betas): the service name is accepted; pairing,
   shifting, steer keys and bar, Wi-Fi off/on, a change of ride app and a 30 min ride work.
 
+## Through Homewind (Companion, 1.9.0)
+
+With a Homewind that runs **Virtual Ride Control** (firmware with the `rc*` keys in `GET /api/v1/state`), Homewind is the controller for MyWhoosh (OpenBikeControl) or Zwift, and in **Homewind Companion** mode the Karoo only sends to it (hand-over `KAROO_COMPANION_RIDE_CONTROL.md`, package 4; firmware docs `docs/RIDE_CONTROL_COMPANION.md` in the Homewind repo are binding):
+
+- While ride control is needed (same rule as direct mode: recorded or paused ride, settings open, or "Control without recording (indoor)"), the app polls Homewind's state every second. `rc` present and not `off` → **through Homewind**: the Karoo's own OBC / Zwift server stays off (never two controllers in one network). No `rc` keys (older firmware), `rc=off`, or Homewind not reachable at the start → direct mode as before. Once through Homewind, a short gap keeps it so (no second controller during a Wi-Fi gap).
+- Session: `POST /api/v1/action/ridecontrol/session` (`X-Homewind: 1`) → token and UDP port; never faster than every 2 s, `Retry-After` honoured. A session another live companion holds (`rc_sess=0`, `rc_comp=1`) is not taken back: the Karoo waits until the other is silent for 3 s. The token is never logged.
+- UDP, 16 bytes little endian: keep-alive at 4 Hz with the bar angle, steer packet when the angle moved by 0.5° (up to 20 Hz, only with `rc=app`), shift and turn events 3 times 30 ms apart with the same id. The angle is the Karoo's bar angle (0.1°, right positive, after its own straight / recentre logic); Homewind does strength, thresholds and smoothing. A field key tap is one turn event (Homewind chooses the duration); not while the bar is turned 3° or more.
+- The ride app choice (MyWhoosh / Zwift) on the Karoo does not matter then: Homewind's protocol counts. The settings show "Through Homewind", "Homewind uses its Touch" (input Touch) or "Homewind: no Wi-Fi".
+- Code: `shift/CompanionProtocol.kt` (packet, parsing, rules; tests), `shift/CompanionLink.kt` (poll, session, UDP), `shift/CompanionTarget.kt` (RideTarget for the switch).
+
 ## The two modes: Homewind Companion and Homewind Karoo
 
 Names since 2026-12-13: **Homewind Companion** is the mode with a Homewind device (ESP32) on your Wi-Fi; **Homewind Karoo** is the mode in which this Karoo controls the fans itself (before: "Homewind" and "Homewind Light"). Identifiers in the app did not change, so installs and ride pages keep their fields.
