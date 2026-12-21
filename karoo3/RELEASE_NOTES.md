@@ -7,6 +7,7 @@ shown on the Karoo). Keep each section short; lines start with "- ".
 ## 1.9.0
 
 - Homewind Companion: the Karoo shifts and steers through Homewind (Homewind is the controller for MyWhoosh or Zwift; needs Homewind with Virtual Ride Control). The Karoo is the controller itself only in Homewind Karoo mode; in Companion mode the ride app choice is hidden.
+- If you shift and steer in MyWhoosh or Zwift without a Homewind device: choose **Homewind Karoo** on the start screen ("Use this mode"); in Homewind Companion mode the Karoo no longer acts as the controller itself.
 
 ## 1.8.1
 

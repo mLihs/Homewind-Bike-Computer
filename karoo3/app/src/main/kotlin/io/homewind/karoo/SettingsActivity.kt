@@ -327,7 +327,7 @@ class SettingsActivity : Activity() {
         // Badge as on the start tiles; the how-to goes in the muted line below.
         val companion = !Prefs.lightMode(this).value
         val (label, color, detail) = if (companion && !viaHomewind) {
-            Triple("Off", ViewKit.BADGE_GREY, "Connect a Homewind first.")
+            Triple("Off", ViewKit.BADGE_GREY, "Connect a Homewind first, or use Homewind Karoo mode to shift and steer without one.")
         } else if (viaHomewind) when {
             // Companion: Homewind is the controller, the Karoo sends to it.
             s.kind == RideState.Kind.OFF && !Prefs.virtualShifting(this).value -> Triple("Off", ViewKit.BADGE_GREY, "")
