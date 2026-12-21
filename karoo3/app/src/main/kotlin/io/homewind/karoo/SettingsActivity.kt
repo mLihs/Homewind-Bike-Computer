@@ -1,6 +1,9 @@
 package io.homewind.karoo
 
 import android.app.Activity
+import android.graphics.drawable.ColorDrawable
+import android.view.Window
+import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -14,8 +17,6 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
@@ -36,7 +37,7 @@ import kotlin.math.roundToInt
 
 /**
  * Start screen "Homewind": two tiles, one per mode, each with a status badge. A tap opens the
- * mode's page; the mode in use is framed green and changes only with "Use this mode" on a page.
+ * mode's page; the mode in use is framed green. A tap on the other tile asks "Use <mode>?" (popup).
  * Below: Virtual Ride Control (Virtual Shifting, ride app, Steering) on a grey card, then Diagnosis & Demo.
  * Plain views, no extra UI libraries.
  */
@@ -50,6 +51,7 @@ class SettingsActivity : Activity() {
     private lateinit var shiftDetail: TextView
     private lateinit var zwiftHint: TextView
     private lateinit var rideApps: LinearLayout
+    private lateinit var rideAppRow: LinearLayout
     private var steerBody: View? = null
     private lateinit var ride: LinearLayout
     private lateinit var rideBody: LinearLayout
@@ -115,10 +117,12 @@ class SettingsActivity : Activity() {
         // Ride app, Homewind Karoo only: which app the Karoo's own server serves (in Companion mode
         // the app is set on Homewind). Zwift: how it shows up and the steps after every Zwift start.
         zwiftHint = kit.text("", 13f, color = MUTED).apply { text = zwiftSteps() }
+        rideAppRow = kit.column()
+        drawRideApp()
         rideApps = kit.column().apply {
             addView(kit.divider(), kit.dividerBlock(12, 10))
-            addView(kit.text("Ride app", 13f, bold = true, color = MUTED))
-            addView(rideAppChoice())
+            addView(kit.sectionLabel("Ride app"))
+            addView(rideAppRow, kit.block(6))
             addView(zwiftHint, kit.block(2))
         }
         rideBody.addView(rideApps)
@@ -187,24 +191,17 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun rideAppChoice() = RadioGroup(this).apply {
-        orientation = RadioGroup.VERTICAL
-        val options = listOf(
-            Prefs.RideApp.OBC to "MyWhoosh (OpenBikeControl)",
-            Prefs.RideApp.ZWIFT to "Zwift",
+    /** MyWhoosh | Zwift as one row of two (Homewind Karoo mode only); redrawn on a pick. */
+    private fun drawRideApp() {
+        rideAppRow.removeAllViews()
+        val apps = listOf(Prefs.RideApp.OBC, Prefs.RideApp.ZWIFT)
+        rideAppRow.addView(
+            kit.segments(listOf("MyWhoosh", "Zwift"), apps.indexOf(Prefs.rideApp(this).value)) { i ->
+                Prefs.setRideApp(this, apps[i])
+                drawRideApp()
+                showShiftStatus()
+            },
         )
-        val current = Prefs.rideApp(this@SettingsActivity).value
-        for ((app, label) in options) {
-            addView(RadioButton(this@SettingsActivity).apply {
-                id = View.generateViewId()
-                text = label
-                textSize = 16f
-                setTextColor(Color.WHITE)
-                minHeight = kit.dp(44)
-                isChecked = app == current
-                setOnCheckedChangeListener { _, on -> if (on) Prefs.setRideApp(this@SettingsActivity, app) }
-            })
-        }
     }
 
     private fun switch(label: String, checked: Boolean, small: Boolean = false, onChange: (Boolean) -> Unit) = Switch(this).apply {
@@ -245,8 +242,13 @@ class SettingsActivity : Activity() {
         (ride.parent as? ViewGroup)?.removeView(ride)
         // The tile in use is not a card of its own: one green frame goes around it and Virtual
         // Ride Control below it. The other tile is a plain card, with some space between the two.
-        val companionTile = kit.tile(ModePage.COMPANION, companionBadge(), inUse = !karoo, framed = karoo, icon = R.drawable.ic_homewind) { open(companionTile = true) }
-        val karooTile = kit.tile(ModePage.KAROO, karooBadge(), inUse = karoo, framed = !karoo, icon = R.drawable.ic_karoo) { open(companionTile = false) }
+        // A tap on the tile in use opens its page; a tap on the other tile asks first (popup).
+        val companionTile = kit.tile(ModePage.COMPANION, companionBadge(), inUse = !karoo, framed = karoo, icon = R.drawable.ic_homewind) {
+            if (karoo) askUse(companionTile = true) else open(companionTile = true)
+        }
+        val karooTile = kit.tile(ModePage.KAROO, karooBadge(), inUse = karoo, framed = !karoo, icon = R.drawable.ic_karoo) {
+            if (karoo) open(companionTile = false) else askUse(companionTile = false)
+        }
         tiles.addView(if (karoo) companionTile else withRide(companionTile), kit.block(8))
         tiles.addView(if (karoo) withRide(karooTile) else karooTile, kit.block(14))
         deviceDiagnosis.visibility = if (karoo) View.GONE else View.VISIBLE
@@ -264,7 +266,65 @@ class SettingsActivity : Activity() {
         addView(ride)
     }
 
-    /** A tile only opens its page; the mode changes with "Use this mode" there. */
+    /**
+     * The tile of the mode that is not in use was tapped: "Use <mode>?" with what the switch does,
+     * then "Use this mode", "Open settings" (the page, without switching) or Cancel. Companion
+     * without a device: "Set up Homewind" comes first (no switch yet).
+     */
+    private fun askUse(companionTile: Boolean) {
+        val name = if (companionTile) ModePage.COMPANION else ModePage.KAROO
+        val needsSetup = companionTile && Prefs.host(this) == null
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val box = kit.column().apply {
+            background = kit.rounded(ViewKit.CONTROL, 12)
+            setPadding(kit.dp(16), kit.dp(14), kit.dp(16), kit.dp(10))
+        }
+        box.addView(kit.title(if (needsSetup) "Set up $name?" else "Use $name?"))
+        box.addView(
+            kit.text(
+                when {
+                    needsSetup -> "No Homewind device is set up yet. Connect one first; Homewind Karoo stays in use until you switch."
+                    companionTile -> "${ModePage.KAROO} is in use now. Its fans are switched off at once; the Homewind device controls the fans then."
+                    else -> "${ModePage.COMPANION} is in use now. This Karoo then controls the fans itself; the connection to the device ends."
+                },
+                15f,
+            ),
+            kit.block(6),
+        )
+        if (!needsSetup) box.addView(kit.warn("Only one controls the fans. If both drive the same fans, remove them in one place."), kit.block(6))
+        if (needsSetup) {
+            box.addView(kit.button("Set up Homewind", primary = true) { dialog.dismiss(); open(companionTile = true) }, kit.block(12))
+        } else {
+            box.addView(
+                kit.button("Use this mode", primary = true) {
+                    Modes.use(this, karoo = !companionTile)
+                    dialog.dismiss()
+                    showTiles()
+                    showShiftStatus()
+                },
+                kit.block(12),
+            )
+            box.addView(kit.button("Open settings") { dialog.dismiss(); open(companionTile) }, kit.block(8))
+        }
+        box.addView(
+            kit.text("Cancel", 16f, color = MUTED).apply {
+                gravity = Gravity.CENTER
+                minHeight = kit.dp(48)
+                isClickable = true
+                setOnClickListener { dialog.dismiss() }
+            },
+            kit.block(4),
+        )
+        dialog.setContentView(box)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(resources.displayMetrics.widthPixels - kit.dp(24), ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        dialog.show()
+    }
+
+    /** Opens a mode's page (or Connect Homewind while no device is saved). */
     private fun open(companionTile: Boolean) {
         when (SettingsRules.tileOpens(companionTile, deviceSetUp = Prefs.host(this) != null)) {
             SettingsRules.Page.KAROO -> startActivity(Intent(this, KarooActivity::class.java))

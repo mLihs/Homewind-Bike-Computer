@@ -123,7 +123,7 @@ class ViewKit(private val context: Context) {
                 TextView(context).apply {
                     text = label
                     textSize = if (labels.size > 3) 15f else 16f
-                    setTextColor(Color.WHITE)
+                    setTextColor(if (i == selected) Color.BLACK else Color.WHITE)
                     setTypeface(typeface, Typeface.BOLD)
                     gravity = Gravity.CENTER
                     background = rounded(if (i == selected) GREEN else CONTROL)
@@ -151,12 +151,15 @@ class ViewKit(private val context: Context) {
     }
 
     /** A card that opens something: title, value line, "›" on the right. [dot]: a status dot before the title. */
-    fun card(title: String, detail: String, detailColor: Int = MUTED, dot: Int? = null, onClick: (() -> Unit)?) = LinearLayout(context).apply {
+    fun card(title: String, detail: String, detailColor: Int = MUTED, dot: Int? = null, plain: Boolean = false, onClick: (() -> Unit)?) = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = rounded(CONTROL)
-        setPadding(dp(12), dp(8), dp(12), dp(8))
-        minimumHeight = dp(60)
+        // plain: a row inside a section card (no background of its own).
+        if (plain) setPadding(0, dp(4), 0, dp(4)) else {
+            background = rounded(CONTROL)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        minimumHeight = dp(if (plain) 52 else 60)
         if (dot != null) {
             addView(
                 View(context).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(dot) } },
@@ -218,6 +221,71 @@ class ViewKit(private val context: Context) {
         addView(text("›", 24f, bold = true, color = MUTED)) // opens the mode's page
         isClickable = true
         setOnClickListener { onClick() }
+    }
+
+    /** Small caps label at the top of a section card. */
+    fun sectionLabel(value: String) = text(value.uppercase(), 12f, bold = true, color = MUTED).apply { letterSpacing = 0.08f }
+
+    /** [sectionLabel] with one ⓘ for the whole card; the row opens [info]. Without [info]: the label alone. */
+    fun cardHeader(label: String, info: Info?): View {
+        if (info == null) return sectionLabel(label)
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(40)
+            addView(sectionLabel(label), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(
+                TextView(context).apply {
+                    text = "i"
+                    textSize = 15f
+                    setTextColor(MUTED)
+                    setTypeface(Typeface.SERIF, Typeface.BOLD_ITALIC)
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.TRANSPARENT)
+                        setStroke(dp(2), MUTED)
+                    }
+                },
+                LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginStart = dp(8) },
+            )
+            isClickable = true
+            contentDescription = "$label, info"
+            setOnClickListener { info.show(context) }
+        }
+    }
+
+    /** Status line of a page: coloured dot, text, and "In use" at the right for the mode in use. */
+    fun statusLine(value: String, color: Int, inUse: Boolean) = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(
+            View(context).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) } },
+            LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(8) },
+        )
+        addView(text(value, 15f, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        if (inUse) addView(text("In use", 13f, bold = true, color = GREEN))
+    }
+
+    /** Half-width value tile ("Heart rate · bpm" / "120–175"); two of them go in [pair]. */
+    fun halfTile(label: String, value: String, valueColor: Int = Color.WHITE, onClick: (() -> Unit)?) = column().apply {
+        background = rounded(CONTROL)
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+        minimumHeight = dp(60)
+        addView(text(label, 13f, color = MUTED).apply { setPadding(0, 0, 0, 0); maxLines = 1 })
+        addView(text(value, 16f, bold = true, color = valueColor).apply { setPadding(0, 0, 0, 0); maxLines = 1 })
+        if (onClick != null) {
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+    }
+
+    /** Two views side by side, equal widths. */
+    fun pair(left: View, right: View) = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        addView(left, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(right, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
     }
 
     /** A thin line between the parts of a card; [top] / [bottom] dp around it. */

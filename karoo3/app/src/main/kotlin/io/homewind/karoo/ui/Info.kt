@@ -31,7 +31,7 @@ class Info(val title: String, val paragraphs: List<String>) {
             listOf(
                 "Homewind Companion: a Homewind device on your Wi-Fi controls the fans. The Karoo shows and changes its settings.",
                 "Homewind Karoo: this Karoo controls your Xiaomi or Dyson fans itself, from the sensors paired on the Karoo. No device needed.",
-                "Tap a tile for its settings. The framed one controls your fans; you switch with \"Use this mode\" on the other tile's page.",
+                "The framed tile is the mode in use; tap it for its settings. Tap the other tile to switch: it asks first, and \"Open settings\" there opens its page without switching.",
                 TWO_CONTROLLERS,
                 "More about Homewind, setup and help: homewind.io",
             ),
@@ -129,7 +129,7 @@ class Info(val title: String, val paragraphs: List<String>) {
             listOf(
                 "Changes made here go to the device at once. Its web UI and touch display show them too.",
                 "Karoo and device must be on the same Wi-Fi. $WIFI",
-                "While Homewind Karoo is in use, the device's settings are shown only: \"Use this mode\" comes first.",
+                "While Homewind Karoo is in use, the device's settings are shown only: switch the mode on the start screen first.",
                 TWO_CONTROLLERS,
             ),
         )
