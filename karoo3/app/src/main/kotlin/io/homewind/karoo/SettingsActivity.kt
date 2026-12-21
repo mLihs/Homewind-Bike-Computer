@@ -49,7 +49,8 @@ class SettingsActivity : Activity() {
     private lateinit var shiftStatus: TextView
     private lateinit var shiftDetail: TextView
     private lateinit var zwiftHint: TextView
-    private lateinit var rideApps: RadioGroup
+    private lateinit var rideApps: LinearLayout
+    private var steerBody: View? = null
     private lateinit var ride: LinearLayout
     private lateinit var rideBody: LinearLayout
     private var steerStatus: TextView? = null
@@ -79,47 +80,70 @@ class SettingsActivity : Activity() {
 
         // Virtual Ride Control: part of the tile of the mode in use (showTiles puts it there).
         // Homewind Karoo: the Karoo's own OBC / Zwift server; Companion: through Homewind.
-        ride = kit.column().apply { setPadding(kit.dp(14), kit.dp(4), kit.dp(14), kit.dp(12)) }
+        // Layout: header with the main switch; when on: status, ride app (Karoo mode), Steering,
+        // Control without recording, each part under a thin divider.
+        ride = kit.column().apply { setPadding(kit.dp(14), 0, kit.dp(14), kit.dp(12)) }
+        ride.addView(kit.divider(), kit.dividerBlock(0, 4))
         ride.addView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(kit.infoRow("Virtual Ride Control", Info.RIDE_CONTROL, top = 0), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(kit.infoRow("Virtual Ride Control", Info.RIDE_CONTROL, size = 17f, top = 0), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 // The one main switch (Prefs.virtualShifting): shifting and, with Steering, steering.
-                addView(Switch(this@SettingsActivity).apply {
-                    isChecked = Prefs.virtualShifting(this@SettingsActivity).value
-                    setOnCheckedChangeListener { _, on ->
-                        Prefs.setVirtualShifting(this@SettingsActivity, on)
-                        rideBody.visibility = if (on) View.VISIBLE else View.GONE
-                    }
-                })
+                addView(
+                    Switch(this@SettingsActivity).apply {
+                        isChecked = Prefs.virtualShifting(this@SettingsActivity).value
+                        setOnCheckedChangeListener { _, on ->
+                            Prefs.setVirtualShifting(this@SettingsActivity, on)
+                            rideBody.visibility = if (on) View.VISIBLE else View.GONE
+                        }
+                    },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = kit.dp(12) },
+                )
             },
         )
         rideBody = kit.column()
         rideBody.visibility = if (Prefs.virtualShifting(this).value) View.VISIBLE else View.GONE
         ride.addView(rideBody)
+
+        // Status: badge, below it what to do.
         shiftStatus = kit.badge()
-        rideBody.addView(shiftStatus, kit.badgeBlock(4))
+        rideBody.addView(shiftStatus, kit.badgeBlock(2))
         shiftDetail = kit.text("", 13f, color = MUTED)
         rideBody.addView(shiftDetail, kit.block(4))
-        // Homewind Karoo only: which app the Karoo's own server serves (in Companion mode the app
-        // is set on Homewind).
-        rideApps = rideAppChoice()
-        rideBody.addView(rideApps, kit.block(4))
-        // Zwift: how it shows up and the steps after every Zwift start (shown while Zwift is chosen).
+
+        // Ride app, Homewind Karoo only: which app the Karoo's own server serves (in Companion mode
+        // the app is set on Homewind). Zwift: how it shows up and the steps after every Zwift start.
         zwiftHint = kit.text("", 13f, color = MUTED).apply { text = zwiftSteps() }
-        rideBody.addView(zwiftHint, kit.block(2))
+        rideApps = kit.column().apply {
+            addView(kit.divider(), kit.dividerBlock(12, 10))
+            addView(kit.text("Ride app", 13f, bold = true, color = MUTED))
+            addView(rideAppChoice())
+            addView(zwiftHint, kit.block(2))
+        }
+        rideBody.addView(rideApps)
+
         // Steering with the Karoo: bar angle → steering in the connected app.
         if (SteerRuntime.available(this)) {
-            rideBody.addView(switch("Steering", Prefs.steering(this).value) { Prefs.setSteering(this, it) }, kit.block(8))
+            rideBody.addView(kit.divider(), kit.dividerBlock(12, 4))
+            rideBody.addView(switch("Steering", Prefs.steering(this).value) {
+                Prefs.setSteering(this, it)
+                showSteerStatus()
+            })
             steerStatus = kit.badge()
-            rideBody.addView(steerStatus, kit.badgeBlock(4))
-            rideBody.addView(kit.button("Set straight") { SteerRuntime.setStraight() }, kit.block(6))
+            steerBody = kit.column().apply {
+                addView(steerStatus, kit.badgeBlock(0))
+                addView(kit.button("Set straight") { SteerRuntime.setStraight() }, kit.block(10))
+            }
+            rideBody.addView(steerBody)
         }
+
         // Off (default): only during a recorded ride. On: also without recording (ride app records).
-        rideBody.addView(switch("Control without recording (indoor)", Prefs.controlWithoutRecording(this).value, small = true) {
+        rideBody.addView(kit.divider(), kit.dividerBlock(12, 4))
+        rideBody.addView(switch("Control without recording", Prefs.controlWithoutRecording(this).value) {
             Prefs.setControlWithoutRecording(this, it)
-        }, kit.block(4))
+        })
+        rideBody.addView(kit.hint("For indoor rides that MyWhoosh or Zwift records. Off: only during a ride recorded on the Karoo."))
 
         // Diagnosis & Demo stay low on the page.
         root.addView(kit.infoRow("Diagnosis & Demo", Info.DIAGNOSIS))
@@ -159,7 +183,7 @@ class SettingsActivity : Activity() {
     private fun rideAppChoice() = RadioGroup(this).apply {
         orientation = RadioGroup.VERTICAL
         val options = listOf(
-            Prefs.RideApp.OBC to "MyWhoosh and other OpenBikeControl apps",
+            Prefs.RideApp.OBC to "MyWhoosh (OpenBikeControl)",
             Prefs.RideApp.ZWIFT to "Zwift",
         )
         val current = Prefs.rideApp(this@SettingsActivity).value
@@ -169,7 +193,7 @@ class SettingsActivity : Activity() {
                 text = label
                 textSize = 16f
                 setTextColor(Color.WHITE)
-                minHeight = kit.dp(48)
+                minHeight = kit.dp(44)
                 isChecked = app == current
                 setOnCheckedChangeListener { _, on -> if (on) Prefs.setRideApp(this@SettingsActivity, app) }
             })
@@ -178,9 +202,9 @@ class SettingsActivity : Activity() {
 
     private fun switch(label: String, checked: Boolean, small: Boolean = false, onChange: (Boolean) -> Unit) = Switch(this).apply {
         text = label
-        textSize = if (small) 14f else 17f
+        textSize = if (small) 14f else 16f
         setTextColor(if (small) ViewKit.MUTED else Color.WHITE)
-        minHeight = kit.dp(56)
+        minHeight = kit.dp(48)
         isChecked = checked
         setOnCheckedChangeListener { _, on -> onChange(on) }
     }
@@ -212,21 +236,23 @@ class SettingsActivity : Activity() {
         tilesShown = key
         tiles.removeAllViews()
         (ride.parent as? ViewGroup)?.removeView(ride)
-        val companionTile = kit.tile(ModePage.COMPANION, "", companionBadge(), !karoo) { open(companionTile = true) }
-        val karooTile = kit.tile(ModePage.KAROO, "", karooBadge(), karoo) { open(companionTile = false) }
-        // The tile in use carries Virtual Ride Control below it, inside one green frame.
-        tiles.addView(if (karoo) companionTile else withRide(companionTile), kit.block(6))
-        tiles.addView(if (karoo) withRide(karooTile) else karooTile, kit.block(8))
+        // The tile in use is not a card of its own: one green frame goes around it and Virtual
+        // Ride Control below it. The other tile is a plain card, with some space between the two.
+        val companionTile = kit.tile(ModePage.COMPANION, companionBadge(), inUse = !karoo, framed = karoo) { open(companionTile = true) }
+        val karooTile = kit.tile(ModePage.KAROO, karooBadge(), inUse = karoo, framed = !karoo) { open(companionTile = false) }
+        tiles.addView(if (karoo) companionTile else withRide(companionTile), kit.block(8))
+        tiles.addView(if (karoo) withRide(karooTile) else karooTile, kit.block(14))
         deviceDiagnosis.visibility = if (karoo) View.GONE else View.VISIBLE
     }
 
     /** [tile] (the mode in use) with the Virtual Ride Control part below it, one framed card. */
     private fun withRide(tile: View) = kit.column().apply {
         background = GradientDrawable().apply {
-            setColor(ViewKit.SECTION)
+            setColor(ViewKit.CONTROL)
             cornerRadius = kit.dp(10).toFloat()
             setStroke(kit.dp(3), ViewKit.GREEN)
         }
+        setPadding(kit.dp(3), kit.dp(3), kit.dp(3), kit.dp(3)) // inside the stroke
         addView(tile)
         addView(ride)
     }
@@ -397,15 +423,16 @@ class SettingsActivity : Activity() {
 
     private fun showSteerStatus() {
         val view = steerStatus ?: return
+        // Status and "Set straight" only while Steering is on.
+        steerBody?.visibility = if (Prefs.steering(this).value) View.VISIBLE else View.GONE
         val st = SteerRuntime.status.value
         val (label, color) = when {
-            !Prefs.steering(this).value -> "Steering off" to ViewKit.BADGE_GREY
-            !Prefs.virtualShifting(this).value -> "Steering needs Virtual Shifting" to ORANGE
-            !st.running -> "Steering waits for a connected app" to ViewKit.BADGE_GREY
+            !Prefs.steering(this).value -> "Off" to ViewKit.BADGE_GREY
+            !st.running -> "Waits for a connected app" to ViewKit.BADGE_GREY
             else -> {
                 val a = st.angle.roundToInt()
                 val key = when (st.dir) { SteerDir.LEFT -> "  ◀ LEFT"; SteerDir.RIGHT -> "  RIGHT ▶"; SteerDir.NONE -> "" }
-                "Steering ${if (a > 0) "+" else ""}$a°$key" to GREEN
+                "${if (a > 0) "+" else ""}$a°$key" to GREEN
             }
         }
         kit.setBadge(view, label, color)

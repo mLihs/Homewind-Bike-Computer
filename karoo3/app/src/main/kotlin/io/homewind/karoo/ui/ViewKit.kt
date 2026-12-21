@@ -176,32 +176,38 @@ class ViewKit(private val context: Context) {
         }
     }
 
-    /** A big start tile: name and badge, what it is below; the mode in use is framed green. */
-    fun tile(title: String, detail: String, badge: Pair<String, Int>, inUse: Boolean, onClick: () -> Unit) = column().apply {
-        background = GradientDrawable().apply {
-            setColor(CONTROL)
-            cornerRadius = dp(10).toFloat()
-            if (inUse) setStroke(dp(3), GREEN)
-        }
-        setPadding(dp(14), dp(12), dp(14), dp(12))
-        minimumHeight = dp(76)
+    /**
+     * A big start tile: the name, below it the status badge and, for the mode in use, "In use".
+     * [framed] false: no own card (the caller frames it together with what hangs below it).
+     */
+    fun tile(title: String, status: Pair<String, Int>, inUse: Boolean, framed: Boolean = true, onClick: () -> Unit) = column().apply {
+        if (framed) background = rounded(CONTROL, 10)
+        setPadding(dp(14), dp(12), dp(14), dp(14))
+        addView(text(title, 19f, bold = true))
         addView(
             LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(text(title, 19f, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-                addView(
-                    text(badge.first, 13f, bold = true, color = Color.BLACK).apply {
-                        background = rounded(badge.second, 6)
-                        setPadding(dp(8), dp(3), dp(8), dp(3))
-                    },
-                )
+                addView(badge().also { setBadge(it, status.first, status.second) })
+                if (inUse) {
+                    addView(
+                        text("In use", 13f, bold = true, color = GREEN),
+                        LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(10) },
+                    )
+                }
             },
+            block(6),
         )
-        if (detail.isNotEmpty()) addView(text(detail, 13f, color = MUTED))
-        if (inUse) addView(text("In use", 13f, bold = true, color = GREEN))
         isClickable = true
         setOnClickListener { onClick() }
+    }
+
+    /** A thin line between the parts of a card; [top] / [bottom] dp around it. */
+    fun divider() = View(context).apply { setBackgroundColor(DIVIDER) }
+
+    fun dividerBlock(top: Int, bottom: Int = 0) = LinearLayout.LayoutParams(MATCH_PARENT, dp(1)).apply {
+        topMargin = dp(top)
+        bottomMargin = dp(bottom)
     }
 
     /** Status badge as on the start tiles: black text on a small coloured label, as wide as its text. */
@@ -232,6 +238,7 @@ class ViewKit(private val context: Context) {
         const val CONTROL = 0xFF1E1E2A.toInt()
         const val SECTION = 0xFF16161A.toInt() // section card, a little lighter than the black page
         const val MUTED = 0xB3FFFFFF.toInt()
+        const val DIVIDER = 0x26FFFFFF
         const val BADGE_GREY = 0xFF9A9AA6.toInt()
         private const val DISABLED_ALPHA = 0.35f
     }
