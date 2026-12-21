@@ -108,7 +108,7 @@ class SettingsControls(
         box.addView(kit.warn("Shown only: Homewind Karoo is in use. Switch the mode on the start screen to change the device."), kit.block(6))
         val mode = v.mode.label + (if (v.runsAs != v.mode) " (runs as ${v.runsAs.label})" else "")
         box.addView(kit.pair(kit.halfTile("Mode", mode, onClick = null), kit.halfTile("Cooldown", v.cooldown?.let { FanModeRules.cooldownLabel(it) } ?: "–", onClick = null)), kit.block(10))
-        box.addView(kit.pair(kit.halfTile("Heart rate · bpm", hrText(v), onClick = null), kit.halfTile("FTP", v.ftp?.let { "$it W" } ?: "Not set", onClick = null)), kit.block(6))
+        box.addView(kit.pair(kit.halfTile("HR · bpm", hrText(v), onClick = null), kit.halfTile("FTP", v.ftp?.let { "$it W" } ?: "Not set", onClick = null)), kit.block(6))
     }
 
     private fun message() {
@@ -155,7 +155,7 @@ class SettingsControls(
         // Heart rate and FTP side by side; each opens its setup.
         box.addView(
             kit.pair(
-                kit.halfTile("Heart rate · bpm", hrText(v)) { open(Panel.HR) },
+                kit.halfTile("HR · bpm", hrText(v)) { open(Panel.HR) },
                 kit.halfTile("FTP", v.ftp?.let { "$it W" } ?: "Not set", valueColor = if (v.ftp == null) ViewKit.ORANGE else Color.WHITE) { open(Panel.FTP) },
             ),
             kit.block(12),

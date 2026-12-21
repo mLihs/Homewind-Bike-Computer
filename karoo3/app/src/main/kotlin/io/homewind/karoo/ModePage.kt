@@ -24,7 +24,8 @@ import io.homewind.karoo.ui.ViewKit
  * (a Homewind device does). A plain settings page, same build for both (layout 2026-12-21): title
  * and status line ("In use" for the mode in use; the mode is chosen on the start screen), then
  * section cards. Karoo: Fans (ON / OFF, the fans, "Setup fans"), Fan control ([SettingsControls]),
- * Sensors. Companion: Fan control, Homewind device (web interface QR, "Change device").
+ * Sensors. Companion: Homewind device first (state, "In use", web interface QR, "Change device";
+ * no status line, the card says it), then Fan control.
  *
  * Without [full] it is the compact screen the settings field opens in a ride.
  */
@@ -165,7 +166,8 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         head.removeAllViews()
         // The mode is chosen on the start screen (popup on the other tile); this page only shows it.
         head.addView(kit.infoRow(title, if (!full) null else if (karoo) Info.KAROO else Info.COMPANION, size = 20f, top = 0))
-        head.addView(kit.statusLine(status.first, kit.color(status.second), inUse = use))
+        // Companion: the device card right below says the same (state, "In use"), so no status line.
+        if (karoo) head.addView(kit.statusLine(status.first, kit.color(status.second), inUse = use))
         if (karoo && status.first == "No HR") head.addView(kit.hint("Check that the sensor is on in your ride profile."))
         if (demo) head.addView(kit.banner("DEMO MODE ON · fields show a simulated ride"), kit.block(4))
     }
@@ -233,31 +235,52 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         }
     }
 
-    /** Companion page: the device, its web interface (QR code) and "Change device". */
+    /**
+     * Companion page, first card: the device with its state and "In use", its web interface (QR
+     * code) and "Change device". Takes the place of a status line (same information).
+     */
     private fun device() {
         val p = port as CompanionPort
         val host = Prefs.host(activity)
         val name = Prefs.name(activity)
-        val key = listOf(host, name, p.reachable, p.problem)
-        if (key == footShown) return
-        footShown = key
-        foot.removeAllViews()
+        val use = inUse()
+        val key = listOf(host, name, p.reachable, p.problem, use)
+        if (key == midShown) return
+        midShown = key
+        mid.removeAllViews()
         val card = kit.section()
-        foot.addView(card, kit.block(12))
+        mid.addView(card, kit.block(8))
         card.addView(kit.cardHeader("Homewind device", Info.DEVICE))
         if (host == null) {
             card.addView(kit.warn("No device set up yet."), kit.block(6))
             card.addView(kit.button("Set up Homewind", primary = true) { activity.startActivity(Intent(activity, ConnectActivity::class.java)) }, kit.block(10))
             return
         }
+        val checking = p.problem == "Checking…"
         card.addView(
-            kit.card(name ?: "Homewind", if (p.reachable) host else "$host · ${p.problem}", detailColor = if (p.reachable) ViewKit.MUTED else ViewKit.ORANGE, dot = if (p.reachable) ViewKit.GREEN else ViewKit.ORANGE, plain = true, onClick = null),
+            LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(
+                    kit.card(
+                        name ?: "Homewind",
+                        if (p.reachable) "Connected · $host" else "${p.problem} · $host",
+                        detailColor = if (p.reachable || checking) ViewKit.MUTED else ViewKit.ORANGE,
+                        dot = if (p.reachable) ViewKit.GREEN else if (checking) ViewKit.BADGE_GREY else ViewKit.ORANGE,
+                        plain = true,
+                        onClick = null,
+                    ),
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+                )
+                if (use) addView(kit.text("In use", 13f, bold = true, color = ViewKit.GREEN))
+            },
             kit.block(4),
         )
         card.addView(kit.divider(), kit.dividerBlock(0))
         // The QR code of the web interface opens full screen (was drawn on this page).
         card.addView(kit.card("Web interface", "Show the QR code", plain = true) { activity.startActivity(Intent(activity, QrActivity::class.java)) })
-        card.addView(kit.button("Change device") { activity.startActivity(Intent(activity, ConnectActivity::class.java)) }, kit.block(10))
+        card.addView(kit.divider(), kit.dividerBlock(0))
+        card.addView(kit.card("Change device", "Connect another Homewind", plain = true) { activity.startActivity(Intent(activity, ConnectActivity::class.java)) })
     }
 
     companion object {
