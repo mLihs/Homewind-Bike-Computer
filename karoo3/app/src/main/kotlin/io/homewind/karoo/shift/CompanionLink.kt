@@ -30,8 +30,8 @@ import kotlin.math.abs
  * - [start] / [stop]: polls `GET /api/v1/state` every second and publishes [probe] (whether the
  *   Homewind runs Virtual Ride Control). ShiftRuntime decides from it whether the Karoo's own
  *   server may run (never both as controller). Failed polls count only while the Karoo's Wi-Fi is
- *   up; a Homewind once seen stays [Probe.Feature] for [HOLD_MS] of failures (a short gap does not
- *   start a second controller), then it is [Probe.Unreachable].
+ *   up; a Homewind once seen stays [Probe.Feature] until [stop] (a silent Homewind never starts a
+ *   second controller), [Probe.Unreachable] only when it never answered since [start].
  * - [setSending] on (the Companion target is selected): keeps a session (session call, 2 s limit,
  *   Retry-After, back-off on refusals, no fight with another live companion) and sends over UDP:
  *   keep-alives at 4 Hz, the bar angle on change, shift / turn events 3 times with the same id.
@@ -49,7 +49,7 @@ class CompanionLink(
     sealed class Probe {
         /** No answer yet since [start]. */
         object Unknown : Probe()
-        /** Polls fail with Wi-Fi up (2 in a row before any answer, or [HOLD_MS] after one). */
+        /** Two polls in a row failed with Wi-Fi up and no answer since [start]. */
         object Unreachable : Probe()
         /** Firmware without Virtual Ride Control (no `rc` / `rc_sess`, or the session call answered 404). */
         object NoFeature : Probe()
@@ -198,7 +198,6 @@ class CompanionLink(
 
     private suspend fun pollLoop(g: Long) {
         var failures = 0
-        var lastOkAt = clock()
         var wifiUpAt = if (wifiUp.value) clock() - WIFI_SETTLE_MS else -1L
         while (currentCoroutineContext().isActive) {
             val h = host()
@@ -215,7 +214,6 @@ class CompanionLink(
                     if (g != gen) return
                     if (result != null && result.first == 200 && "v=" in result.second) {
                         failures = 0
-                        lastOkAt = now
                         lastPollOkAt = now
                         if (wifiUpAt < 0) wifiUpAt = now
                         reachable = true
@@ -237,8 +235,11 @@ class CompanionLink(
                         if (wifiUp.value && now - wifiUpAt >= WIFI_SETTLE_MS) {
                             failures++
                             val p = _probe.value
-                            val gone = (p == Probe.Unknown && failures >= 2) ||
-                                (p is Probe.Feature && now - lastOkAt >= HOLD_MS)
+                            // Once Homewind answered in this run it stays the controller: a silent
+                            // Homewind (measured 2026-12-21: up to ~25 s, its app lost at the same time)
+                            // comes back with the same session; a Karoo server meanwhile would be a
+                            // second controller. The route is decided afresh at the next start.
+                            val gone = p == Probe.Unknown && failures >= 2
                             if (gone) {
                                 log("companion: Homewind not reachable")
                                 _probe.value = Probe.Unreachable
@@ -246,7 +247,6 @@ class CompanionLink(
                         } else {
                             // Karoo Wi-Fi off: nothing is known about Homewind, no decision either way.
                             failures = 0
-                            lastOkAt = now
                         }
                     }
                 }
@@ -280,7 +280,7 @@ class CompanionLink(
             }
             if (info == null || !reachable) {
                 // Old firmware, or Homewind silent: nothing goes out until it answers again.
-                if (info == null && token != null) dropToken("no feature")
+                if (info == null && token != null && _probe.value == Probe.NoFeature) dropToken("no feature")
                 if (_connected.value) log("companion: Homewind silent, sending paused")
                 _connected.value = false
                 return
@@ -430,8 +430,6 @@ class CompanionLink(
 
     private companion object {
         const val TICK_MS = 25L
-        /** A Homewind once seen counts as controller this long while polls fail (Karoo Wi-Fi up). */
-        const val HOLD_MS = 20_000L
         /** Failed polls this long after the last answer keep a session connected (and sending). */
         const val CONNECTED_GRACE_MS = 6_000L
         /** Failed polls count only once the Karoo's Wi-Fi has been up this long. */
