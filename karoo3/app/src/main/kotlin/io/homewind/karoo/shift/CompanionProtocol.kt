@@ -29,10 +29,14 @@ object CompanionProtocol {
 
     /** Keep-alive when nothing else went out for this long (4 Hz). */
     const val KEEP_ALIVE_MS = 250L
-    /** Steer packet when the angle moved by this much (0.1 degree units: 0.5 degree) ... */
-    const val STEER_STEP_TENTHS = 5
-    /** ... at most this often (20 Hz). */
-    const val STEER_MIN_GAP_MS = 50L
+    /**
+     * Steer packet when the angle moved by this much (0.1 degree units: 1 degree) ... The hand-over
+     * allows 0.5 degree up to 20 Hz; Homewind smooths about 100 ms and receives in 100-300 ms bursts
+     * while BLE runs, so more only loads its Wi-Fi (maintainer 2026-12-21).
+     */
+    const val STEER_STEP_TENTHS = 10
+    /** ... at most this often (10 Hz). */
+    const val STEER_MIN_GAP_MS = 100L
 
     /** State poll while the channel runs (the reference sender polls every second). */
     const val POLL_MS = 1_000L
