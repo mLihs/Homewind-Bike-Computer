@@ -69,7 +69,7 @@ object Prefs {
     private var shifting: MutableStateFlow<Boolean>? = null
     private var shiftLog: MutableStateFlow<Boolean>? = null
 
-    /** Switch "Virtual Shifting (direct)", default off; process-wide, so the running service reacts. */
+    /** Main switch "Virtual Ride Control" (in the tile of the mode in use), default off; process-wide, so the running service reacts. */
     fun virtualShifting(context: Context): StateFlow<Boolean> = shiftingFlow(context).asStateFlow()
 
     fun setVirtualShifting(context: Context, on: Boolean) {

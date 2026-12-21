@@ -12,7 +12,7 @@ Karoo 3 only. Karoo and Homewind must be in the same Wi-Fi. Install, requirement
 
 New in 1.2.0, works without a Homewind. The Karoo itself announces an OpenBikeControl controller on the Wi-Fi, so MyWhoosh and other OpenBikeControl apps shift gears from AXS bonus buttons, Blips or the "Virtual Shifting" field (+/−). Plain shift paddles cannot trigger it.
 
-1. Settings: turn on **Virtual Shifting (direct)** (default off).
+1. Homewind Karoo mode in use; in its tile turn on **Virtual Ride Control** (default off).
 2. Open the ride app, turn Wi-Fi on, then in MyWhoosh enable OpenBikeControl and accept **Homewind Karoo**.
 3. Map **Shift Up** / **Shift Down** to bonus buttons, or put the **Virtual Shifting** field on a page.
 
@@ -61,7 +61,7 @@ Up to 1.7.4 the key was held from 10° until the bar was back under 7°. Switch 
 
 Virtual Shifting and steering also work with Zwift, over Wi-Fi (WFTNP, the network path of the
 ride control library's `ZwiftTarget`). One ride app at a time: Homewind settings → below
-"Virtual Shifting (direct)": "MyWhoosh and other OpenBikeControl apps" or "Zwift". A change
+"Virtual Ride Control" (Homewind Karoo mode): "MyWhoosh and other OpenBikeControl apps" or "Zwift". A change
 stops the old one (keys released) and starts the new one.
 
 - The Karoo announces itself as **"Homewind Karoo XXXX"** (`_wahoo-fitness-tnp._tcp`, port 36866,
@@ -92,7 +92,7 @@ With a Homewind that runs **Virtual Ride Control** (firmware with the `rc*` keys
 
 Names since 2026-12-13: **Homewind Companion** is the mode with a Homewind device (ESP32) on your Wi-Fi; **Homewind Karoo** is the mode in which this Karoo controls the fans itself (before: "Homewind" and "Homewind Light"). Identifiers in the app did not change, so installs and ride pages keep their fields.
 
-The start screen **Homewind** has one tile per mode, each with a status badge (Companion: Connected / Not reachable / Wi-Fi off / Not set up; Karoo: Controlling fans / Ready / No fans set up). The mode in use is framed green. **A tap on a tile only opens its page.** The page of the mode that is not in use has **Use this mode** at the top; that is the only way to switch (never both; leaving Homewind Karoo switches its fans off at once). Below the tiles: the section **Virtual Ride Control** on a light grey card (Virtual Shifting, ride app, Control without recording, Steering; both modes), then **Diagnosis & Demo**.
+The start screen **Homewind** has one tile per mode, each with a status badge (Companion: Connected / Not reachable / Wi-Fi off / Not set up; Karoo: Controlling fans / Ready / No fans set up). The mode in use is framed green. **A tap on a tile only opens its page.** The page of the mode that is not in use has **Use this mode** at the top; that is the only way to switch (never both; leaving Homewind Karoo switches its fans off at once). **Virtual Ride Control** is part of the tile in use (1.9.0): below that tile, in the same green frame, one main switch (Prefs.virtualShifting: shifting and, with Steering on, steering), then the status badge, the ride app choice (Homewind Karoo only; in Companion Homewind's protocol counts and the status says which), Steering with Set straight, and Control without recording (indoor). The other tile shows no Virtual Ride Control. Below the tiles: **Diagnosis & Demo**.
 
 **Texts on the Karoo (since 2026-12-13).** The pages show values, status lines, why something is disabled, and errors; one line each. Explanations are in info overlays: tap a heading with the ⓘ at its right (Homewind, Virtual Ride Control, Diagnosis & Demo, the page titles Homewind Karoo and Homewind Companion, Mode, Cooldown, Setup HR, Setup FTP, Sensors, Homewind Device, Connect Homewind, Fan Setup). Warnings with consequences come as a confirm at the moment of the action: **Use this mode** (the other mode's fans go off; two controllers fight over the same fans) and the brand switch in Fan Setup (deletes the other brand's fans). The ride page behind the field **Homewind settings** has no explanations at all.
 

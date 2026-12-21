@@ -10,6 +10,9 @@ import android.text.style.StyleSpan
 import android.text.style.ForegroundColorSpan
 import android.graphics.Typeface
 import android.view.View
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
@@ -47,6 +50,8 @@ class SettingsActivity : Activity() {
     private lateinit var shiftDetail: TextView
     private lateinit var zwiftHint: TextView
     private lateinit var rideApps: RadioGroup
+    private lateinit var ride: LinearLayout
+    private lateinit var rideBody: LinearLayout
     private var steerStatus: TextView? = null
     private lateinit var demoBanner: TextView
     private var liveTestRunning = false
@@ -72,34 +77,49 @@ class SettingsActivity : Activity() {
         tiles = kit.column()
         root.addView(tiles)
 
-        // Virtual Ride Control (both modes): its own section on a light grey card.
-        val ride = kit.section()
-        root.addView(ride, kit.block(16))
-        ride.addView(kit.infoRow("Virtual Ride Control", Info.RIDE_CONTROL, top = 0))
-        ride.addView(switch("Virtual Shifting (direct)", Prefs.virtualShifting(this).value) { Prefs.setVirtualShifting(this, it) }, kit.block(4))
-        // Which app the Karoo shifts and steers in: OpenBikeControl apps (MyWhoosh ...) or Zwift.
-        // The ride app choice is for the Karoo's own server (Homewind Karoo mode); in Companion mode
-        // the app is set on Homewind.
+        // Virtual Ride Control: part of the tile of the mode in use (showTiles puts it there).
+        // Homewind Karoo: the Karoo's own OBC / Zwift server; Companion: through Homewind.
+        ride = kit.column().apply { setPadding(kit.dp(14), kit.dp(4), kit.dp(14), kit.dp(12)) }
+        ride.addView(
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(kit.infoRow("Virtual Ride Control", Info.RIDE_CONTROL, top = 0), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                // The one main switch (Prefs.virtualShifting): shifting and, with Steering, steering.
+                addView(Switch(this@SettingsActivity).apply {
+                    isChecked = Prefs.virtualShifting(this@SettingsActivity).value
+                    setOnCheckedChangeListener { _, on ->
+                        Prefs.setVirtualShifting(this@SettingsActivity, on)
+                        rideBody.visibility = if (on) View.VISIBLE else View.GONE
+                    }
+                })
+            },
+        )
+        rideBody = kit.column()
+        rideBody.visibility = if (Prefs.virtualShifting(this).value) View.VISIBLE else View.GONE
+        ride.addView(rideBody)
+        shiftStatus = kit.badge()
+        rideBody.addView(shiftStatus, kit.badgeBlock(4))
+        shiftDetail = kit.text("", 13f, color = MUTED)
+        rideBody.addView(shiftDetail, kit.block(4))
+        // Homewind Karoo only: which app the Karoo's own server serves (in Companion mode the app
+        // is set on Homewind).
         rideApps = rideAppChoice()
-        ride.addView(rideApps, kit.block(4))
+        rideBody.addView(rideApps, kit.block(4))
         // Zwift: how it shows up and the steps after every Zwift start (shown while Zwift is chosen).
         zwiftHint = kit.text("", 13f, color = MUTED).apply { text = zwiftSteps() }
-        ride.addView(zwiftHint, kit.block(2))
+        rideBody.addView(zwiftHint, kit.block(2))
+        // Steering with the Karoo: bar angle → steering in the connected app.
+        if (SteerRuntime.available(this)) {
+            rideBody.addView(switch("Steering", Prefs.steering(this).value) { Prefs.setSteering(this, it) }, kit.block(8))
+            steerStatus = kit.badge()
+            rideBody.addView(steerStatus, kit.badgeBlock(4))
+            rideBody.addView(kit.button("Set straight") { SteerRuntime.setStraight() }, kit.block(6))
+        }
         // Off (default): only during a recorded ride. On: also without recording (ride app records).
-        ride.addView(switch("Control without recording (indoor)", Prefs.controlWithoutRecording(this).value, small = true) {
+        rideBody.addView(switch("Control without recording (indoor)", Prefs.controlWithoutRecording(this).value, small = true) {
             Prefs.setControlWithoutRecording(this, it)
         }, kit.block(4))
-        shiftStatus = kit.badge()
-        ride.addView(shiftStatus, kit.badgeBlock(10))
-        shiftDetail = kit.text("", 13f, color = MUTED)
-        ride.addView(shiftDetail, kit.block(4))
-        // Steering with the Karoo (beta): bar angle → steer keys in the connected app.
-        if (SteerRuntime.available(this)) {
-            ride.addView(switch("Steering with the Karoo", Prefs.steering(this).value) { Prefs.setSteering(this, it) }, kit.block(12))
-            steerStatus = kit.badge()
-            ride.addView(steerStatus, kit.badgeBlock(8))
-            ride.addView(kit.button("Set straight") { SteerRuntime.setStraight() }, kit.block(6))
-        }
 
         // Diagnosis & Demo stay low on the page.
         root.addView(kit.infoRow("Diagnosis & Demo", Info.DIAGNOSIS))
@@ -191,15 +211,24 @@ class SettingsActivity : Activity() {
         if (key == tilesShown) return
         tilesShown = key
         tiles.removeAllViews()
-        tiles.addView(
-            kit.tile(ModePage.COMPANION, "", companionBadge(), !karoo) { open(companionTile = true) },
-            kit.block(6),
-        )
-        tiles.addView(
-            kit.tile(ModePage.KAROO, "", karooBadge(), karoo) { open(companionTile = false) },
-            kit.block(8),
-        )
+        (ride.parent as? ViewGroup)?.removeView(ride)
+        val companionTile = kit.tile(ModePage.COMPANION, "", companionBadge(), !karoo) { open(companionTile = true) }
+        val karooTile = kit.tile(ModePage.KAROO, "", karooBadge(), karoo) { open(companionTile = false) }
+        // The tile in use carries Virtual Ride Control below it, inside one green frame.
+        tiles.addView(if (karoo) companionTile else withRide(companionTile), kit.block(6))
+        tiles.addView(if (karoo) withRide(karooTile) else karooTile, kit.block(8))
         deviceDiagnosis.visibility = if (karoo) View.GONE else View.VISIBLE
+    }
+
+    /** [tile] (the mode in use) with the Virtual Ride Control part below it, one framed card. */
+    private fun withRide(tile: View) = kit.column().apply {
+        background = GradientDrawable().apply {
+            setColor(ViewKit.SECTION)
+            cornerRadius = kit.dp(10).toFloat()
+            setStroke(kit.dp(3), ViewKit.GREEN)
+        }
+        addView(tile)
+        addView(ride)
     }
 
     /** A tile only opens its page; the mode changes with "Use this mode" there. */
@@ -324,6 +353,7 @@ class SettingsActivity : Activity() {
         val zwift = !viaHomewind && Prefs.rideApp(this).value == Prefs.RideApp.ZWIFT
         val info = if (viaHomewind) ShiftRuntime.companionInfo() else null
         val app = when (info?.proto) { "zwift" -> "Zwift"; "obc" -> "MyWhoosh"; else -> "the app" }
+        val runs = when (info?.proto) { "zwift" -> "Homewind runs Zwift."; "obc" -> "Homewind runs MyWhoosh (OpenBikeControl)."; else -> "Through Homewind." }
         // Badge as on the start tiles; the how-to goes in the muted line below.
         val companion = !Prefs.lightMode(this).value
         val (label, color, detail) = if (companion && !viaHomewind) {
@@ -338,10 +368,10 @@ class SettingsActivity : Activity() {
             s.kind == RideState.Kind.OFF -> Triple("Off", ViewKit.BADGE_GREY, "Through Homewind.")
             s.kind == RideState.Kind.NO_WIFI && info?.rc == CompanionProtocol.Rc.NOWIFI -> Triple("Homewind: no Wi-Fi", ORANGE, "Through Homewind.")
             s.kind == RideState.Kind.NO_WIFI -> Triple("Wi-Fi off", ORANGE, "Turn Wi-Fi on to connect.")
-            s.kind == RideState.Kind.APP -> Triple("Connected: ${s.text}", GREEN, "Through Homewind.")
+            s.kind == RideState.Kind.APP -> Triple("Connected: ${s.text}", GREEN, runs)
             s.kind == RideState.Kind.LOST -> Triple("Connection lost", ORANGE, "Reconnect $app to Homewind.")
             info == null || !info.sess -> Triple("Connecting to Homewind", ViewKit.BADGE_GREY, "Through Homewind.")
-            else -> Triple("Waiting for $app", ViewKit.BADGE_GREY, "Through Homewind: connect $app to Homewind.")
+            else -> Triple("Waiting for $app", ViewKit.BADGE_GREY, "$runs Connect $app to Homewind.")
         } else when (s.kind) {
             RideState.Kind.OFF -> Triple("Off", ViewKit.BADGE_GREY, "")
             RideState.Kind.NO_WIFI -> Triple("Wi-Fi off", ORANGE, "Turn Wi-Fi on to connect.")
