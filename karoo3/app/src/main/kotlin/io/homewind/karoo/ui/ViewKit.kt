@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.homewind.karoo.core.SettingsRules.Tone
@@ -180,24 +181,41 @@ class ViewKit(private val context: Context) {
      * A big start tile: the name, below it the status badge and, for the mode in use, "In use".
      * [framed] false: no own card (the caller frames it together with what hangs below it).
      */
-    fun tile(title: String, status: Pair<String, Int>, inUse: Boolean, framed: Boolean = true, onClick: () -> Unit) = column().apply {
+    fun tile(title: String, status: Pair<String, Int>, inUse: Boolean, framed: Boolean = true, icon: Int? = null, onClick: () -> Unit) = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
         if (framed) background = rounded(CONTROL, 10)
         setPadding(dp(14), dp(12), dp(14), dp(14))
-        addView(text(title, 19f, bold = true))
+        if (icon != null) {
+            addView(
+                ImageView(context).apply {
+                    setImageResource(icon)
+                    setColorFilter(if (inUse) GREEN else MUTED)
+                },
+                LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) },
+            )
+        }
         addView(
-            LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(badge().also { setBadge(it, status.first, status.second) })
-                if (inUse) {
-                    addView(
-                        text("In use", 13f, bold = true, color = GREEN),
-                        LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(10) },
-                    )
-                }
+            column().apply {
+                addView(text(title, 19f, bold = true))
+                addView(
+                    LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        addView(badge().also { setBadge(it, status.first, status.second) })
+                        if (inUse) {
+                            addView(
+                                text("In use", 13f, bold = true, color = GREEN),
+                                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(10) },
+                            )
+                        }
+                    },
+                    block(6),
+                )
             },
-            block(6),
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f),
         )
+        addView(text("›", 24f, bold = true, color = MUTED)) // opens the mode's page
         isClickable = true
         setOnClickListener { onClick() }
     }

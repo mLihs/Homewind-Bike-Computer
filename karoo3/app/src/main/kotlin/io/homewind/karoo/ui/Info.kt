@@ -56,7 +56,7 @@ class Info(val title: String, val paragraphs: List<String>) {
             listOf(
                 "Demo mode: all Homewind fields show a 10-minute ride with intervals and a sprint, for demos and photos. No fans, device or Wi-Fi needed. Plus, minus and mode work on it. While demo mode is on, no fans are controlled.",
                 "Live test (Homewind Companion): shows interface, mode, fan speed, HR range and fans for 12 s, or why the connection fails.",
-                "Shift log to file: writes the Virtual Shifting log to a file, for diagnosis.",
+                "Shift log to file: writes the Virtual Ride Control log to a file, for diagnosis.",
             ),
         )
 

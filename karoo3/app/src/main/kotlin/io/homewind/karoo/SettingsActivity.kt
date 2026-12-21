@@ -145,23 +145,30 @@ class SettingsActivity : Activity() {
         })
         rideBody.addView(kit.hint("For indoor rides that MyWhoosh or Zwift records. Off: only during a ride recorded on the Karoo."))
 
-        // Diagnosis & Demo stay low on the page.
-        root.addView(kit.infoRow("Diagnosis & Demo", Info.DIAGNOSIS))
-        root.addView(
-            switch("Demo mode (simulated Zwift ride)", Prefs.demoMode(this).value) { on ->
+        // Diagnosis & Demo: one card low on the page; each part under a thin divider.
+        val tools = kit.section()
+        root.addView(tools, kit.block(20))
+        tools.addView(kit.infoRow("Diagnosis & Demo", Info.DIAGNOSIS, size = 17f, top = 0))
+        tools.addView(kit.divider(), kit.dividerBlock(4, 4))
+        tools.addView(
+            switch("Demo mode", Prefs.demoMode(this).value) { on ->
                 Prefs.setDemoMode(this, on)
                 HomewindRuntime.reconnect() // switch the fields between simulation and Homewind
                 showDemoBanner()
             },
-            kit.block(4),
         )
+        tools.addView(kit.hint("All fields show a simulated ride. No fans are controlled."))
         // Live view of the same connection the data fields use (Homewind Companion only).
         deviceDiagnosis = kit.column()
-        root.addView(deviceDiagnosis)
-        deviceDiagnosis.addView(kit.button("Live test (12 s)") { liveTest() }, kit.block(12))
-        diag = kit.text("", 14f)
-        deviceDiagnosis.addView(diag)
-        root.addView(switch("Shift log to file (diagnosis)", Prefs.shiftLogToFile(this).value, small = true) { Prefs.setShiftLogToFile(this, it) }, kit.block(4))
+        tools.addView(deviceDiagnosis)
+        deviceDiagnosis.addView(kit.divider(), kit.dividerBlock(12, 12))
+        deviceDiagnosis.addView(kit.button("Live test (12 s)") { liveTest() })
+        deviceDiagnosis.addView(kit.hint("Shows what Homewind sends, or why the connection fails."), kit.block(4))
+        diag = kit.text("", 14f).apply { visibility = View.GONE }
+        deviceDiagnosis.addView(diag, kit.block(6))
+        tools.addView(kit.divider(), kit.dividerBlock(12, 4))
+        tools.addView(switch("Shift log to file", Prefs.shiftLogToFile(this).value) { Prefs.setShiftLogToFile(this, it) })
+        tools.addView(kit.hint("Writes the Virtual Ride Control log, for diagnosis."))
 
         scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(root) }
         setContentView(scroll)
@@ -238,8 +245,8 @@ class SettingsActivity : Activity() {
         (ride.parent as? ViewGroup)?.removeView(ride)
         // The tile in use is not a card of its own: one green frame goes around it and Virtual
         // Ride Control below it. The other tile is a plain card, with some space between the two.
-        val companionTile = kit.tile(ModePage.COMPANION, companionBadge(), inUse = !karoo, framed = karoo) { open(companionTile = true) }
-        val karooTile = kit.tile(ModePage.KAROO, karooBadge(), inUse = karoo, framed = !karoo) { open(companionTile = false) }
+        val companionTile = kit.tile(ModePage.COMPANION, companionBadge(), inUse = !karoo, framed = karoo, icon = R.drawable.ic_homewind) { open(companionTile = true) }
+        val karooTile = kit.tile(ModePage.KAROO, karooBadge(), inUse = karoo, framed = !karoo, icon = R.drawable.ic_karoo) { open(companionTile = false) }
         tiles.addView(if (karoo) companionTile else withRide(companionTile), kit.block(8))
         tiles.addView(if (karoo) withRide(karooTile) else karooTile, kit.block(14))
         deviceDiagnosis.visibility = if (karoo) View.GONE else View.VISIBLE
@@ -299,6 +306,7 @@ class SettingsActivity : Activity() {
      * it fails. Reads /api/v1/state; only older firmware takes a WebSocket slot for 12 s.
      */
     private fun liveTest() {
+        diag.visibility = View.VISIBLE
         if (Prefs.host(this) == null) {
             diag.text = "Set up a Homewind Companion first."
             return
