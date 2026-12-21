@@ -86,6 +86,8 @@ class CompanionLink(
     private var lastSteerAt = Long.MIN_VALUE / 2
     private var lastSteerTenths: Int? = null
     private var sendFailLogged = false
+    /** Time of the last answered state poll (inside lock). */
+    private var lastPollOkAt = Long.MIN_VALUE / 2
     private var socket: DatagramSocket? = null
 
     /** Current bar angle in 0.1 degree (right positive); 0 while steering is off. */
@@ -214,6 +216,7 @@ class CompanionLink(
                     if (result != null && result.first == 200 && "v=" in result.second) {
                         failures = 0
                         lastOkAt = now
+                        lastPollOkAt = now
                         if (wifiUpAt < 0) wifiUpAt = now
                         reachable = true
                         val info = if (sessionEndpoint) CompanionProtocol.parseState(result.second) else null
@@ -270,9 +273,15 @@ class CompanionLink(
         synchronized(lock) {
             if (g != gen) return
             val info = info()
+            if (info != null && !reachable && token != null && now - lastPollOkAt < CONNECTED_GRACE_MS) {
+                // One slow or lost poll (Homewind's Wi-Fi sleeps while BLE runs): stay connected and
+                // keep sending; Homewind's own 3 s liveness decides, not a single HTTP timeout.
+                return
+            }
             if (info == null || !reachable) {
                 // Old firmware, or Homewind silent: nothing goes out until it answers again.
                 if (info == null && token != null) dropToken("no feature")
+                if (_connected.value) log("companion: Homewind silent, sending paused")
                 _connected.value = false
                 return
             }
@@ -423,6 +432,8 @@ class CompanionLink(
         const val TICK_MS = 25L
         /** A Homewind once seen counts as controller this long while polls fail (Karoo Wi-Fi up). */
         const val HOLD_MS = 20_000L
+        /** Failed polls this long after the last answer keep a session connected (and sending). */
+        const val CONNECTED_GRACE_MS = 6_000L
         /** Failed polls count only once the Karoo's Wi-Fi has been up this long. */
         const val WIFI_SETTLE_MS = 5_000L
     }
