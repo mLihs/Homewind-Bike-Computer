@@ -52,6 +52,7 @@ class CompanionTarget(
                     else -> RideState.WAITING
                 }
             }
+            probe is Probe.NoFeature -> RideState.OFF // Homewind without Virtual Ride Control
             else -> if (wasApp()) RideState.LOST else RideState.WAITING
         }
         last = s

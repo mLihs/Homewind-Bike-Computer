@@ -88,17 +88,13 @@ object ShiftRuntime {
     }
 
     /**
-     * Where ride control goes. DIRECT: the Karoo's own OBC / Zwift server (Homewind Karoo mode, or
-     * Companion mode with a Homewind without Virtual Ride Control or with it off). HOMEWIND:
-     * Companion mode and Homewind runs Virtual Ride Control: the Karoo's own server stays off
-     * (never two controllers in one network) and commands go to Homewind ([CompanionLink]).
+     * Where ride control goes (maintainer 2026-12-21). DIRECT: Homewind Karoo mode, the Karoo's own
+     * OBC / Zwift server (Prefs.rideApp). HOMEWIND: Companion mode, always through Homewind
+     * ([CompanionLink]); the Karoo never runs its own server there (never two controllers).
      */
     enum class Route { DIRECT, HOMEWIND }
 
-    /**
-     * Null = Companion mode and Homewind's answer not in yet, or ride control not needed (nothing
-     * runs meanwhile; decided afresh on every start, so an old answer never picks the route).
-     */
+    /** Null = Companion mode without a saved Homewind address (nothing runs). */
     private val _route = MutableStateFlow<Route?>(Route.DIRECT)
     val route: StateFlow<Route?> = _route.asStateFlow()
 
@@ -169,15 +165,12 @@ object ShiftRuntime {
                 }
         }
         scope.launch {
-            combine(link.probe, Prefs.lightMode(ctx), Prefs.hostState(ctx)) { probe, light, host -> Triple(probe, light, host) }.collect { (probe, light, host) ->
+            combine(Prefs.lightMode(ctx), Prefs.hostState(ctx)) { light, host -> light to host }.collect { (light, host) ->
                 val prev = _route.value
-                // A short Homewind gap keeps Feature in the link (CompanionLink.HOLD_MS), so no second
-                // controller starts during it; Unreachable means gone (or never there): serve directly.
-                val next = if (light || host == null) Route.DIRECT else when (probe) {
-                    is CompanionLink.Probe.Feature -> if (probe.info.homewindControls) Route.HOMEWIND else Route.DIRECT
-                    CompanionLink.Probe.NoFeature, CompanionLink.Probe.Unreachable -> Route.DIRECT
-                    CompanionLink.Probe.Unknown -> null
-                }
+                // The Karoo's own OBC / Zwift server only in Homewind Karoo mode (maintainer
+                // 2026-12-21). Companion mode always goes through Homewind; with a Homewind without
+                // Virtual Ride Control (or with it off) nothing runs and the settings say why.
+                val next = if (light) Route.DIRECT else if (host != null) Route.HOMEWIND else null
                 if (next != prev) {
                     ShiftLog.d("route ${next?.name ?: "waiting for Homewind"}")
                     _route.value = next
@@ -252,6 +245,9 @@ object ShiftRuntime {
 
     /** Homewind's Virtual Ride Control state (Companion mode), null = not known / not used. */
     fun companionInfo(): CompanionProtocol.Info? = link.info()
+
+    /** Companion: Homewind answered without Virtual Ride Control (firmware too old). */
+    val homewindWithoutFeature: Boolean get() = link.probe.value == CompanionLink.Probe.NoFeature
 
     /** Bar angle from SteerRuntime (degrees, right positive; 0 when steering is off) for Homewind. */
     fun setAngle(angleDeg: Double) = link.setAngle(angleDeg)

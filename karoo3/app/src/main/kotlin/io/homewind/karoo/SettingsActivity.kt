@@ -46,6 +46,7 @@ class SettingsActivity : Activity() {
     private lateinit var shiftStatus: TextView
     private lateinit var shiftDetail: TextView
     private lateinit var zwiftHint: TextView
+    private lateinit var rideApps: RadioGroup
     private var steerStatus: TextView? = null
     private lateinit var demoBanner: TextView
     private var liveTestRunning = false
@@ -77,7 +78,10 @@ class SettingsActivity : Activity() {
         ride.addView(kit.infoRow("Virtual Ride Control", Info.RIDE_CONTROL, top = 0))
         ride.addView(switch("Virtual Shifting (direct)", Prefs.virtualShifting(this).value) { Prefs.setVirtualShifting(this, it) }, kit.block(4))
         // Which app the Karoo shifts and steers in: OpenBikeControl apps (MyWhoosh ...) or Zwift.
-        ride.addView(rideAppChoice(), kit.block(4))
+        // The ride app choice is for the Karoo's own server (Homewind Karoo mode); in Companion mode
+        // the app is set on Homewind.
+        rideApps = rideAppChoice()
+        ride.addView(rideApps, kit.block(4))
         // Zwift: how it shows up and the steps after every Zwift start (shown while Zwift is chosen).
         zwiftHint = kit.text("", 13f, color = MUTED).apply { text = zwiftSteps() }
         ride.addView(zwiftHint, kit.block(2))
@@ -317,16 +321,18 @@ class SettingsActivity : Activity() {
         val s = ShiftRuntime.state.value
         val port = ShiftRuntime.port()
         val viaHomewind = ShiftRuntime.route.value == ShiftRuntime.Route.HOMEWIND
-        val checkingRoute = ShiftRuntime.route.value == null && Prefs.virtualShifting(this).value &&
-            !Prefs.lightMode(this).value && Prefs.host(this) != null
         val zwift = !viaHomewind && Prefs.rideApp(this).value == Prefs.RideApp.ZWIFT
         val info = if (viaHomewind) ShiftRuntime.companionInfo() else null
         val app = when (info?.proto) { "zwift" -> "Zwift"; "obc" -> "MyWhoosh"; else -> "the app" }
         // Badge as on the start tiles; the how-to goes in the muted line below.
-        val (label, color, detail) = if (checkingRoute && s.kind != RideState.Kind.NO_WIFI) {
-            Triple("Checking Homewind…", ViewKit.BADGE_GREY, "")
+        val companion = !Prefs.lightMode(this).value
+        val (label, color, detail) = if (companion && !viaHomewind) {
+            Triple("Off", ViewKit.BADGE_GREY, "Connect a Homewind first.")
         } else if (viaHomewind) when {
             // Companion: Homewind is the controller, the Karoo sends to it.
+            s.kind == RideState.Kind.OFF && !Prefs.virtualShifting(this).value -> Triple("Off", ViewKit.BADGE_GREY, "")
+            ShiftRuntime.homewindWithoutFeature -> Triple("Needs a Homewind update", ORANGE, "Your Homewind has no Virtual Ride Control yet. Update Homewind, then shift and steer through it.")
+            info != null && info.rc == CompanionProtocol.Rc.OFF -> Triple("Off on Homewind", ViewKit.BADGE_GREY, "Turn on Virtual Ride Control on Homewind.")
             !ShiftRuntime.homewindReachable && s.kind != RideState.Kind.NO_WIFI -> Triple("Homewind not reachable", ORANGE, "Through Homewind.")
             info != null && !info.karooInput -> Triple("Homewind uses its Touch", ViewKit.BADGE_GREY, "Set the input to Karoo on Homewind to shift from here.")
             s.kind == RideState.Kind.OFF -> Triple("Off", ViewKit.BADGE_GREY, "Through Homewind.")
@@ -353,6 +359,7 @@ class SettingsActivity : Activity() {
         }
         kit.setBadge(shiftStatus, label, color)
         zwiftHint.visibility = if (zwift) View.VISIBLE else View.GONE
+        rideApps.visibility = if (companion) View.GONE else View.VISIBLE
         shiftDetail.text = detail
         shiftDetail.visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
         showSteerStatus()
