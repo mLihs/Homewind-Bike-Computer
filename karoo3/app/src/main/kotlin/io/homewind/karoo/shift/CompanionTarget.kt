@@ -112,6 +112,7 @@ class CompanionTarget(
     private fun readiness(): RideResult = when {
         !running.value -> RideResult.OFF
         state.value.kind == RideState.Kind.APP -> RideResult.SENT
+        state.value.kind == RideState.Kind.OFF -> RideResult.OFF // off or missing on Homewind: the alert names the reason
         else -> RideResult.NO_APP
     }
 

@@ -9,6 +9,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.homewind.karoo.shift.ShiftRuntime
 
 /**
  * Full-screen QR code with the Homewind web UI address, opened by tapping the
@@ -47,6 +48,22 @@ class QrActivity : Activity() {
             }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         }
         setContentView(root)
+    }
+
+    // Opened from the settings: ride control stays up behind it, as on the other settings screens.
+    override fun onStart() {
+        super.onStart()
+        ShiftRuntime.attach(this)
+        ShiftRuntime.acquire(SHIFT_KEY)
+    }
+
+    override fun onStop() {
+        ShiftRuntime.release(SHIFT_KEY)
+        super.onStop()
+    }
+
+    private companion object {
+        const val SHIFT_KEY = "settings-qr"
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
