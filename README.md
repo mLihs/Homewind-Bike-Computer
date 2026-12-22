@@ -19,6 +19,7 @@ Planned: Garmin (Connect IQ).
 <p align="center">
   <img src="karoo3/store/preview1.jpg" width="240" alt="Homewind data fields on the Karoo">
   <img src="karoo3/store/preview2.jpg" width="240" alt="Xiaomi and Dyson fans">
+  <img src="karoo3/store/preview-ride-control.jpg" width="240" alt="Virtual Ride Control: shifting and steering">
   <img src="karoo3/store/preview3.jpg" width="240" alt="More at hwnd.app">
 </p>
 
@@ -68,7 +69,7 @@ Hammerhead, Karoo and SRAM AXS belong to their owners. Homewind is an independen
 
 ### Updates on the Karoo
 
-The app declares an update manifest (`io.hammerhead.karooext.MANIFEST_URL`): `https://github.com/mLihs/Homewind-Bike-Computer/releases/download/karoo3-latest/manifest.json`. Every signed release rewrites it (release `karoo3-latest`, a fixed channel so other releases in this repo do not interfere), including the icon and the carousel images for the Extension Library (`iconUrl`, `screenshotUrls` → `karoo3/store/` on `main`; replace the files there to change them without a release). The Karoo compares `latestVersionCode` with the installed `versionCode` and offers the update in its Extension Library.
+The app declares an update manifest (`io.hammerhead.karooext.MANIFEST_URL`): `https://github.com/mLihs/Homewind-Bike-Computer/releases/download/karoo3-latest/manifest.json`. Every signed release rewrites it (release `karoo3-latest`, a fixed channel so other releases in this repo do not interfere), including the icon and the carousel images for the Extension Library (`iconUrl`, `screenshotUrls` → `karoo3/store/` on `main`; replace the files there to change them without a release; which images and their order is set in `karoo3.yml`; the drawn ones come from `karoo3/store/src/gen.py`). The Karoo compares `latestVersionCode` with the installed `versionCode` and offers the update in its Extension Library.
 
 ### Builds and releases
 
