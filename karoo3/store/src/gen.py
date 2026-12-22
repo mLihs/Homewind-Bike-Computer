@@ -56,17 +56,24 @@ def label(cx,cy,t,fill,rot,fs=44,w=None):
     w=w or max(3.4,len(t)-.6*t.count("I"))*fs*.5+34; h=fs*1.44; b=5 if fs>36 else 4
     return f'''<g transform="translate({cx},{cy}) rotate({rot})"><rect x="{-w/2+b}" y="{-h/2+b}" width="{w}" height="{h}" fill="{INK}" stroke="{INK}" stroke-width="3"/><rect x="{-w/2}" y="{-h/2}" width="{w}" height="{h}" fill="{fill}" stroke="{INK}" stroke-width="{b-.6}"/>
 <text y="{fs*.43}" text-anchor="middle" font-family="Anton" font-size="{fs}" letter-spacing=".4" fill="{INK}">{t}</text></g>'''
-def two(a,b,la,lb,sub=''):
-    return defs()+head()+sub+card(128,400,210,386,-3,ROSE,PINK,a,1,4)+card(354,465,210,386,3,SKY,BLUE,b,1,4)+label(109,623,la,YEL,-5)+label(373-(8 if len(lb)>6 else 0),703,lb,"#fff",4)
+def panels(cx,cy,w,h,rot,shadow,a,b,side):
+    """One card with two comic panels: shifting and steering belong to both labels. a, b = (fill, art, scale)."""
+    x,y,m=-w/2,-h/2,12; iw,ih=w-2*m,h-2*m
+    if side: r=[(x+m,y+m,iw/2,ih),(x+m+iw/2,y+m,iw/2,ih)]; cut=f'M0,{y+m} v{ih}'
+    else: r=[(x+m,y+m,iw,ih/2),(x+m,y+m+ih/2,iw,ih/2)]; cut=f'M{x+m},0 h{iw}'
+    p=''.join(f'<rect x="{q[0]}" y="{q[1]}" width="{q[2]}" height="{q[3]}" fill="{f}"/><g transform="translate({q[0]+q[2]/2},{q[1]+q[3]/2+dy}) scale({sc})">{art}</g>' for q,(f,art,sc,dy) in zip(r,(a,b)))
+    return f'''<g transform="translate({cx},{cy}) rotate({rot})"><rect x="{x+9}" y="{y+8}" width="{w}" height="{h}" fill="{shadow}"/><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#fff" stroke="{INK}" stroke-width="4.6"/>{p}<path d="{cut}" stroke="{INK}" stroke-width="4.6"/></g>'''
+def ride():
+    return (defs()+head()+f'<text x="240" y="180" text-anchor="middle" font-family="Anton" font-size="30" letter-spacing="1" fill="{INK}">VIRTUAL RIDE CONTROL</text>'
+     +panels(237,456,372,500,-2.5,PINK,(SKY,steering(),1.32,2),(ROSE,shifting(),.93,-10),False)
+     +label(128,716,"ZWIFT",YEL,-5)+label(362,706,"OBC","#fff",4))
 def four():
     W,H=204,264
     return (defs()+head()
      +card(121,307,W,H,-3,ROSE,PINK,fan_xiaomi(),.84,-8)+card(357,319,W,H,2.5,SKY,BLUE,fan_dyson(),.84,-12)
-     +card(123,611,W,H,2.5,SKY,BLUE,shifting(),.84,-10)+card(357,623,W,H,-3,ROSE,PINK,steering(),.95,-6)
-     +label(92,446,"XIAOMI",YEL,-5,30)+label(392,456,"DYSON","#fff",4,30)+label(84,748,"ZWIFT","#fff",4,30)+label(408,756,"OBC",YEL,-5,30))
-imgs={"preview-fans":two(fan_xiaomi(),fan_dyson(),"XIAOMI","DYSON"),
- "preview-ride-control":two(shifting(),steering(),"ZWIFT","OBC",f'<text x="240" y="180" text-anchor="middle" font-family="Anton" font-size="30" letter-spacing="1" fill="{INK}">VIRTUAL RIDE CONTROL</text>'),
- "preview-all":four()}
+     +panels(236,618,434,262,-1.5,PINK,(SKY,shifting(),.92,-12),(ROSE,steering(),1.02,-12),True)
+     +label(92,446,"XIAOMI",YEL,-5,30)+label(392,456,"DYSON","#fff",4,30)+label(180,752,"ZWIFT","#fff",3,30)+label(296,750,"OBC",YEL,-4,30))
+imgs={"preview-ride-control":ride(),"preview-all":four()}
 out=sys.argv[1] if len(sys.argv)>1 else "."
 with sync_playwright() as p:
     b=p.chromium.launch(); g=b.new_page(viewport={"width":480,"height":800})
