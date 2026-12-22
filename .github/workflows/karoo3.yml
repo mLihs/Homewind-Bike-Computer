@@ -257,7 +257,7 @@ jobs:
               "description": DESCRIPTION,
               "releaseNotes": (f"Version {name}. " + notes(name) + f" Changes: https://github.com/{repo}/releases/tag/{tag}").replace("  ", " "),
               "iconUrl": f"{STORE}/icon.png",
-              "screenshotUrls": [f"{STORE}/preview{i}.jpg" for i in (1, 2, 3)],
+              "screenshotUrls": [f"{STORE}/{i}.jpg" for i in ("preview1", "preview-fan-control", "preview-ride-control", "preview3")],
               "tags": ["performance"],
           }
           json.dump(manifest, open("manifest.json", "w"), indent=2)
@@ -334,7 +334,7 @@ jobs:
                       out.append(line[2:].strip())
               return " ".join(out)
           # Icon and carousel images for the Karoo's extension list: karoo3/store/ on main.
-          STORE = f"https://raw.githubusercontent.com/{repo}/main/karoo3/store"
+          STORE = f"https://raw.githubusercontent.com/{repo}/{os.environ['GITHUB_SHA']}/karoo3/store"  # this build's images
           DESCRIPTION = open("karoo3/store/description.txt", encoding="utf-8").read().strip()
           manifest = {
               "label": "Homewind",
@@ -346,7 +346,7 @@ jobs:
               "description": "Beta channel. " + DESCRIPTION,
               "releaseNotes": (f"Beta {name}. " + notes(name) + f" Changes: https://github.com/{repo}/releases/tag/{tag}").replace("  ", " "),
               "iconUrl": f"{STORE}/icon.png",
-              "screenshotUrls": [f"{STORE}/preview{i}.jpg" for i in (1, 2, 3)],
+              "screenshotUrls": [f"{STORE}/{i}.jpg" for i in ("preview1", "preview-fan-control", "preview-ride-control", "preview3")],
               "tags": ["performance"],
           }
           json.dump(manifest, open("manifest.json", "w"), indent=2)

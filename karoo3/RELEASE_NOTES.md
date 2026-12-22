@@ -4,6 +4,10 @@ One section per version, newest first. The release workflow puts the section of 
 version into the GitHub release and, as plain text, into the update manifest (`releaseNotes`,
 shown on the Karoo). Keep each section short; lines start with "- ".
 
+## 1.8.2
+
+- Extension Library: new description and images for Fan Control and Virtual Ride Control. The app itself is unchanged.
+
 ## 1.8.1
 
 - Settings: Virtual Shifting, the ride app, Control without recording and Steering are now their own section "Virtual Ride Control" on a grey card (was "Extras"); the connection and steering status are coloured badges as on the start tiles.
