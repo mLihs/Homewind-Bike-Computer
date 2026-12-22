@@ -1,3 +1,5 @@
 Fan Control: Your Xiaomi or Dyson fan follows your heart rate or power. Run it from a Homewind device on your Wi-Fi, or straight from the Karoo with the sensors paired on it. Data fields show fan speed, mode, sensors and graphs; change speed and mode on the screen or with AXS buttons.
 
 Virtual Ride Control: Shift and steer in MyWhoosh, Zwift and apps that support OpenBikeControl. Shift with AXS bonus buttons, Blips or the data field; steer by turning the bar or with the Steering field. More at homewind.io
+
+Independent project, not affiliated with or endorsed by the brands named here. All trademarks belong to their owners.

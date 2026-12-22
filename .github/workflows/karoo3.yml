@@ -257,7 +257,7 @@ jobs:
               "description": DESCRIPTION,
               "releaseNotes": (f"Version {name}. " + notes(name) + f" Changes: https://github.com/{repo}/releases/tag/{tag}").replace("  ", " "),
               "iconUrl": f"{STORE}/icon.png",
-              "screenshotUrls": [f"{STORE}/{i}.jpg" for i in ("preview1", "preview-all", "preview2", "preview-ride-control", "preview3")],
+              "screenshotUrls": [f"{STORE}/{i}.jpg" for i in ("preview1", "preview-fan-control", "preview-ride-control", "preview3")],
               "tags": ["performance"],
           }
           json.dump(manifest, open("manifest.json", "w"), indent=2)
@@ -346,7 +346,7 @@ jobs:
               "description": "Beta channel. " + DESCRIPTION,
               "releaseNotes": (f"Beta {name}. " + notes(name) + f" Changes: https://github.com/{repo}/releases/tag/{tag}").replace("  ", " "),
               "iconUrl": f"{STORE}/icon.png",
-              "screenshotUrls": [f"{STORE}/{i}.jpg" for i in ("preview1", "preview-all", "preview2", "preview-ride-control", "preview3")],
+              "screenshotUrls": [f"{STORE}/{i}.jpg" for i in ("preview1", "preview-fan-control", "preview-ride-control", "preview3")],
               "tags": ["performance"],
           }
           json.dump(manifest, open("manifest.json", "w"), indent=2)

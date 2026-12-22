@@ -6,7 +6,7 @@ shown on the Karoo). Keep each section short; lines start with "- ".
 
 ## 1.8.2
 
-- Extension Library: new description (Fan Control, Virtual Ride Control) and two new images. The app itself is unchanged.
+- Extension Library: new description and images for Fan Control and Virtual Ride Control. The app itself is unchanged.
 
 ## 1.8.1
 

@@ -18,7 +18,7 @@ Planned: Garmin (Connect IQ).
 
 <p align="center">
   <img src="karoo3/store/preview1.jpg" width="240" alt="Homewind data fields on the Karoo">
-  <img src="karoo3/store/preview2.jpg" width="240" alt="Xiaomi and Dyson fans">
+  <img src="karoo3/store/preview-fan-control.jpg" width="240" alt="Xiaomi and Dyson fans">
   <img src="karoo3/store/preview-ride-control.jpg" width="240" alt="Virtual Ride Control: shifting and steering">
   <img src="karoo3/store/preview3.jpg" width="240" alt="More at hwnd.app">
 </p>
