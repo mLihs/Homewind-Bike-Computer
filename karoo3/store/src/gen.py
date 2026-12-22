@@ -29,19 +29,14 @@ def fan_dyson():
 <rect x="-17" y="-101" width="34" height="138" rx="17" fill="{SKY}" stroke="{INK}" stroke-width="4"/><path d="M-8,-76 v78" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
 <rect x="-26" y="62" width="52" height="52" rx="8" fill="#fff" stroke="{INK}" stroke-width="4.6"/><rect x="-18" y="70" width="36" height="36" rx="3" fill="#C9C9D2"/><rect x="-18" y="70" width="36" height="36" fill="url(#ht)" opacity=".3"/>
 {lines(-72,-58)}{lines(78,-34,-1)}</g>'''
-def cog(r,n,d,fill,sw=4):
-    p=[]
-    for k in range(n):
-        a=2*math.pi*k/n; w=2*math.pi/n
-        for f,rr in((-.36,r-d),(-.15,r),(.15,r),(.36,r-d)): p.append((rr*math.sin(a+f*w),-rr*math.cos(a+f*w)))
-    return f'<path d="M'+' L'.join(f'{x:.1f},{y:.1f}' for x,y in p)+f'Z" fill="{fill}" stroke="{INK}" stroke-width="{sw}" stroke-linejoin="round"/>'
-def key(x,y,plus,fill):
-    s=f'<path d="M-10,0 h20{" M0,-10 v20" if plus else ""}" stroke="{INK}" stroke-width="7"/>'
-    return f'<g transform="translate({x},{y})"><rect x="-23" y="-17" width="54" height="42" fill="{INK}"/><rect x="-28" y="-22" width="54" height="42" fill="{fill}" stroke="{INK}" stroke-width="4.6"/><g transform="translate(-1,-1)">{s}</g></g>'
 def shifting():
-    holes=''.join(f'<circle cx="{35*math.sin(k*math.pi/3):.1f}" cy="{-35*math.cos(k*math.pi/3):.1f}" r="6.500" fill="{ROSE}" stroke="{INK}" stroke-width="3"/>' for k in range(6))
-    return f'''<g><g transform="translate(0,-42)"><circle cx="9" cy="9" r="62" fill="url(#ht)"/>{cog(66,20,10,PINK,4.4)}{holes}{cog(27,12,5,"#fff",3.6)}<circle r="8" fill="{INK}"/></g>
-{lines(-94,-54)}{lines(94,-54,-1)}{key(-36,76,False,"#fff")}{key(38,76,True,"#fff")}</g>'''
+    """H-pattern gate with the lever in 3rd gear."""
+    X=(-40,0,40); slot="M-40,-44 V44 M0,-44 V44 M40,-44 V44 M-40,0 H40"
+    num=lambda x,y,t:f'<text x="{x}" y="{y}" text-anchor="middle" font-family="Anton" font-size="21" fill="{INK}">{t}</text>'
+    nums=''.join(num(X[k],-69,2*k+1)+num(X[k],84,2*k+2) for k in range(3))
+    return f'''<g transform="translate(0,-2)"><rect x="-62" y="-88" width="142" height="198" rx="16" fill="url(#ht)"/><rect x="-71" y="-101" width="142" height="198" rx="16" fill="#fff" stroke="{INK}" stroke-width="4.6"/>
+{nums}<path d="{slot}" fill="none" stroke="{INK}" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/><path d="{slot}" fill="none" stroke="#C9C9D2" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="8" cy="-31" r="24" fill="url(#ht)"/><circle cy="-38" r="23" fill="{PINK}" stroke="{INK}" stroke-width="4.6"/><path d="M-12,-45 A14,14 0 0 1 -2,-53" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/></g>'''
 def steering():
     bar="M-52,60 C-76,62 -84,40 -80,18 C-77,0 -66,-4 -52,-4 L52,-4 C66,-4 77,0 80,18 C84,40 76,62 52,60"
     def arc(s): # curved arrow over the bar, s=-1 left, 1 right
@@ -58,7 +53,7 @@ def card(cx,cy,w,h,rot,inner,shadow,art,sc=1,ay=0,so=(9,8)):
     return f'''<g transform="translate({cx},{cy}) rotate({rot})"><rect x="{x+so[0]}" y="{y+so[1]}" width="{w}" height="{h}" fill="{shadow}"/><rect x="{x}" y="{y}" width="{w}" height="{h}" fill="#fff" stroke="{INK}" stroke-width="4.6"/>
 <rect x="{x+12}" y="{y+12}" width="{w-24}" height="{h-24}" fill="{inner}"/><g transform="translate(0,{ay}) scale({sc})">{art}</g></g>'''
 def label(cx,cy,t,fill,rot,fs=44,w=None):
-    w=w or len(t)*fs*.47+34; h=fs*1.44; b=5 if fs>36 else 4
+    w=w or max(3.4,len(t)-.6*t.count("I"))*fs*.5+34; h=fs*1.44; b=5 if fs>36 else 4
     return f'''<g transform="translate({cx},{cy}) rotate({rot})"><rect x="{-w/2+b}" y="{-h/2+b}" width="{w}" height="{h}" fill="{INK}" stroke="{INK}" stroke-width="3"/><rect x="{-w/2}" y="{-h/2}" width="{w}" height="{h}" fill="{fill}" stroke="{INK}" stroke-width="{b-.6}"/>
 <text y="{fs*.43}" text-anchor="middle" font-family="Anton" font-size="{fs}" letter-spacing=".4" fill="{INK}">{t}</text></g>'''
 def two(a,b,la,lb,sub=''):
@@ -68,9 +63,9 @@ def four():
     return (defs()+head()
      +card(121,307,W,H,-3,ROSE,PINK,fan_xiaomi(),.84,-8)+card(357,319,W,H,2.5,SKY,BLUE,fan_dyson(),.84,-12)
      +card(123,611,W,H,2.5,SKY,BLUE,shifting(),.84,-10)+card(357,623,W,H,-3,ROSE,PINK,steering(),.95,-6)
-     +label(92,446,"XIAOMI",YEL,-5,30)+label(392,456,"DYSON","#fff",4,30)+label(98,748,"SHIFTING","#fff",4,30)+label(386,756,"STEERING",YEL,-5,30))
+     +label(92,446,"XIAOMI",YEL,-5,30)+label(392,456,"DYSON","#fff",4,30)+label(84,748,"ZWIFT","#fff",4,30)+label(408,756,"OBC",YEL,-5,30))
 imgs={"preview-fans":two(fan_xiaomi(),fan_dyson(),"XIAOMI","DYSON"),
- "preview-ride-control":two(shifting(),steering(),"SHIFTING","STEERING",f'<text x="240" y="180" text-anchor="middle" font-family="Anton" font-size="30" letter-spacing="1" fill="{INK}">VIRTUAL RIDE CONTROL</text>'),
+ "preview-ride-control":two(shifting(),steering(),"ZWIFT","OBC",f'<text x="240" y="180" text-anchor="middle" font-family="Anton" font-size="30" letter-spacing="1" fill="{INK}">VIRTUAL RIDE CONTROL</text>'),
  "preview-all":four()}
 out=sys.argv[1] if len(sys.argv)>1 else "."
 with sync_playwright() as p:
