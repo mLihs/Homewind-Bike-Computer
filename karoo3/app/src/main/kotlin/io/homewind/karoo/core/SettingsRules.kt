@@ -153,7 +153,7 @@ class CompanionSettings(private val http: HwPost) {
     }
 
     /**
-     * "Use from Karoo" for the heart rate range: start of zone 2 to end of zone 4 of the Karoo
+     * "From Karoo" for the heart rate range: start of zone 2 to end of zone 4 of the Karoo
      * profile (fallbacks and clamps as in [HrRange.fromZones]), copied into the device once.
      */
     fun hrFromKaroo(zones: List<Pair<Int, Int>>?, current: HrRange?): SetResult {
@@ -165,7 +165,7 @@ class CompanionSettings(private val http: HwPost) {
         }
     }
 
-    /** "Use from Karoo" for FTP: the profile's FTP (100..500 W), copied into the device once. */
+    /** "From Karoo" for FTP: the profile's FTP (100..500 W), copied into the device once. */
     fun ftpFromKaroo(profileFtp: Int?, profileRead: Boolean = true): SetResult {
         if (!profileRead) return SetResult.Failed(NO_PROFILE)
         val ftp = FanModeRules.ftpUsed(profileFtp) ?: return SetResult.Failed("No FTP in your Karoo profile")

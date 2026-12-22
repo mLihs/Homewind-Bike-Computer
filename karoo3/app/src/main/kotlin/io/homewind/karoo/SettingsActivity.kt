@@ -288,7 +288,7 @@ class SettingsActivity : Activity() {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val box = kit.column().apply {
             background = kit.rounded(ViewKit.DIALOG, 12)
-            setPadding(kit.dp(16), kit.dp(14), kit.dp(16), kit.dp(10))
+            setPadding(kit.dp(16), kit.dp(14), kit.dp(16), kit.dp(14))
         }
         box.addView(kit.title(if (needsSetup) "Set up $name?" else "Use $name?"))
         box.addView(
@@ -315,16 +315,11 @@ class SettingsActivity : Activity() {
                 },
                 kit.block(12),
             )
-            box.addView(kit.button("Open settings") { dialog.dismiss(); open(companionTile) }, kit.block(8))
+            box.addView(kit.button("Open settings") { dialog.dismiss(); open(companionTile) }.apply { minHeight = kit.dp(48) }, kit.block(8))
         }
         box.addView(
-            kit.text("Cancel", 16f, color = MUTED).apply {
-                gravity = Gravity.CENTER
-                minHeight = kit.dp(48)
-                isClickable = true
-                setOnClickListener { dialog.dismiss() }
-            },
-            kit.block(4),
+            kit.button("Cancel") { dialog.dismiss() }.apply { minHeight = kit.dp(48) },
+            kit.block(8),
         )
         // The screen is only 400 dp high: scrolls if it does not fit (large font setting).
         dialog.setContentView(ScrollView(this).apply { addView(box) })

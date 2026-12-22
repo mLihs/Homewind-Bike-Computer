@@ -87,8 +87,8 @@ class Info(val title: String, val paragraphs: List<String>) {
             "Heart rate",
             listOfNotNull(
                 "The fan starts at Min HR and reaches full speed at Max HR. 50 to 200 bpm, at least 10 apart; Hybrid needs 30.",
-                "Use from Karoo: from the heart rate zones of your Karoo profile, start of zone 2 to end of zone 4. Copied once; later changes in the profile are not followed. \"Take from profile again\" copies again.",
-                if (companion) "Use from Karoo copies into the device. A range set in its web UI or on its touch display is overwritten." else null,
+                "From Karoo: from the heart rate zones of your Karoo profile, start of zone 2 to end of zone 4. Copied once; later changes in the profile are not followed. \"Take from profile again\" copies again.",
+                if (companion) "From Karoo copies into the device. A range set in its web UI or on its touch display is overwritten." else null,
             ),
         )
 
@@ -96,8 +96,8 @@ class Info(val title: String, val paragraphs: List<String>) {
             "FTP",
             listOf(
                 "100 to 500 W. Hybrid uses it to judge your power; without an FTP Hybrid is not available.",
-                if (companion) "Use from Karoo copies the FTP of your Karoo profile into the device once. An FTP set in its web UI or on its touch display is overwritten."
-                else "Use from Karoo follows the FTP of your Karoo profile. Manual is used instead of it.",
+                if (companion) "From Karoo copies the FTP of your Karoo profile into the device once. An FTP set in its web UI or on its touch display is overwritten."
+                else "From Karoo follows the FTP of your Karoo profile. Manual is used instead of it.",
             ),
         )
 

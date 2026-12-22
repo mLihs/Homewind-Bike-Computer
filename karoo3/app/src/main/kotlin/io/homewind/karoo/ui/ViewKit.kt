@@ -118,6 +118,7 @@ class ViewKit(private val context: Context) {
     /** One row of equal buttons, one selected (−1 = none). [disabled] ones are dimmed and do nothing. */
     fun segments(labels: List<String>, selected: Int, disabled: Set<Int> = emptySet(), onPick: (Int) -> Unit) = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
+        isBaselineAligned = false // a label with two lines must not push its button down
         labels.forEachIndexed { i, label ->
             addView(
                 TextView(context).apply {
@@ -135,7 +136,7 @@ class ViewKit(private val context: Context) {
                         setOnClickListener { onPick(i) }
                     }
                 },
-                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(6) },
+                LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { if (i > 0) marginStart = dp(6) },
             )
         }
     }
@@ -289,6 +290,7 @@ class ViewKit(private val context: Context) {
     /** Two views side by side, equal widths. */
     fun pair(left: View, right: View) = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
+        isBaselineAligned = false
         addView(left, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         addView(right, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
     }

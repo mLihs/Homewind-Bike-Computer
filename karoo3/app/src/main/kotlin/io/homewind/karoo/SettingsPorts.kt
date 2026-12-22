@@ -38,12 +38,12 @@ interface SettingsPort {
         /** FTP in use; null = none. */
         val ftp: Int?,
         val hybrid: HybridBlock,
-        /** The range equals what "Use from Karoo" gives. */
+        /** The range equals what "From Karoo" gives. */
         val hrFromKaroo: Boolean,
         val ftpFromKaroo: Boolean,
     )
 
-    /** True: values live on a Homewind Companion; "Use from Karoo" copies into the device once. */
+    /** True: values live on a Homewind Companion; "From Karoo" copies into the device once. */
     val companion: Boolean
 
     /** Null while the values are not known; [unknown] says why. */
@@ -283,7 +283,7 @@ class CompanionPort(context: Context) : SettingsPort {
     @Volatile private var rangeTap = 0
     @Volatile private var ftpTap = 0
 
-    /** "Use from Karoo" replaces a waiting manual value: that one is no longer shown as on its way. */
+    /** "From Karoo" replaces a waiting manual value: that one is no longer shown as on its way. */
     private fun dropSending(range: Boolean) {
         val tap = taps.incrementAndGet()
         if (range) {

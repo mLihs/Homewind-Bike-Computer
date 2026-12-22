@@ -13,7 +13,7 @@ import io.homewind.karoo.ui.ViewKit
 /**
  * The settings both modes share, as plain views: Mode (Pure | Smart | Hybrid), Cooldown
  * (XS…XL), a "Heart rate" card and an "FTP" card. The cards open the overlays "Setup HR" and
- * "Setup FTP": "Use from Karoo" or "Manual" with −/value/+ in steps of 5.
+ * "Setup FTP": "From Karoo" or "Manual" with −/value/+ in steps of 5.
  *
  * Used by the pages "Homewind Karoo" and "Homewind Companion" and by the compact screen the
  * settings field opens in a ride. [port] is where the values live.
@@ -165,12 +165,12 @@ class SettingsControls(
         box.addView(kit.infoRow("Setup HR", info(Info.hr(port.companion)), size = 20f, top = 0))
         val manual = hrManual ?: !v.hrFromKaroo
         box.addView(
-            kit.segments(listOf("Use from Karoo", "Manual"), if (manual) 1 else 0) { i ->
+            kit.segments(listOf("From Karoo", "Manual"), if (manual) 1 else 0) { i ->
                 if (i == 1) {
                     hrManual = true
                     refresh()
                 } else {
-                    // The view follows the values: it shows "Use from Karoo" once the copy has happened.
+                    // The view follows the values: it shows "From Karoo" once the copy has happened.
                     if (port.profile() != null) hrManual = null
                     act { port.hrFromKaroo() }
                 }
@@ -202,7 +202,7 @@ class SettingsControls(
         val profile = port.profile()
         val profileFtp = FanModeRules.ftpUsed(profile?.ftp)
         box.addView(
-            kit.segments(listOf("Use from Karoo", "Manual"), if (manual) 1 else 0) { i ->
+            kit.segments(listOf("From Karoo", "Manual"), if (manual) 1 else 0) { i ->
                 if (i == 1) {
                     ftpManual = true
                     // On the Karoo "Manual" starts from the value in use.
