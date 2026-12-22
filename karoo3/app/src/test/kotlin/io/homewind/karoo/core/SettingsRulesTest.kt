@@ -80,18 +80,10 @@ class SettingsRulesTest {
     }
 
     @Test
-    fun aTileOnlyOpensItsPageAndTheModeChangesOnlyWithUseThisMode() {
+    fun aTileOpensItsPage() {
         assertEquals(Page.KAROO, SettingsRules.tileOpens(companionTile = false, deviceSetUp = false))
         assertEquals(Page.COMPANION, SettingsRules.tileOpens(companionTile = true, deviceSetUp = true))
         assertEquals(Page.CONNECT, SettingsRules.tileOpens(companionTile = true, deviceSetUp = false)) // no device yet: straight to Connect
-        // The other mode's page offers the switch; the active one does not.
-        assertTrue(SettingsRules.showsUseThisMode(Page.KAROO, karooModeActive = false))
-        assertFalse(SettingsRules.showsUseThisMode(Page.KAROO, karooModeActive = true))
-        assertTrue(SettingsRules.showsUseThisMode(Page.COMPANION, karooModeActive = true))
-        assertFalse(SettingsRules.showsUseThisMode(Page.COMPANION, karooModeActive = false))
-        // Never both: the button sets exactly the page's mode.
-        assertTrue(SettingsRules.modeAfterUse(Page.KAROO))
-        assertFalse(SettingsRules.modeAfterUse(Page.COMPANION))
     }
 
     @Test

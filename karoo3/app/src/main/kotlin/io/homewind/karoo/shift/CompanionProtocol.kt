@@ -79,10 +79,7 @@ object CompanionProtocol {
         /** A session exists for this caller's address. */
         val sess: Boolean,
         val app: String,
-    ) {
-        /** Homewind is (or wants to be) the controller: the Karoo must not run its own server. */
-        val homewindControls: Boolean get() = rc != Rc.OFF
-    }
+    )
 
     fun parseState(body: String): Info? {
         val kv = HashMap<String, String>()

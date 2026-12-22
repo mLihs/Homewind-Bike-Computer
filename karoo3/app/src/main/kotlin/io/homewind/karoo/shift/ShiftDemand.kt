@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
  * [demand] turns false after [graceMs] (page swipes stop and restart field views; a reconnecting app).
  *
  * Without [indoor] ("Control without recording", default off in the settings) only a recording
- * or paused ride ([RIDE_KEY]) and the open settings ([SETTINGS_KEY], for pairing) count: fields
+ * or paused ride ([RIDE_KEY]) and the open settings (keys starting with [SETTINGS_KEY]: start screen, mode pages, Connect; for pairing) count: fields
  * and a connected app then neither start nor keep direct mode, so it does not run outside a ride.
  *
  * Only sets a flag: nothing of the OBC part is created here.
@@ -80,12 +80,12 @@ class ShiftDemand(
     }
 
     private fun held() =
-        if (indoor) users.isNotEmpty() || appConnected else RIDE_KEY in users || SETTINGS_KEY in users
+        if (indoor) users.isNotEmpty() || appConnected else users.any { it == RIDE_KEY || it.startsWith(SETTINGS_KEY) }
 
     companion object {
         const val GRACE_MS = 10_000L
 
-        /** User keys: a recording or paused ride, the open Homewind settings. */
+        /** User keys: a recording or paused ride, the open Homewind settings (prefix: every settings screen adds its own ending). */
         const val RIDE_KEY = "ride"
         const val SETTINGS_KEY = "settings"
 

@@ -28,13 +28,17 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executors
 
 /**
@@ -95,22 +99,18 @@ object ShiftRuntime {
     enum class Route { DIRECT, HOMEWIND }
 
     /** Null = Companion mode without a saved Homewind address (nothing runs). */
-    private val _route = MutableStateFlow<Route?>(Route.DIRECT)
+    private val _route = MutableStateFlow<Route?>(null)
     val route: StateFlow<Route?> = _route.asStateFlow()
 
     private val link = CompanionLink(
-        host = { appContext?.let { Prefs.host(it) } },
         wifiUp = WifiWatcher.up,
         scope = scope,
         clock = { SystemClock.elapsedRealtime() },
         log = { ShiftLog.d(it) },
     )
 
-    /** Companion mode and ride control needed: the link asks Homewind. */
-    private val polling = MutableStateFlow(false)
-
-    /** Homewind answered the last poll (Companion route; settings status). */
-    val homewindReachable: Boolean get() = link.reachable
+    /** Homewind has not answered for a while (Companion route; settings status). */
+    val homewindSilent: Boolean get() = link.silent
 
     /** The target the switch has selected (null = stopped); the state follows it. */
     private val selected = MutableStateFlow<RideTarget?>(null)
@@ -130,17 +130,15 @@ object ShiftRuntime {
             if (appContext != null) return
             appContext = ctx
             demand.setIndoor(Prefs.controlWithoutRecording(ctx).value) // before any acquire counts
+            _route.value = routeOf(Prefs.lightMode(ctx).value, Prefs.hostState(ctx).value)
         }
         ShiftLog.init(ctx)
         WifiWatcher.start(ctx)
-        // Field state: here, not in createParts, so "Wi-Fi off" shows before any target ran.
+        // Field state: here, not in createParts, so it is right before any target ran.
         scope.launch {
             @OptIn(ExperimentalCoroutinesApi::class)
             val state = selected.flatMapLatest { t ->
-                // Waiting for Homewind's answer with the Karoo's Wi-Fi off: say so (turn it on).
-                t?.state ?: combine(polling, _route, WifiWatcher.up) { p, r, w ->
-                    if (p && r == null && !w) RideState.NO_WIFI else RideState.OFF
-                }
+                t?.state ?: flowOf(RideState.OFF)
             }
             combine(state, recording) { s, r -> s to r }.collect { (s, r) ->
                 if (s != _state.value) ShiftLog.d("state ${s.kind} ${s.app.orEmpty()}")
@@ -153,42 +151,94 @@ object ShiftRuntime {
             Prefs.controlWithoutRecording(ctx).collect { demand.setIndoor(it) }
         }
         scope.launch {
-            // Companion mode: ask Homewind (state poll) whether it runs Virtual Ride Control,
-            // only while ride control is needed.
-            combine(Prefs.virtualShifting(ctx), demand.demand, Prefs.lightMode(ctx), Prefs.hostState(ctx)) { on, needed, light, host ->
-                ShiftDemand.run(on, needed) && !light && host != null
-            }
-                .distinctUntilChanged()
-                .collect { poll ->
-                    polling.value = poll
-                    if (poll) link.start() else link.stop()
-                }
-        }
-        scope.launch {
-            combine(Prefs.lightMode(ctx), Prefs.hostState(ctx)) { light, host -> light to host }.collect { (light, host) ->
-                val prev = _route.value
-                // The Karoo's own OBC / Zwift server only in Homewind Karoo mode (maintainer
-                // 2026-12-21). Companion mode always goes through Homewind; with a Homewind without
-                // Virtual Ride Control (or with it off) nothing runs and the settings say why.
-                val next = if (light) Route.DIRECT else if (host != null) Route.HOMEWIND else null
-                if (next != prev) {
-                    ShiftLog.d("route ${next?.name ?: "waiting for Homewind"}")
-                    _route.value = next
-                }
+            // For the settings and the field only; what runs is decided below from the same values.
+            combine(Prefs.lightMode(ctx), Prefs.hostState(ctx)) { light, host -> routeOf(light, host) }.collect { next ->
+                if (next != _route.value) ShiftLog.d("route ${next?.name ?: "no Homewind set up"}")
+                _route.value = next
             }
         }
         scope.launch {
             // What to serve while ride control runs, null = stopped. A change of the ride app or the
             // route while running stops the old target (its keys released) and starts the new one.
-            // Through Homewind the Karoo's ride app choice does not matter (Homewind's protocol counts).
-            combine(Prefs.virtualShifting(ctx), demand.demand, Prefs.rideApp(ctx), _route) { on, needed, app, route ->
-                if (!ShiftDemand.run(on, needed) || route == null) null
-                else if (route == Route.HOMEWIND) route to Prefs.RideApp.OBC
-                else route to app
-            }
+            // One collector for the target and the link, so their order is fixed (see [applySelection]).
+            combine(
+                Prefs.virtualShifting(ctx), demand.demand, Prefs.rideApp(ctx), Prefs.lightMode(ctx), Prefs.hostState(ctx),
+            ) { on, needed, app, light, host -> selection(ShiftDemand.run(on, needed), app, light, host) }
                 .distinctUntilChanged()
-                .collect { sel -> if (sel != null) startTarget(ctx, sel.first, sel.second) else stopTarget() }
+                .collect { applySelection(ctx, it) }
         }
+    }
+
+    /**
+     * The Karoo's own OBC / Zwift server only in Homewind Karoo mode (maintainer 2026-12-21).
+     * Companion mode always goes through Homewind; with a Homewind without Virtual Ride Control
+     * (or with it off) nothing runs and the settings say why.
+     */
+    internal fun routeOf(light: Boolean, host: String?): Route? = when {
+        light -> Route.DIRECT
+        host != null -> Route.HOMEWIND
+        else -> null
+    }
+
+    /** What runs: the Karoo's own server for [app], or the link to Homewind at [host]. */
+    internal sealed class Selection {
+        data class Direct(val app: Prefs.RideApp) : Selection()
+        data class ViaHomewind(val host: String) : Selection()
+    }
+
+    /** Null = nothing runs. Through Homewind the Karoo's ride app does not matter (Homewind's protocol counts). */
+    internal fun selection(run: Boolean, app: Prefs.RideApp, light: Boolean, host: String?): Selection? = when {
+        !run -> null
+        light -> Selection.Direct(app)
+        host != null -> Selection.ViaHomewind(host)
+        else -> null
+    }
+
+    /** Homewind the link talks to (selection collector only). */
+    private var linkHost: String? = null
+
+    /**
+     * The target always lets go before the link stops: the other way round the target would see
+     * "connection gone" and report "Shifting lost" for a switch the rider made. Another Homewind
+     * (or the same one at a new address) gets a new session, never the old token.
+     */
+    private suspend fun applySelection(ctx: Context, sel: Selection?) {
+        val host = (sel as? Selection.ViaHomewind)?.host
+        if (linkHost != null && host != null && host != linkHost) {
+            stopTarget()
+            // The target's state must have left "connected" before it starts again.
+            synchronized(lock) { parts }?.let { p -> withTimeoutOrNull(500) { p.companion.state.first { it.kind == RideState.Kind.OFF } } }
+        }
+        if (host != linkHost && host != null) {
+            link.stop()
+            link.start(host)
+            linkHost = host
+        }
+        when (sel) {
+            null -> stopTarget()
+            is Selection.Direct -> startTarget(ctx, Route.DIRECT, sel.app)
+            is Selection.ViaHomewind -> startTarget(ctx, Route.HOMEWIND, Prefs.RideApp.OBC)
+        }
+        if (host == null && linkHost != null) {
+            link.stop()
+            linkHost = null
+        }
+    }
+
+    /** Why ride control is off although the main switch is on, for the field and the alert; null = no reason to name. */
+    private fun offHint(indoor: Boolean, recording: Boolean, route: Route?, probe: CompanionLink.Probe): String? = when {
+        route == null -> "Set up Homewind"
+        !indoor && !recording -> "Starts with the ride"
+        route == Route.HOMEWIND && probe is CompanionLink.Probe.NoFeature -> "Update Homewind"
+        route == Route.HOMEWIND && probe is CompanionLink.Probe.Feature && probe.info.rc == CompanionProtocol.Rc.OFF -> "Off on Homewind"
+        route == Route.HOMEWIND && probe is CompanionLink.Probe.Feature && !probe.info.karooInput -> "Homewind uses Touch"
+        else -> null
+    }
+
+    /** [offHint] as a flow for the field; null also while the main switch is off. */
+    fun offHints(context: Context): Flow<String?> {
+        val hint = combine(Prefs.controlWithoutRecording(context), recording, _route, link.probe) { i, r, rt, p -> offHint(i, r, rt, p) }
+        return combine(Prefs.virtualShifting(context), hint) { on, h -> if (on) h else null }.distinctUntilChanged()
     }
 
     /** [key] needs direct mode (a field view id, [RIDE], [SETTINGS]); only sets demand, creates nothing. */
@@ -352,8 +402,11 @@ object ShiftRuntime {
         val (title, detail) = when (alert) {
             ShiftAlert.NO_APP -> "No app connected" to "Shift dropped"
             ShiftAlert.OFF ->
-                if (switchOn) "No app connected" to "Shift dropped"
-                else "Virtual Shifting off" to "Turn it on in the Homewind app"
+                if (!switchOn) "Virtual Ride Control off" to "Turn it on in the Homewind app"
+                else {
+                    val hint = appContext?.let { offHint(Prefs.controlWithoutRecording(it).value, recording.value, _route.value, link.probe.value) }
+                    if (hint != null) "Shifting is off" to hint else "No app connected" to "Shift dropped"
+                }
             ShiftAlert.FAILED -> "Shift failed" to "Reconnect in your app"
             ShiftAlert.LOST -> "Shifting lost" to "Reconnect in your app"
             ShiftAlert.NO_WIFI -> "Wi-Fi off" to "Turn Wi-Fi on for Virtual Shifting"

@@ -208,7 +208,7 @@ class CompanionPort(context: Context) : SettingsPort {
         val host = Prefs.host(app)
         if (host == null) {
             hw = null
-            why = "No device set up. Tap Setup."
+            why = "No device set up. Tap Set up Homewind."
             return
         }
         try {

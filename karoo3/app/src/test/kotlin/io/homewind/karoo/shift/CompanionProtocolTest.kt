@@ -46,7 +46,6 @@ class CompanionProtocolTest {
         assertTrue(info.comp)
         assertTrue(info.sess)
         assertEquals("Zwift Desktop, PC", info.app)
-        assertTrue(info.homewindControls)
     }
 
     @Test fun oldFirmwareHasNoInfo() {
@@ -56,7 +55,6 @@ class CompanionProtocolTest {
 
     @Test fun featureOffDoesNotControl() {
         val info = CompanionProtocol.parseState("v=1\nrc=off\nrc_input=karoo\nrc_comp=0\nrc_sess=0\nrc_app=\n")!!
-        assertFalse(info.homewindControls)
         assertFalse(CompanionProtocol.shouldRegister(info, haveToken = false))
     }
 

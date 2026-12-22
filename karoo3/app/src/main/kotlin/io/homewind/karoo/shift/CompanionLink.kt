@@ -27,9 +27,9 @@ import kotlin.math.abs
 /**
  * The Karoo side of Homewind's Companion ride control channel.
  *
- * - [start] / [stop]: polls `GET /api/v1/state` every second and publishes [probe] (whether the
- *   Homewind runs Virtual Ride Control). ShiftRuntime decides from it whether the Karoo's own
- *   server may run (never both as controller). Failed polls count only while the Karoo's Wi-Fi is
+ * - [start] / [stop]: for one Homewind address (another address = stop, then start), polls
+ *   `GET /api/v1/state` every second and publishes [probe] (whether the Homewind runs Virtual
+ *   Ride Control). In Companion mode the Karoo never runs its own server. Failed polls count only while the Karoo's Wi-Fi is
  *   up; a Homewind once seen stays [Probe.Feature] until [stop] (a silent Homewind never starts a
  *   second controller), [Probe.Unreachable] only when it never answered since [start].
  * - [setSending] on (the Companion target is selected): keeps a session (session call, 2 s limit,
@@ -40,7 +40,6 @@ import kotlin.math.abs
  * ([gen]) so a call still running when [stop] came changes nothing. The token is never logged.
  */
 class CompanionLink(
-    private val host: () -> String?,
     private val wifiUp: StateFlow<Boolean>,
     private val scope: CoroutineScope,
     private val clock: () -> Long,
@@ -63,9 +62,17 @@ class CompanionLink(
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
 
-    /** Homewind answered the last poll. */
-    @Volatile var reachable = false
-        private set
+    /** Homewind answered the last poll (inside lock). */
+    private var reachable = false
+
+    /** Never answered since [start], or no answer for longer than one lost poll or two. */
+    val silent: Boolean
+        get() = synchronized(lock) {
+            _probe.value == Probe.Unreachable || (_probe.value != Probe.Unknown && !answeredLately())
+        }
+
+    /** The last answered poll is recent enough to keep sending (inside lock). */
+    private fun answeredLately() = clock() - lastPollOkAt < CONNECTED_GRACE_MS
 
     private val lock = Any()
     private var gen = 0L
@@ -96,7 +103,7 @@ class CompanionLink(
     @Volatile var sending = false
         private set
 
-    fun start() = synchronized(lock) {
+    fun start(host: String) = synchronized(lock) {
         if (pollJob != null) return
         gen++
         sessionEndpoint = true
@@ -105,7 +112,7 @@ class CompanionLink(
         reachable = false
         _probe.value = Probe.Unknown
         val g = gen
-        pollJob = scope.launch(Dispatchers.IO) { pollLoop(g) }
+        pollJob = scope.launch(Dispatchers.IO) { pollLoop(host, g) }
     }
 
     fun stop() {
@@ -179,7 +186,7 @@ class CompanionLink(
         val tok: Long
         synchronized(lock) {
             tok = token ?: return false
-            if (!_connected.value || !sending) return false
+            if (!_connected.value || !sending || !answeredLately()) return false
             eventId = (eventId + 1) and 0xFFFF
             id = eventId
         }
@@ -196,62 +203,59 @@ class CompanionLink(
 
     // ---- poll and session ------------------------------------------------------------------
 
-    private suspend fun pollLoop(g: Long) {
+    private suspend fun pollLoop(h: String, g: Long) {
         var failures = 0
         var wifiUpAt = if (wifiUp.value) clock() - WIFI_SETTLE_MS else -1L
         while (currentCoroutineContext().isActive) {
-            val h = host()
-            if (h != null) {
-                val result = try {
-                    HomewindHttp.get(h, StateParser.PATH)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    null
-                }
-                val now = clock()
-                synchronized(lock) {
-                    if (g != gen) return
-                    if (result != null && result.first == 200 && "v=" in result.second) {
-                        failures = 0
-                        lastPollOkAt = now
-                        if (wifiUpAt < 0) wifiUpAt = now
-                        reachable = true
-                        val info = if (sessionEndpoint) CompanionProtocol.parseState(result.second) else null
-                        val next = if (info == null) Probe.NoFeature else Probe.Feature(info)
-                        val prevInfo = (_probe.value as? Probe.Feature)?.info
-                        if (info != null && (prevInfo?.rc != info.rc || prevInfo.karooInput != info.karooInput)) {
-                            // Homewind changed (ready after a boot, input back to Karoo): try again now.
-                            refusals = 0
-                            retryUntil = 0L
+            val result = try {
+                HomewindHttp.get(h, StateParser.PATH)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            val now = clock()
+            synchronized(lock) {
+                if (g != gen) return
+                if (result != null && result.first == 200 && "v=" in result.second) {
+                    failures = 0
+                    lastPollOkAt = now
+                    if (wifiUpAt < 0) wifiUpAt = now
+                    reachable = true
+                    val info = if (sessionEndpoint) CompanionProtocol.parseState(result.second) else null
+                    val next = if (info == null) Probe.NoFeature else Probe.Feature(info)
+                    val prevInfo = (_probe.value as? Probe.Feature)?.info
+                    if (info != null && (prevInfo?.rc != info.rc || prevInfo.karooInput != info.karooInput)) {
+                        // Homewind changed (ready after a boot, input back to Karoo): try again now.
+                        refusals = 0
+                        retryUntil = 0L
+                    }
+                    if (next != _probe.value) logProbe(next)
+                    _probe.value = next
+                } else {
+                    reachable = false
+                    if (!wifiUp.value) wifiUpAt = -1L else if (wifiUpAt < 0) wifiUpAt = now
+                    // Right after Wi-Fi comes up the first requests often fail (address, ARP):
+                    // count failures only once it has been up for WIFI_SETTLE_MS.
+                    if (wifiUp.value && now - wifiUpAt >= WIFI_SETTLE_MS) {
+                        failures++
+                        val p = _probe.value
+                        // Once Homewind answered in this run it stays the controller: a silent
+                        // Homewind (measured 2026-12-21: up to ~25 s, its app lost at the same time)
+                        // comes back with the same session; a Karoo server meanwhile would be a
+                        // second controller. The route is decided afresh at the next start.
+                        val gone = p == Probe.Unknown && failures >= 2
+                        if (gone) {
+                            log("companion: Homewind not reachable")
+                            _probe.value = Probe.Unreachable
                         }
-                        if (next != _probe.value) logProbe(next)
-                        _probe.value = next
                     } else {
-                        reachable = false
-                        if (!wifiUp.value) wifiUpAt = -1L else if (wifiUpAt < 0) wifiUpAt = now
-                        // Right after Wi-Fi comes up the first requests often fail (address, ARP):
-                        // count failures only once it has been up for WIFI_SETTLE_MS.
-                        if (wifiUp.value && now - wifiUpAt >= WIFI_SETTLE_MS) {
-                            failures++
-                            val p = _probe.value
-                            // Once Homewind answered in this run it stays the controller: a silent
-                            // Homewind (measured 2026-12-21: up to ~25 s, its app lost at the same time)
-                            // comes back with the same session; a Karoo server meanwhile would be a
-                            // second controller. The route is decided afresh at the next start.
-                            val gone = p == Probe.Unknown && failures >= 2
-                            if (gone) {
-                                log("companion: Homewind not reachable")
-                                _probe.value = Probe.Unreachable
-                            }
-                        } else {
-                            // Karoo Wi-Fi off: nothing is known about Homewind, no decision either way.
-                            failures = 0
-                        }
+                        // Karoo Wi-Fi off: nothing is known about Homewind, no decision either way.
+                        failures = 0
                     }
                 }
-                if (sending) session(h, g) else synchronized(lock) { if (g == gen) _connected.value = false }
             }
+            if (sending) session(h, g) else synchronized(lock) { if (g == gen) _connected.value = false }
             delay(CompanionProtocol.POLL_MS)
         }
     }
@@ -376,6 +380,11 @@ class CompanionLink(
     private suspend fun udpLoop() {
         while (currentCoroutineContext().isActive && sending) {
             synchronized(lock) {
+                if (_connected.value && !answeredLately()) {
+                    // A hanging poll must not stretch the limit: checked here, not only after it.
+                    log("companion: Homewind silent, sending paused")
+                    _connected.value = false
+                }
                 if (sending && _connected.value && token != null) {
                     val now = clock()
                     val a = angleTenths

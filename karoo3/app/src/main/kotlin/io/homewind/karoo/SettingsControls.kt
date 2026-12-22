@@ -36,8 +36,6 @@ class SettingsControls(
     private var hrManual: Boolean? = null
     private var ftpManual: Boolean? = null
 
-    val overlayOpen: Boolean get() = panel != Panel.MAIN
-
     /** Back: closes an open overlay. False when there was none. */
     fun back(): Boolean {
         if (panel == Panel.MAIN) return false
@@ -106,8 +104,8 @@ class SettingsControls(
     private fun shownOnly(v: SettingsPort.Values) {
         header(v)
         box.addView(kit.warn("Shown only: Homewind Karoo is in use. Switch the mode on the start screen to change the device."), kit.block(6))
-        val mode = v.mode.label + (if (v.runsAs != v.mode) " (runs as ${v.runsAs.label})" else "")
-        box.addView(kit.pair(kit.halfTile("Mode", mode, onClick = null), kit.halfTile("Cooldown", v.cooldown?.let { FanModeRules.cooldownLabel(it) } ?: "–", onClick = null)), kit.block(10))
+        box.addView(kit.pair(kit.halfTile("Mode", v.mode.label, onClick = null), kit.halfTile("Cooldown", v.cooldown?.let { FanModeRules.cooldownLabel(it) } ?: "–", onClick = null)), kit.block(10))
+        if (v.runsAs != v.mode) box.addView(kit.hint("Runs as ${v.runsAs.label} now."), kit.block(2))
         box.addView(kit.pair(kit.halfTile("HR · bpm", hrText(v), onClick = null), kit.halfTile("FTP", v.ftp?.let { "$it W" } ?: "Not set", onClick = null)), kit.block(6))
     }
 

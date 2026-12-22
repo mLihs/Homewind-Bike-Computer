@@ -34,7 +34,7 @@ Planned: Garmin (Connect IQ).
 - **Three modes.** Pure follows your heart rate, Smart falls slowly after hard efforts, Hybrid adds power so the fan reacts before your heart rate does.
 - **Watch the ride.** Graphs of fan speed and heart rate over the last 10 minutes, plus sensor, app and trainer fields (Companion).
 - **Fan setup on the Karoo** (Homewind Karoo): Xiaomi login by QR code, Dyson login by e-mail code, or add fans by hand. Fans run only while a ride records and cool down at the end.
-- **Virtual Shifting and steering (beta)** for MyWhoosh and other OpenBikeControl apps: shift from AXS bonus buttons or Blips, steer at junctions by turning the bar or with the Steering field. Works in both modes.
+- **Virtual Shifting and steering** for MyWhoosh, Zwift and other OpenBikeControl apps: shift from AXS bonus buttons or Blips, steer by turning the bar or with the Steering field. In Homewind Karoo mode the Karoo is the controller; in Homewind Companion mode it works through a Homewind with Virtual Ride Control.
 - **Demo mode** with a simulated ride, for photos and trying the fields without fans.
 
 **What you need**

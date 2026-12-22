@@ -24,7 +24,7 @@ class ViewKit(private val context: Context) {
 
     /** The root of a page: black, padded. */
     fun root() = column().apply {
-        setPadding(dp(16), dp(8), dp(16), dp(16))
+        setPadding(dp(14), dp(8), dp(14), dp(16)) // the Karoo 3 screen is 240 x 400 dp
         setBackgroundColor(Color.BLACK)
     }
 
@@ -122,7 +122,7 @@ class ViewKit(private val context: Context) {
             addView(
                 TextView(context).apply {
                     text = label
-                    textSize = if (labels.size > 3) 15f else 16f
+                    textSize = 15f
                     setTextColor(if (i == selected) Color.BLACK else Color.WHITE)
                     setTypeface(typeface, Typeface.BOLD)
                     gravity = Gravity.CENTER
@@ -140,14 +140,19 @@ class ViewKit(private val context: Context) {
         }
     }
 
-    /** "Min HR   −  110 bpm  +". */
-    fun stepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        addView(text(label, 16f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        addView(button("−") { onMinus() }, LinearLayout.LayoutParams(dp(64), WRAP_CONTENT))
-        addView(text(value, 17f, bold = true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(96), WRAP_CONTENT))
-        addView(button("+") { onPlus() }, LinearLayout.LayoutParams(dp(64), WRAP_CONTENT))
+    /** Label on its own line, below it "−  110 bpm  +": beside each other they do not fit in a card on 240 dp. */
+    fun stepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) = column().apply {
+        addView(text(label, 15f, bold = true))
+        addView(
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(button("−") { onMinus() }, LinearLayout.LayoutParams(dp(56), WRAP_CONTENT))
+                addView(text(value, 17f, bold = true).apply { gravity = Gravity.CENTER; maxLines = 1 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(button("+") { onPlus() }, LinearLayout.LayoutParams(dp(56), WRAP_CONTENT))
+            },
+            block(4),
+        )
     }
 
     /** A card that opens something: title, value line, "›" on the right. [dot]: a status dot before the title. */
@@ -187,20 +192,20 @@ class ViewKit(private val context: Context) {
     fun tile(title: String, status: Pair<String, Int>, inUse: Boolean, framed: Boolean = true, icon: Int? = null, onClick: () -> Unit) = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        if (framed) background = rounded(CONTROL, 10)
-        setPadding(dp(14), dp(12), dp(14), dp(14))
+        if (framed) background = rounded(SECTION, 10)
+        setPadding(dp(12), dp(12), dp(12), dp(14))
         if (icon != null) {
             addView(
                 ImageView(context).apply {
                     setImageResource(icon)
                     setColorFilter(if (inUse) GREEN else MUTED)
                 },
-                LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) },
+                LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) },
             )
         }
         addView(
             column().apply {
-                addView(text(title, 19f, bold = true))
+                addView(text(title, 16f, bold = true))
                 addView(
                     LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
@@ -321,7 +326,8 @@ class ViewKit(private val context: Context) {
         const val GREEN = 0xFF06BB60.toInt()
         const val ORANGE = 0xFFFC9300.toInt()
         const val PINK = 0xFFF00F66.toInt()
-        const val CONTROL = 0xFF1E1E2A.toInt()
+        const val CONTROL = 0xFF2A2A38.toInt() // buttons and tiles; must stand out from SECTION and DIALOG
+        const val DIALOG = 0xFF1E1E2A.toInt()
         const val SECTION = 0xFF16161A.toInt() // section card, a little lighter than the black page
         const val MUTED = 0xB3FFFFFF.toInt()
         const val DIVIDER = 0x26FFFFFF

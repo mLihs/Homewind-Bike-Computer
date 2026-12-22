@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import io.homewind.karoo.core.FanDot
@@ -146,30 +145,33 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         )
     }
 
-    private fun companionStatus(): Pair<String, Tone> {
-        val p = port as CompanionPort
-        val host = Prefs.host(activity)
-        return when {
-            host == null -> "No device set up" to Tone.WARN
-            p.reachable -> "Connected · ${Prefs.name(activity) ?: host}" to Tone.GOOD
-            else -> p.problem to (if (p.problem == "Checking…") Tone.MUTED else Tone.WARN)
-        }
-    }
-
     private fun head() {
-        val status = if (karoo) SettingsRules.karooStatus(karooNow()) else companionStatus()
+        val status = if (karoo) SettingsRules.karooStatus(karooNow()) else null
         val use = inUse()
         val demo = Prefs.demoMode(activity).value
-        val key = listOf(status, use, demo)
+        val switchOn = LightRuntime.fansOn.value
+        val key = listOf(status, use, demo, switchOn)
         if (key == headShown) return
         headShown = key
         head.removeAllViews()
         // The mode is chosen on the start screen (popup on the other tile); this page only shows it.
-        head.addView(kit.infoRow(title, if (!full) null else if (karoo) Info.KAROO else Info.COMPANION, size = 20f, top = 0))
+        head.addView(kit.infoRow(title, if (!full) null else if (karoo) Info.KAROO else Info.COMPANION, size = if (full) 17f else 20f, top = 0))
         // Companion: the device card right below says the same (state, "In use"), so no status line.
-        if (karoo) head.addView(kit.statusLine(status.first, kit.color(status.second), inUse = use))
-        if (karoo && status.first == "No HR") head.addView(kit.hint("Check that the sensor is on in your ride profile."))
+        if (status != null) {
+            // "Ready – starts with your ride" does not fit beside "In use" on 240 dp: second half below.
+            val parts = status.first.split(" – ", limit = 2)
+            head.addView(kit.statusLine(parts[0], kit.color(status.second), inUse = use))
+            if (parts.size > 1) head.addView(kit.hint(parts[1].replaceFirstChar { it.uppercase() } + "."))
+        }
+        if (status?.first == "No HR") head.addView(kit.hint("Check that the sensor is on in your ride profile."))
         if (demo) head.addView(kit.banner("DEMO MODE ON · fields show a simulated ride"), kit.block(4))
+        // In a ride (compact screen) there is no Fans card: the switch sits right here.
+        if (!full && karoo && use) head.addView(fansSwitch(switchOn), kit.block(8))
+    }
+
+    private fun fansSwitch(on: Boolean) = kit.segments(listOf("Fans ON", "Fans OFF"), if (on) 0 else 1) { i ->
+        if ((i == 0) != LightRuntime.fansOn.value) LightRuntime.toggleFans()
+        refresh()
     }
 
     // ---- Cards below the head ------------------------------------------------------------------
@@ -194,13 +196,7 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         mid.addView(card, kit.block(12))
         card.addView(kit.sectionLabel("Fans"))
         if (use) {
-            card.addView(
-                kit.segments(listOf("Fans ON", "Fans OFF"), if (switchOn) 0 else 1) { i ->
-                    if ((i == 0) != LightRuntime.fansOn.value) LightRuntime.toggleFans()
-                    refresh()
-                },
-                kit.block(8),
-            )
+            card.addView(fansSwitch(switchOn), kit.block(8))
         }
         val set = entries.withIndex().filter { it.value != null }
         if (set.isEmpty()) card.addView(kit.warn("No fans set up yet."), kit.block(8))
@@ -264,7 +260,7 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
                 addView(
                     kit.card(
                         name ?: "Homewind",
-                        if (p.reachable) "Connected · $host" else "${p.problem} · $host",
+                        if (p.reachable) host else p.problem, // green dot = connected; one line on 240 dp
                         detailColor = if (p.reachable || checking) ViewKit.MUTED else ViewKit.ORANGE,
                         dot = if (p.reachable) ViewKit.GREEN else if (checking) ViewKit.BADGE_GREY else ViewKit.ORANGE,
                         plain = true,
@@ -289,7 +285,7 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
     }
 }
 
-/** Page "Homewind Karoo": mode, cooldown, heart rate, FTP, the fans and their setup. */
+/** Page "Homewind Karoo": the fans, then mode, cooldown, heart rate and FTP, then the sensors. */
 class KarooActivity : Activity() {
     private lateinit var page: ModePage
 
@@ -314,7 +310,7 @@ class KarooActivity : Activity() {
     }
 }
 
-/** Page "Homewind Companion": the device's mode, cooldown, heart rate and FTP, its QR code and "Setup". */
+/** Page "Homewind Companion": the device, then its mode, cooldown, heart rate and FTP. */
 class CompanionActivity : Activity() {
     private lateinit var page: ModePage
 

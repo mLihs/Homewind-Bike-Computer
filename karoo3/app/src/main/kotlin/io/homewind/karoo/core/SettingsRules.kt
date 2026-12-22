@@ -38,15 +38,6 @@ object SettingsRules {
         else -> Page.CONNECT
     }
 
-    /** The page of the mode that is not active shows "Use this mode". */
-    fun showsUseThisMode(page: Page, karooModeActive: Boolean): Boolean = when (page) {
-        Page.KAROO -> !karooModeActive
-        Page.COMPANION, Page.CONNECT -> karooModeActive
-    }
-
-    /** The mode after "Use this mode" on [page]: true = Homewind Karoo. The only way the mode changes. */
-    fun modeAfterUse(page: Page): Boolean = page == Page.KAROO
-
     enum class Tone { GOOD, NORMAL, WARN, MUTED }
 
     /** What the Karoo page knows about the engine; [fans] = fans switched on in the setup. */

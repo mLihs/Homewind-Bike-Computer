@@ -7,6 +7,7 @@ import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.StyleSpan
@@ -38,7 +39,7 @@ import kotlin.math.roundToInt
 /**
  * Start screen "Homewind": two tiles, one per mode, each with a status badge. A tap opens the
  * mode's page; the mode in use is framed green. A tap on the other tile asks "Use <mode>?" (popup).
- * Below: Virtual Ride Control (Virtual Shifting, ride app, Steering) on a grey card, then Diagnosis & Demo.
+ * Virtual Ride Control is part of the tile in use, inside its green frame; below: Diagnosis & Demo.
  * Plain views, no extra UI libraries.
  */
 class SettingsActivity : Activity() {
@@ -57,12 +58,17 @@ class SettingsActivity : Activity() {
     private lateinit var rideBody: LinearLayout
     private var steerStatus: TextView? = null
     private lateinit var demoBanner: TextView
+    private var useDialog: Dialog? = null
     private var liveTestRunning = false
     private var liveTick: Runnable? = null
     private var shiftTick: Runnable? = null
     private var tilesShown: Any? = null
     private var deviceState = State.NONE
     private var checking = false
+    /** What the last device check was for: address and Wi-Fi state, and when. */
+    private var checkedFor: Pair<String?, Boolean>? = null
+    private var checkedAt = 0L
+    private var steerSwitch: Switch? = null
 
     /** Fans set up for Homewind Karoo (for the tile badge); read when the screen comes to the front. */
     private var karooFans = 0
@@ -84,23 +90,25 @@ class SettingsActivity : Activity() {
         // Homewind Karoo: the Karoo's own OBC / Zwift server; Companion: through Homewind.
         // Layout: header with the main switch; when on: status, ride app (Karoo mode), Steering,
         // Control without recording, each part under a thin divider.
-        ride = kit.column().apply { setPadding(kit.dp(14), 0, kit.dp(14), kit.dp(12)) }
+        ride = kit.column().apply { setPadding(kit.dp(12), 0, kit.dp(12), kit.dp(12)) }
         ride.addView(kit.divider(), kit.dividerBlock(0, 4))
         ride.addView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                addView(kit.infoRow("Virtual Ride Control", Info.RIDE_CONTROL, size = 17f, top = 0), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                addView(kit.infoRow("Virtual Ride Control", Info.RIDE_CONTROL, size = 16f, top = 0), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                 // The one main switch (Prefs.virtualShifting): shifting and, with Steering, steering.
                 addView(
                     Switch(this@SettingsActivity).apply {
+                        contentDescription = "Virtual Ride Control"
+                        minHeight = kit.dp(48)
                         isChecked = Prefs.virtualShifting(this@SettingsActivity).value
                         setOnCheckedChangeListener { _, on ->
                             Prefs.setVirtualShifting(this@SettingsActivity, on)
                             rideBody.visibility = if (on) View.VISIBLE else View.GONE
                         }
                     },
-                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = kit.dp(12) },
+                    LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = kit.dp(8) },
                 )
             },
         )
@@ -130,10 +138,11 @@ class SettingsActivity : Activity() {
         // Steering with the Karoo: bar angle → steering in the connected app.
         if (SteerRuntime.available(this)) {
             rideBody.addView(kit.divider(), kit.dividerBlock(12, 4))
-            rideBody.addView(switch("Steering", Prefs.steering(this).value) {
+            steerSwitch = switch("Steering", Prefs.steering(this).value) {
                 Prefs.setSteering(this, it)
                 showSteerStatus()
-            })
+            }
+            rideBody.addView(steerSwitch)
             steerStatus = kit.badge()
             steerBody = kit.column().apply {
                 addView(steerStatus, kit.badgeBlock(0))
@@ -204,10 +213,10 @@ class SettingsActivity : Activity() {
         )
     }
 
-    private fun switch(label: String, checked: Boolean, small: Boolean = false, onChange: (Boolean) -> Unit) = Switch(this).apply {
+    private fun switch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) = Switch(this).apply {
         text = label
-        textSize = if (small) 14f else 16f
-        setTextColor(if (small) ViewKit.MUTED else Color.WHITE)
+        textSize = 16f
+        setTextColor(Color.WHITE)
         minHeight = kit.dp(48)
         isChecked = checked
         setOnCheckedChangeListener { _, on -> onChange(on) }
@@ -257,7 +266,7 @@ class SettingsActivity : Activity() {
     /** [tile] (the mode in use) with the Virtual Ride Control part below it, one framed card. */
     private fun withRide(tile: View) = kit.column().apply {
         background = GradientDrawable().apply {
-            setColor(ViewKit.CONTROL)
+            setColor(ViewKit.SECTION)
             cornerRadius = kit.dp(10).toFloat()
             setStroke(kit.dp(3), ViewKit.GREEN)
         }
@@ -274,10 +283,11 @@ class SettingsActivity : Activity() {
     private fun askUse(companionTile: Boolean) {
         val name = if (companionTile) ModePage.COMPANION else ModePage.KAROO
         val needsSetup = companionTile && Prefs.host(this) == null
+        if (useDialog?.isShowing == true) return // double tap
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val box = kit.column().apply {
-            background = kit.rounded(ViewKit.CONTROL, 12)
+            background = kit.rounded(ViewKit.DIALOG, 12)
             setPadding(kit.dp(16), kit.dp(14), kit.dp(16), kit.dp(10))
         }
         box.addView(kit.title(if (needsSetup) "Set up $name?" else "Use $name?"))
@@ -285,14 +295,14 @@ class SettingsActivity : Activity() {
             kit.text(
                 when {
                     needsSetup -> "No Homewind device is set up yet. Connect one first; Homewind Karoo stays in use until you switch."
-                    companionTile -> "${ModePage.KAROO} is in use now. Its fans are switched off at once; the Homewind device controls the fans then."
-                    else -> "${ModePage.COMPANION} is in use now. This Karoo then controls the fans itself; the connection to the device ends."
+                    companionTile -> "${ModePage.KAROO} stops and its fans switch off at once. The Homewind device controls the fans then."
+                    else -> "This Karoo then controls the fans itself. The connection to the Homewind device ends."
                 },
-                15f,
+                14f,
             ),
-            kit.block(6),
+            kit.block(4),
         )
-        if (!needsSetup) box.addView(kit.warn("Only one controls the fans. If both drive the same fans, remove them in one place."), kit.block(6))
+        if (!needsSetup) box.addView(kit.warn("Set up each fan in one mode only."), kit.block(2))
         if (needsSetup) {
             box.addView(kit.button("Set up Homewind", primary = true) { dialog.dismiss(); open(companionTile = true) }, kit.block(12))
         } else {
@@ -316,12 +326,14 @@ class SettingsActivity : Activity() {
             },
             kit.block(4),
         )
-        dialog.setContentView(box)
+        // The screen is only 400 dp high: scrolls if it does not fit (large font setting).
+        dialog.setContentView(ScrollView(this).apply { addView(box) })
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(resources.displayMetrics.widthPixels - kit.dp(24), ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         dialog.show()
+        useDialog = dialog
     }
 
     /** Opens a mode's page (or Connect Homewind while no device is saved). */
@@ -336,6 +348,9 @@ class SettingsActivity : Activity() {
     /** Asks the saved device once, for the tile badge. */
     private fun checkSaved() {
         val host = Prefs.host(this)
+        if (host != checkedFor?.first) deviceState = State.CHECKING // another device: nothing known yet
+        checkedFor = host to WifiWatcher.up.value
+        checkedAt = SystemClock.elapsedRealtime()
         if (host == null) {
             deviceState = State.NONE
             showTiles()
@@ -343,18 +358,29 @@ class SettingsActivity : Activity() {
         }
         if (checking) return
         checking = true
-        if (deviceState != State.OK) deviceState = State.CHECKING
+        if (deviceState == State.NONE) deviceState = State.CHECKING
         showTiles()
         thread {
             val (info, _) = HomewindHttp.testConnection(host)
             runOnUiThread {
                 checking = false
                 if (isDestroyed) return@runOnUiThread
+                if (Prefs.host(this) != host) { // device changed meanwhile: this answer is for the old one
+                    checkSaved()
+                    return@runOnUiThread
+                }
                 deviceState = if (info != null) State.OK else State.FAIL
                 if (info != null && info.hostname != null && info.hostname != Prefs.name(this)) Prefs.save(this, host, info.hostname)
                 showTiles()
             }
         }
+    }
+
+    /** While the screen is open: again after a change of Wi-Fi or address, and every 5 s while there is no answer. */
+    private fun recheck() {
+        val now = Prefs.host(this) to WifiWatcher.up.value
+        val retry = deviceState == State.FAIL && now.second && SystemClock.elapsedRealtime() - checkedAt >= 5_000
+        if (now != checkedFor || retry) checkSaved()
     }
 
     private fun showDemoBanner() {
@@ -420,10 +446,12 @@ class SettingsActivity : Activity() {
         SteerRuntime.attach(this)
         ShiftRuntime.acquire(ShiftRuntime.SETTINGS)
         karooFans = FanStore.fanCount(this)
+        steerSwitch?.isChecked = Prefs.steering(this).value // may have been changed from the field
         tilesShown = null
         checkSaved()
         val tick = object : Runnable {
             override fun run() {
+                recheck()
                 showTiles()
                 showShiftStatus()
                 shiftStatus.postDelayed(this, if (Prefs.steering(this@SettingsActivity).value) 250 else 1_000)
@@ -434,6 +462,8 @@ class SettingsActivity : Activity() {
     }
 
     override fun onStop() {
+        useDialog?.dismiss() // never outlives the screen
+        useDialog = null
         shiftTick?.let { shiftStatus.removeCallbacks(it) }
         shiftTick = null
         ShiftRuntime.release(ShiftRuntime.SETTINGS)
@@ -457,7 +487,7 @@ class SettingsActivity : Activity() {
             s.kind == RideState.Kind.OFF && !Prefs.virtualShifting(this).value -> Triple("Off", ViewKit.BADGE_GREY, "")
             ShiftRuntime.homewindWithoutFeature -> Triple("Needs a Homewind update", ORANGE, "Your Homewind has no Virtual Ride Control yet. Update Homewind, then shift and steer through it.")
             info != null && info.rc == CompanionProtocol.Rc.OFF -> Triple("Off on Homewind", ViewKit.BADGE_GREY, "Turn on Virtual Ride Control on Homewind.")
-            !ShiftRuntime.homewindReachable && s.kind != RideState.Kind.NO_WIFI -> Triple("Homewind not reachable", ORANGE, "Through Homewind.")
+            ShiftRuntime.homewindSilent && s.kind != RideState.Kind.NO_WIFI -> Triple("Homewind not reachable", ORANGE, "Through Homewind.")
             info != null && !info.karooInput -> Triple("Homewind uses its Touch", ViewKit.BADGE_GREY, "Set the input to Karoo on Homewind to shift from here.")
             s.kind == RideState.Kind.OFF -> Triple("Off", ViewKit.BADGE_GREY, "Through Homewind.")
             s.kind == RideState.Kind.NO_WIFI && info?.rc == CompanionProtocol.Rc.NOWIFI -> Triple("Homewind: no Wi-Fi", ORANGE, "Through Homewind.")
