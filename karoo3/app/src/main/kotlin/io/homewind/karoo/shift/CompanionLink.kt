@@ -217,12 +217,12 @@ class CompanionLink(
             val now = clock()
             synchronized(lock) {
                 if (g != gen) return
-                if (result != null && result.first == 200 && "v=" in result.second) {
+                if (result != null && CompanionProtocol.stateAnswered(result.first, result.second, _probe.value is Probe.Feature)) {
                     failures = 0
                     lastPollOkAt = now
                     if (wifiUpAt < 0) wifiUpAt = now
                     reachable = true
-                    val info = if (sessionEndpoint) CompanionProtocol.parseState(result.second) else null
+                    val info = if (sessionEndpoint && result.first == 200) CompanionProtocol.parseState(result.second) else null
                     val next = if (info == null) Probe.NoFeature else Probe.Feature(info)
                     val prevInfo = (_probe.value as? Probe.Feature)?.info
                     if (info != null && (prevInfo?.rc != info.rc || prevInfo.karooInput != info.karooInput)) {

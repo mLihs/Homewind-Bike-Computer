@@ -81,6 +81,14 @@ object CompanionProtocol {
         val app: String,
     )
 
+    /**
+     * Did Homewind answer a state poll? 404 = firmware before 2.2, which has no state API and so
+     * no Virtual Ride Control. Not when the feature was seen before ([featureSeen]): then a 404 is
+     * a passing state (fan setup, restart) and counts as no answer.
+     */
+    fun stateAnswered(code: Int, body: String, featureSeen: Boolean): Boolean =
+        if (code == 404) !featureSeen else code == 200 && "v=" in body
+
     fun parseState(body: String): Info? {
         val kv = HashMap<String, String>()
         for (raw in body.lineSequence()) {

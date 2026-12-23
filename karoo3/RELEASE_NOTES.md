@@ -6,10 +6,11 @@ shown on the Karoo). Keep each section short; lines start with "- ".
 
 ## 1.9.0
 
-- Homewind Companion: the Karoo shifts and steers through Homewind (Homewind is the controller for MyWhoosh or Zwift; needs Homewind with Virtual Ride Control). The Karoo is the controller itself only in Homewind Karoo mode; in Companion mode the ride app choice is hidden.
-- Settings: Virtual Ride Control is now part of the tile of the mode in use, with one main switch (Virtual Ride Control) and Steering below it.
-- Settings redesigned: you switch the mode on the start screen (tap the other tile, it asks first); the mode pages are tidy cards, the same build for both.
-- If you shift and steer in MyWhoosh or Zwift without a Homewind device: tap **Homewind Karoo** on the start screen and choose "Use this mode"; in Homewind Companion mode the Karoo no longer acts as the controller itself.
+- You shift or steer in MyWhoosh or Zwift without a Homewind device? After this update open the Homewind settings, tap "Homewind Karoo" and choose "Use this mode". Otherwise shifting stays off.
+- With a Homewind device: shift and steer through it. Connect MyWhoosh or Zwift to Homewind, not to the Karoo. Needs a Homewind firmware with Virtual Ride Control; update Homewind first.
+- New start screen: a tap on the other tile switches the mode, after a question. Virtual Ride Control is part of the tile in use, with one main switch and Steering below it.
+- When shifting is off, the Virtual Shifting field and the alert say why.
+- Shifting and steering no longer stop while you are on a settings page, in the fan setup or at the QR code.
 
 ## 1.8.2
 

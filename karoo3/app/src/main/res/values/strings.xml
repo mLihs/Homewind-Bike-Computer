@@ -37,7 +37,7 @@
     <string name="field_shift">Virtual Shifting</string>
     <string name="field_steer">Steering</string>
     <string name="field_steer_description">Steer left and right in MyWhoosh (OpenBikeControl, one tap = 3 short presses), and steering with the bar: on/off and set straight; needs Virtual Shifting</string>
-    <string name="field_shift_description">Shift state and keys for MyWhoosh and other OpenBikeControl apps; works without Homewind</string>
+    <string name="field_shift_description">Shift state and keys for MyWhoosh and other OpenBikeControl apps and Zwift; works without a device in Homewind Karoo mode</string>
     <string name="action_plus">Homewind +</string>
     <string name="action_minus">Homewind −</string>
     <string name="action_mode">Homewind mode</string>

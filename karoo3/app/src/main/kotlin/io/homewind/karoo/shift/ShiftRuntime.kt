@@ -227,7 +227,7 @@ object ShiftRuntime {
 
     /** Why ride control is off although the main switch is on, for the field and the alert; null = no reason to name. */
     private fun offHint(indoor: Boolean, recording: Boolean, route: Route?, probe: CompanionLink.Probe): String? = when {
-        route == null -> "Set up Homewind"
+        route == null -> "Use Homewind Karoo" // no device: the mode in which the Karoo shifts itself
         !indoor && !recording -> "Starts with the ride"
         route == Route.HOMEWIND && probe is CompanionLink.Probe.NoFeature -> "Update Homewind"
         route == Route.HOMEWIND && probe is CompanionLink.Probe.Feature && probe.info.rc == CompanionProtocol.Rc.OFF -> "Off on Homewind"

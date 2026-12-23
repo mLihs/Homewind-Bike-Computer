@@ -47,7 +47,7 @@ The Karoo's motion sensor (gyroscope + accelerometer, no magnetometer) measures 
 | 8° | pressed 250 of 400 ms |
 | about 12° and more | held (full turn) |
 
-Up to 1.7.4 the key was held from 10° until the bar was back under 7°. Switch **Steering with the Karoo** in the settings, under Virtual Shifting; it runs only while Virtual Shifting is on and an app is connected.
+Up to 1.7.4 the key was held from 10° until the bar was back under 7°. Switch **Steering** in the settings, under Virtual Ride Control; it runs only while Virtual Ride Control is on and an app is connected.
 
 - Straight is where the bar is when the app connects; **Set straight** resets it.
 - While no key is held, inside ±4° for 3 s, straight follows the bar slowly (5 s time constant). That catches sensor drift (measured <1° in 7 min) and a trainer that turns on the mat in standing efforts (measured ~2°). A very slow turn-in (about 1°/s) therefore needs more bar before it steers; a normal turn-in does not.
@@ -61,7 +61,7 @@ Up to 1.7.4 the key was held from 10° until the bar was back under 7°. Switch 
 
 Virtual Shifting and steering also work with Zwift, over Wi-Fi (WFTNP, the network path of the
 ride control library's `ZwiftTarget`). One ride app at a time: Homewind settings → below
-"Virtual Ride Control" (Homewind Karoo mode): "MyWhoosh and other OpenBikeControl apps" or "Zwift". A change
+"Virtual Ride Control" (Homewind Karoo mode): "MyWhoosh" (and other OpenBikeControl apps) or "Zwift". A change
 stops the old one (keys released) and starts the new one.
 
 - The Karoo announces itself as **"Homewind Karoo XXXX"** (`_wahoo-fitness-tnp._tcp`, port 36866,
@@ -212,7 +212,7 @@ Which buttons can carry Karoo actions: bonus buttons on SRAM RED AXS and Force A
 1. Install the APK on the Karoo: share the APK link from the [latest release](https://github.com/mLihs/Homewind-Bike-Computer/releases/latest) to the Hammerhead Companion app (or build it yourself, see "Build and install").
 2. Open **Homewind** in the Karoo's app list.
 3. Tap the tile **Homewind Companion**. Without a device set up this opens **Connect Homewind**: **Search** finds Homewind with mDNS (`homewind-xxxxxxxx`). Tap the entry: it is tested and saved in one step. If nothing is found (some routers block multicast), type the IP address and tap **Test and save**. The Homewind web UI or the router shows the address; a fixed IP in the router helps. A new address that does not answer is not saved.
-4. The page **Homewind Companion** then shows *Connected · name* or why not (*Wi-Fi off*, *Device not reachable*, busy), the device's mode, cooldown, heart rate range and FTP, and under **Homewind Device** a QR code to the web UI (scan it with a phone). **Setup** opens Connect Homewind again. The tile badge on the start screen is checked every time the start screen opens.
+4. The page **Homewind Companion** then shows *Connected · name* or why not (*Wi-Fi off*, *Device not reachable*, busy), the device's mode, cooldown, heart rate range and FTP, and in the card **Homewind Device** **Web interface** (QR code, scan it with a phone) and **Change device** (opens Connect Homewind again). The tile badge on the start screen is checked every time the start screen opens.
 5. If Homewind Karoo was in use, tap the Companion tile on the start screen and **Use this mode** in the popup.
 6. Optional: **Diagnosis & Demo → Live test** (bottom of the start screen, Companion in use) opens the same connection as the data fields for 12 s and shows the interface (state API or WebSocket), what arrives (mode, fan %, HR range, fans) or the error.
    **Demo mode** (switch under Diagnosis & Demo): all Homewind fields show a simulated Zwift ride instead of Homewind, for demos and photos. No Homewind or Wi-Fi needed. The ride is a 10-minute loop that starts at tempo (no warm-up): 4 × 40/20 s intervals, a 15 s sprint, recovery and a threshold climb. Power drives heart rate (with a lag) and the fan (by mode: Pure and Smart follow heart rate, Smart eases off slowly, Hybrid also follows power). The graphs start with the last 10 minutes filled. Plus, minus and mode act on the simulation. While it is on, an orange banner at the top of the start screen says so; the fields themselves show no "demo" label. Virtual Shifting is not simulated.
@@ -297,7 +297,7 @@ Install: `adb install -r app/build/outputs/apk/debug/app-debug.apk` (Karoo via U
 
 On the Karoo with real fans. Log: `adb logcat -s HomewindLight HomewindField HomewindExtension`.
 
-1. **Companion mode unchanged** (Homewind Companion in use): short ride with a Homewind device; fields, plus/minus/mode, Virtual Shifting and Steering as in 1.6.2.
+1. **Companion mode unchanged** (Homewind Companion in use): short ride with a Homewind device; fields, plus/minus/mode as in 1.6.2; Virtual Shifting and Steering through Homewind (firmware with Virtual Ride Control).
 2. **Setup Xiaomi:** Homewind Karoo › Setup fans › Xiaomi › add from account (QR with Mi Home); the fan is saved and tested at once. Add one by hand. Rename, switch one fan off, remove, replace: each is stored without a Save button (close and reopen the screen to check). Wrong token → *Key rejected* or *No answer*, nothing switched.
 3. **Setup Dyson (TP09):** e-mail code login, add, test (finds the address by mDNS). Wrong code → message, second try works. Switch brand → asks first, then the other brand's fans are gone.
 4. **Ride 60 min** in Pure, Smart and Hybrid: fan follows HR; Hybrid reacts to power before HR; Smart/Hybrid cool down slowly. Plus, minus, mode from bonus buttons and from the fields; limits at 50/200 bpm; Hybrid is skipped without power sensor or FTP.

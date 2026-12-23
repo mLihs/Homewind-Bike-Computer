@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.widget.ScrollView
+import io.homewind.karoo.shift.ShiftRuntime
 
 /**
  * Explanations live in info overlays, not on the pages: a page shows values, status and what
@@ -137,7 +138,7 @@ class Info(val title: String, val paragraphs: List<String>) {
         val DEVICE = Info(
             "Homewind Device",
             listOf(
-                "Scan the QR code to open the device's web UI on your phone: sensors, fans, updates.",
+                "Web interface: shows a QR code; scan it to open the device's web UI on your phone (sensors, fans, updates).",
                 "Change device: search for a device or type its address.",
             ),
         )
@@ -180,7 +181,20 @@ class InfoActivity : Activity() {
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(root) })
     }
 
+    // Ride control stays up while its pairing steps are read, as on the settings screens.
+    override fun onStart() {
+        super.onStart()
+        ShiftRuntime.attach(this)
+        ShiftRuntime.acquire(SHIFT_KEY)
+    }
+
+    override fun onStop() {
+        ShiftRuntime.release(SHIFT_KEY)
+        super.onStop()
+    }
+
     companion object {
+        private const val SHIFT_KEY = "settings-info"
         const val EXTRA_TITLE = "title"
         const val EXTRA_TEXT = "text"
     }

@@ -88,4 +88,12 @@ class CompanionProtocolTest {
         assertFalse(CompanionProtocol.connected(info(sess = true, karoo = false), true))
         assertFalse(CompanionProtocol.connected(null, true))
     }
+
+    @Test fun oldFirmwareWithoutStateApiCountsAsAnswered() {
+        assertTrue(CompanionProtocol.stateAnswered(404, "", featureSeen = false)) // before 2.2: "Needs a Homewind update"
+        assertFalse(CompanionProtocol.stateAnswered(404, "", featureSeen = true)) // passing state
+        assertTrue(CompanionProtocol.stateAnswered(200, "v=1\nrc=app", featureSeen = true))
+        assertFalse(CompanionProtocol.stateAnswered(200, "<html>", featureSeen = false))
+        assertFalse(CompanionProtocol.stateAnswered(503, "v=1", featureSeen = false))
+    }
 }
