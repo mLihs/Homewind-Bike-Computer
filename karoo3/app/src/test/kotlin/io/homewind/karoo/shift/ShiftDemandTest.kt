@@ -132,4 +132,14 @@ class ShiftDemandTest {
         d.clear()
         assertFalse(d.demand.value)
     }
+
+    @Test fun everySettingsScreenCountsWithoutIndoor() {
+        d.setIndoor(false)
+        d.acquire("view:shift")
+        assertFalse(d.demand.value)
+        d.acquire("settings-page-1")
+        assertTrue(d.demand.value)
+        d.release("settings-page-1")
+        eventually { !d.demand.value }
+    }
 }

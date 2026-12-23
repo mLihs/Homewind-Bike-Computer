@@ -814,7 +814,7 @@ class FansActivity : Activity() {
 
         /** Shown wherever a Dyson fan is chosen or added: Homewind only sets the airflow. */
         private const val HOT_COOL = "Hot+Cool: switch the heating off in the Dyson app first."
-        private const val KEY = "fans-setup"
+        private const val KEY = "settings-fans" // counts as open settings (ShiftDemand)
         private const val QR_DP = 200
 
         private const val GREEN = 0xFF06BB60.toInt()

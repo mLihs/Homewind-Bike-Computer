@@ -29,7 +29,17 @@ object Prefs {
             .putString(KEY_HOST, normalize(host))
             .putString(KEY_NAME, name)
             .apply()
+        hostFlow(context).value = host(context) ?: normalize(host).takeIf { HostAddress.isValid(it) }
     }
+
+    /** [host] as a flow (ride control watches it to pick direct mode or Homewind). */
+    fun hostState(context: Context): StateFlow<String?> = hostFlow(context).asStateFlow()
+
+    private var hostStateFlow: MutableStateFlow<String?>? = null
+
+    @Synchronized
+    private fun hostFlow(context: Context): MutableStateFlow<String?> =
+        hostStateFlow ?: MutableStateFlow(host(context)).also { hostStateFlow = it }
 
     /** Accepts "192.168.1.20", "http://192.168.1.20/" or "homewind-x.local:80". */
     fun normalize(input: String): String = HostAddress.normalize(input)
@@ -59,7 +69,7 @@ object Prefs {
     private var shifting: MutableStateFlow<Boolean>? = null
     private var shiftLog: MutableStateFlow<Boolean>? = null
 
-    /** Switch "Virtual Shifting (direct)", default off; process-wide, so the running service reacts. */
+    /** Main switch "Virtual Ride Control" (in the tile of the mode in use), default off; process-wide, so the running service reacts. */
     fun virtualShifting(context: Context): StateFlow<Boolean> = shiftingFlow(context).asStateFlow()
 
     fun setVirtualShifting(context: Context, on: Boolean) {

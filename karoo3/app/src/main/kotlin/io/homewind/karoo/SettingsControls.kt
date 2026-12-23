@@ -13,7 +13,7 @@ import io.homewind.karoo.ui.ViewKit
 /**
  * The settings both modes share, as plain views: Mode (Pure | Smart | Hybrid), Cooldown
  * (XS…XL), a "Heart rate" card and an "FTP" card. The cards open the overlays "Setup HR" and
- * "Setup FTP": "Use from Karoo" or "Manual" with −/value/+ in steps of 5.
+ * "Setup FTP": "From Karoo" or "Manual" with −/value/+ in steps of 5.
  *
  * Used by the pages "Homewind Karoo" and "Homewind Companion" and by the compact screen the
  * settings field opens in a ride. [port] is where the values live.
@@ -35,8 +35,6 @@ class SettingsControls(
     /** The rider's choice in an open overlay; null = as the values say. */
     private var hrManual: Boolean? = null
     private var ftpManual: Boolean? = null
-
-    val overlayOpen: Boolean get() = panel != Panel.MAIN
 
     /** Back: closes an open overlay. False when there was none. */
     fun back(): Boolean {
@@ -89,14 +87,26 @@ class SettingsControls(
         refresh()
     }
 
+    /** One ⓘ for the whole card: mode, cooldown, heart rate and FTP. */
+    private fun fanInfo(v: SettingsPort.Values) = Info(
+        "Fan control",
+        Info.mode(port.companion).paragraphs + Info.cooldown(port.companion, unknown = v.cooldown == null).paragraphs +
+            Info.hr(port.companion).paragraphs + Info.ftp(port.companion).paragraphs,
+    )
+
+    private fun header(v: SettingsPort.Values) {
+        box.addView(kit.cardHeader("Fan control", if (explain) fanInfo(v) else null))
+    }
+
+    private fun hrText(v: SettingsPort.Values) = "${v.range.min}–${v.range.max}"
+
     /** The values without controls: the Companion page while Homewind Karoo is in use. */
     private fun shownOnly(v: SettingsPort.Values) {
-        box.addView(kit.warn("Use this mode to change the device."), kit.block(10))
-        val mode = v.mode.label + (if (v.runsAs != v.mode) " (runs as ${v.runsAs.label})" else "")
-        box.addView(kit.card("Mode", mode, detailColor = Color.WHITE, onClick = null), kit.block(8))
-        box.addView(kit.card("Cooldown", v.cooldown?.let { FanModeRules.cooldownLabel(it) } ?: "Not reported by the device", detailColor = Color.WHITE, onClick = null), kit.block(8))
-        box.addView(kit.card("Heart rate", "HR min ${v.range.min} · HR max ${v.range.max}", detailColor = Color.WHITE, onClick = null), kit.block(8))
-        box.addView(kit.card("FTP", v.ftp?.let { "$it W" } ?: "Not set", detailColor = Color.WHITE, onClick = null), kit.block(8))
+        header(v)
+        box.addView(kit.warn("Shown only: Homewind Karoo is in use. Switch the mode on the start screen to change the device."), kit.block(6))
+        box.addView(kit.pair(kit.halfTile("Mode", v.mode.label, onClick = null), kit.halfTile("Cooldown", v.cooldown?.let { FanModeRules.cooldownLabel(it) } ?: "–", onClick = null)), kit.block(10))
+        if (v.runsAs != v.mode) box.addView(kit.hint("Runs as ${v.runsAs.label} now."), kit.block(2))
+        box.addView(kit.pair(kit.halfTile("HR · bpm", hrText(v), onClick = null), kit.halfTile("FTP", v.ftp?.let { "$it W" } ?: "Not set", onClick = null)), kit.block(6))
     }
 
     private fun message() {
@@ -107,7 +117,8 @@ class SettingsControls(
     private fun info(i: Info) = if (explain) i else null
 
     private fun main(v: SettingsPort.Values) {
-        box.addView(kit.infoRow("Mode", info(Info.mode(port.companion))))
+        header(v)
+        box.addView(kit.text("Mode", 15f, bold = true), kit.block(8))
         val modes = FanMode.entries.toList()
         val blocked = v.hybrid != HybridBlock.NONE
         box.addView(
@@ -116,7 +127,7 @@ class SettingsControls(
             },
             kit.block(4),
         )
-        // Why Hybrid is disabled, or runs as something else: one line. The rest is in the Mode info.
+        // Why Hybrid is disabled, or runs as something else: one line. The rest is in the info.
         if (blocked) {
             val why = when (v.hybrid) {
                 HybridBlock.NO_HR_SENSOR -> if (port.companion) "no heart rate sensor on the device" else "no heart rate sensor saved on the Karoo"
@@ -130,7 +141,7 @@ class SettingsControls(
             box.addView(kit.warn("Runs as ${v.runsAs.label}: no power data." + (if (port.companion) "" else " Check that the sensor is on in your ride profile.")))
         }
 
-        box.addView(kit.infoRow("Cooldown", info(Info.cooldown(port.companion, unknown = v.cooldown == null))))
+        box.addView(kit.text("Cooldown", 15f, bold = true), kit.block(10))
         box.addView(
             kit.segments(FanModeRules.COOLDOWN_LABELS, v.cooldown?.let { it - FanConst.COOLDOWN_MIN } ?: -1) { i ->
                 act { port.setCooldown(i + FanConst.COOLDOWN_MIN) }
@@ -139,13 +150,13 @@ class SettingsControls(
         )
         if (v.cooldown == null) box.addView(kit.hint("Not reported by the device."))
 
+        // Heart rate and FTP side by side; each opens its setup.
         box.addView(
-            kit.card("Heart rate", "HR min ${v.range.min} · HR max ${v.range.max}", detailColor = Color.WHITE) { open(Panel.HR) },
-            kit.block(14),
-        )
-        box.addView(
-            kit.card("FTP", v.ftp?.let { "$it W" } ?: "Not set", detailColor = if (v.ftp == null) ViewKit.ORANGE else Color.WHITE) { open(Panel.FTP) },
-            kit.block(8),
+            kit.pair(
+                kit.halfTile("HR · bpm", hrText(v)) { open(Panel.HR) },
+                kit.halfTile("FTP", v.ftp?.let { "$it W" } ?: "Not set", valueColor = if (v.ftp == null) ViewKit.ORANGE else Color.WHITE) { open(Panel.FTP) },
+            ),
+            kit.block(12),
         )
         message()
     }
@@ -154,12 +165,12 @@ class SettingsControls(
         box.addView(kit.infoRow("Setup HR", info(Info.hr(port.companion)), size = 20f, top = 0))
         val manual = hrManual ?: !v.hrFromKaroo
         box.addView(
-            kit.segments(listOf("Use from Karoo", "Manual"), if (manual) 1 else 0) { i ->
+            kit.segments(listOf("From Karoo", "Manual"), if (manual) 1 else 0) { i ->
                 if (i == 1) {
                     hrManual = true
                     refresh()
                 } else {
-                    // The view follows the values: it shows "Use from Karoo" once the copy has happened.
+                    // The view follows the values: it shows "From Karoo" once the copy has happened.
                     if (port.profile() != null) hrManual = null
                     act { port.hrFromKaroo() }
                 }
@@ -191,7 +202,7 @@ class SettingsControls(
         val profile = port.profile()
         val profileFtp = FanModeRules.ftpUsed(profile?.ftp)
         box.addView(
-            kit.segments(listOf("Use from Karoo", "Manual"), if (manual) 1 else 0) { i ->
+            kit.segments(listOf("From Karoo", "Manual"), if (manual) 1 else 0) { i ->
                 if (i == 1) {
                     ftpManual = true
                     // On the Karoo "Manual" starts from the value in use.

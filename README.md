@@ -10,7 +10,7 @@ Homewind turns the Xiaomi or Dyson fan you already own into a training fan: your
 
 | Folder | Device | Status |
 | --- | --- | --- |
-| [`karoo3/`](karoo3/) | Hammerhead Karoo 3 (karoo-ext extension) | 1.7.7 |
+| [`karoo3/`](karoo3/) | Hammerhead Karoo 3 (karoo-ext extension) | 1.9.0 |
 
 Planned: Garmin (Connect IQ).
 
@@ -35,13 +35,13 @@ Planned: Garmin (Connect IQ).
 - **Three modes.** Pure follows your heart rate, Smart falls slowly after hard efforts, Hybrid adds power so the fan reacts before your heart rate does.
 - **Watch the ride.** Graphs of fan speed and heart rate over the last 10 minutes, plus sensor, app and trainer fields (Companion).
 - **Fan setup on the Karoo** (Homewind Karoo): Xiaomi login by QR code, Dyson login by e-mail code, or add fans by hand. Fans run only while a ride records and cool down at the end.
-- **Virtual Shifting and steering (beta)** for MyWhoosh and other OpenBikeControl apps: shift from AXS bonus buttons or Blips, steer at junctions by turning the bar or with the Steering field. Works in both modes.
+- **Virtual Shifting and steering** for MyWhoosh, Zwift and other OpenBikeControl apps: shift from AXS bonus buttons or Blips, steer by turning the bar or with the Steering field. In Homewind Karoo mode the Karoo is the controller; in Homewind Companion mode it works through a Homewind with Virtual Ride Control.
 - **Demo mode** with a simulated ride, for photos and trying the fields without fans.
 
 **What you need**
 
 - Hammerhead Karoo 3. Older Karoo models are not supported.
-- Homewind Companion: Homewind firmware 2.2 or later (2.0/2.1 work, but use one of Homewind's two browser connections).
+- Homewind Companion: Homewind firmware 2.2 or later (2.0/2.1 work, but use one of Homewind's two browser connections). Shifting and steering through Homewind need firmware 3.1.0 or later (Virtual Ride Control).
 - Homewind Karoo: Xiaomi or Dyson fans on your Wi-Fi and a heart rate sensor paired on the Karoo (power meter or trainer for Hybrid).
 - Karoo on the same Wi-Fi. The Karoo turns Wi-Fi off when a ride starts: tap a field that says *Wi-Fi off* to turn it back on.
 

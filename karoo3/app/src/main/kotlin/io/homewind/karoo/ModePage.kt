@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import io.homewind.karoo.core.FanDot
@@ -21,10 +20,11 @@ import io.homewind.karoo.ui.ViewKit
 
 /**
  * The page of one mode: "Homewind Karoo" (this Karoo controls the fans) or "Homewind Companion"
- * (a Homewind device does). Top: status line, "Use this mode" on the page of the mode that is
- * not in use, and on the Karoo page the fans on/off switch. Middle: [SettingsControls]. Bottom
- * ([full] only): the fans with their state and "Setup fans", or the device with its QR code and
- * "Setup".
+ * (a Homewind device does). A plain settings page, same build for both (layout 2026-12-21): title
+ * and status line ("In use" for the mode in use; the mode is chosen on the start screen), then
+ * section cards. Karoo: Fans (ON / OFF, the fans, "Setup fans"), Fan control ([SettingsControls]),
+ * Sensors. Companion: Homewind device first (state, "In use", web interface QR, "Change device";
+ * no status line, the card says it), then Fan control.
  *
  * Without [full] it is the compact screen the settings field opens in a ride.
  */
@@ -32,22 +32,24 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
     private val kit = ViewKit(activity)
     private val port: SettingsPort = if (karoo) KarooPort(activity) else CompanionPort(activity)
     private val head = kit.column()
-    private val box = kit.column()
+    /** Between the head and the shared controls: on the Karoo page the fans card. */
+    private val mid = kit.column()
+    /** The shared controls; on the full pages a section card "Fan control". */
+    private val box = if (full) kit.section() else kit.column()
     private val foot = kit.column()
     private lateinit var scroll: ScrollView
     private val controls = SettingsControls(kit, box, port, explain = full) { overlay ->
         val v = if (overlay) View.GONE else View.VISIBLE
         head.visibility = v
+        mid.visibility = v
         foot.visibility = v
         scroll.scrollTo(0, 0)
     }
     private var headShown: Any? = null
     private var footShown: Any? = null
+    private var midShown: Any? = null
     private var held = false
     private var tick: Runnable? = null
-
-    /** "Use this mode" was tapped: the page asks first, with what the switch does. */
-    private var confirming = false
 
     /** Own keys: a page that closes must not take the hold of the one that opens. */
     private val holdKey = "settings-page-" + System.identityHashCode(this)
@@ -59,7 +61,8 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
     fun create() {
         val root = kit.root()
         root.addView(head)
-        root.addView(box)
+        root.addView(mid)
+        root.addView(box, kit.block(if (full) 12 else 0))
         root.addView(foot)
         scroll = ScrollView(activity).apply { setBackgroundColor(Color.BLACK); addView(root) }
         activity.setContentView(scroll)
@@ -94,24 +97,8 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         held = false
     }
 
-    /** Back closes the confirm or an open overlay first. */
-    fun back(): Boolean {
-        if (confirming) {
-            confirm(false)
-            return true
-        }
-        return controls.back()
-    }
-
-    private fun confirm(open: Boolean) {
-        confirming = open
-        val v = if (open) View.GONE else View.VISIBLE
-        box.visibility = v
-        foot.visibility = v
-        headShown = null
-        scroll.scrollTo(0, 0)
-        refresh()
-    }
+    /** Back closes an open overlay first. */
+    fun back(): Boolean = controls.back()
 
     /** While the Karoo page is open the engine runs, for the fans' state only: it controls them in a ride. */
     private fun hold() {
@@ -124,7 +111,14 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
     private fun refresh() {
         head()
         controls.refresh()
-        if (full) foot() else if (footShown == null) {
+        if (full) {
+            if (karoo) {
+                fans()
+                sensors()
+            } else {
+                device()
+            }
+        } else if (footShown == null) {
             footShown = true
             foot.addView(kit.button("Close") { activity.finishAndRemoveTask() }, kit.block(20))
         }
@@ -151,147 +145,147 @@ class ModePage(private val activity: Activity, private val karoo: Boolean, priva
         )
     }
 
-    private fun companionStatus(): Pair<String, Tone> {
-        val p = port as CompanionPort
-        val host = Prefs.host(activity)
-        return when {
-            host == null -> "No device set up" to Tone.WARN
-            p.reachable -> "Connected · ${Prefs.name(activity) ?: host}" to Tone.GOOD
-            else -> p.problem to (if (p.problem == "Checking…") Tone.MUTED else Tone.WARN)
-        }
-    }
-
     private fun head() {
-        val status = if (karoo) SettingsRules.karooStatus(karooNow()) else companionStatus()
+        val status = if (karoo) SettingsRules.karooStatus(karooNow()) else null
         val use = inUse()
         val demo = Prefs.demoMode(activity).value
         val switchOn = LightRuntime.fansOn.value
-        val riding = LightRuntime.riding
-        val key = listOf(status, use, demo, switchOn, riding, confirming)
+        val key = listOf(status, use, demo, switchOn)
         if (key == headShown) return
         headShown = key
         head.removeAllViews()
-        if (confirming) {
-            // The consequences show at the moment of the action, not as permanent text.
-            head.addView(kit.title("Use $title?"))
-            head.addView(
-                kit.text(
-                    if (karoo) "$COMPANION is in use now. This Karoo then controls the fans itself; the connection to the device ends."
-                    else "$KAROO is in use now. Its fans are switched off at once; the device controls the fans then.",
-                    15f,
-                ),
-                kit.block(8),
-            )
-            head.addView(kit.warn("Only one controls the fans. If both drive the same fans, remove them in one place: two controllers fight over the fan speed."), kit.block(8))
-            head.addView(
-                kit.button("Use $title", primary = true) {
-                    Modes.use(activity, karoo)
-                    hold()
-                    confirm(false)
-                },
-                kit.block(14),
-            )
-            head.addView(kit.button("Cancel") { confirm(false) }, kit.block(8))
-            return
+        // The mode is chosen on the start screen (popup on the other tile); this page only shows it.
+        head.addView(kit.infoRow(title, if (!full) null else if (karoo) Info.KAROO else Info.COMPANION, size = if (full) 17f else 20f, top = 0))
+        // Companion: the device card right below says the same (state, "In use"), so no status line.
+        if (status != null) {
+            // "Ready – starts with your ride" does not fit beside "In use" on 240 dp: second half below.
+            val parts = status.first.split(" – ", limit = 2)
+            head.addView(kit.statusLine(parts[0], kit.color(status.second), inUse = use))
+            if (parts.size > 1) head.addView(kit.hint(parts[1].replaceFirstChar { it.uppercase() } + "."))
         }
-        head.addView(kit.infoRow(title, if (!full) null else if (karoo) Info.KAROO else Info.COMPANION, size = 20f, top = 0))
-        head.addView(kit.text(status.first, 15f, bold = true, color = kit.color(status.second)))
-        if (karoo && status.first == "No HR") head.addView(kit.hint("Check that the sensor is on in your ride profile."))
+        if (status?.first == "No HR") head.addView(kit.hint("Check that the sensor is on in your ride profile."))
         if (demo) head.addView(kit.banner("DEMO MODE ON · fields show a simulated ride"), kit.block(4))
-        if (!use) {
-            head.addView(kit.button("Use this mode", primary = true) { confirm(true) }, kit.block(10))
-        } else if (karoo) {
-            head.addView(
-                kit.segments(listOf("Fans ON", "Fans OFF"), if (switchOn) 0 else 1) { i ->
-                    if ((i == 0) != LightRuntime.fansOn.value) LightRuntime.toggleFans()
-                    refresh()
-                },
-                kit.block(10),
-            )
-        }
+        // In a ride (compact screen) there is no Fans card: the switch sits right here.
+        if (!full && karoo && use) head.addView(fansSwitch(switchOn), kit.block(8))
     }
 
-    // ---- Bottom -------------------------------------------------------------------------------
-
-    private fun foot() {
-        if (karoo) fans() else device()
+    private fun fansSwitch(on: Boolean) = kit.segments(listOf("Fans ON", "Fans OFF"), if (on) 0 else 1) { i ->
+        if ((i == 0) != LightRuntime.fansOn.value) LightRuntime.toggleFans()
+        refresh()
     }
+
+    // ---- Cards below the head ------------------------------------------------------------------
 
     private fun openFans(slot: Int? = null) {
         activity.startActivity(Intent(activity, FansActivity::class.java).apply { if (slot != null) putExtra(FansActivity.EXTRA_SLOT, slot) })
     }
 
+    /** Karoo page, first card: Fans ON / OFF (mode in use), the fans with their state, "Setup fans". */
     private fun fans() {
         val f = HomewindRuntime.field.value
         val (brand, entries) = FanStore.entries(activity)
-        val engine = f.light && inUse()
+        val use = inUse()
+        val engine = f.light && use
         val dots = if (engine) f.hw.fans else emptyList()
-        val sensorRows = LightRuntime.sensorRows()
-        val key = listOf(brand, entries, engine, dots, sensorRows)
-        if (key == footShown) return
-        footShown = key
-        foot.removeAllViews()
-        // The Karoo's own sensors, read-only: what Hybrid's preconditions are judged by.
-        foot.addView(kit.infoRow("Sensors", Info.SENSORS))
-        for ((kind, text, missing) in sensorRows) {
-            foot.addView(
-                kit.card(kind.label, text, detailColor = if (missing) ViewKit.ORANGE else Color.WHITE, dot = if (missing) ViewKit.ORANGE else if (text.endsWith("connected")) ViewKit.GREEN else ViewKit.BADGE_GREY, onClick = null),
-                kit.block(8),
-            )
+        val switchOn = LightRuntime.fansOn.value
+        val key = listOf(brand, entries, engine, dots, use, switchOn)
+        if (key == midShown) return
+        midShown = key
+        mid.removeAllViews()
+        val card = kit.section()
+        mid.addView(card, kit.block(12))
+        card.addView(kit.sectionLabel("Fans"))
+        if (use) {
+            card.addView(fansSwitch(switchOn), kit.block(8))
         }
-        foot.addView(kit.heading("Fans"))
         val set = entries.withIndex().filter { it.value != null }
-        if (set.isEmpty()) {
-            foot.addView(kit.warn("No fans set up yet."))
-        }
-        for ((i, e) in set) {
+        if (set.isEmpty()) card.addView(kit.warn("No fans set up yet."), kit.block(8))
+        set.forEachIndexed { n, (i, e) ->
+            if (n > 0) card.addView(kit.divider(), kit.dividerBlock(0))
             val (label, tone) = SettingsRules.fanStatus(e!!.enabled, engine, dots.getOrNull(i))
-            foot.addView(
-                kit.card(e.label, "${brand.label} · $label", detailColor = kit.color(tone), dot = if (tone == Tone.MUTED || tone == Tone.NORMAL) ViewKit.BADGE_GREY else kit.color(tone)) { openFans(i) },
-                kit.block(8),
+            card.addView(
+                kit.card(e.label, "${brand.label} · $label", detailColor = kit.color(tone), dot = if (tone == Tone.MUTED || tone == Tone.NORMAL) ViewKit.BADGE_GREY else kit.color(tone), plain = true) { openFans(i) },
+                kit.block(if (n == 0) 6 else 0),
             )
         }
-        foot.addView(kit.button("Setup fans", primary = set.isEmpty()) { openFans() }, kit.block(10))
+        card.addView(kit.button("Setup fans", primary = set.isEmpty()) { openFans() }, kit.block(10))
         if (set.any { SettingsRules.fanStatus(it.value!!.enabled, engine, dots.getOrNull(it.index)).first == "Not reachable" }) {
-            foot.addView(kit.warn("A fan does not answer. Tap it to test."))
+            card.addView(kit.warn("A fan does not answer. Tap it to test."), kit.block(4))
         }
     }
 
+    /** Karoo page, last card: the Karoo's own sensors, read-only (what Hybrid's preconditions are judged by). */
+    private fun sensors() {
+        val sensorRows = LightRuntime.sensorRows()
+        if (sensorRows == footShown) return
+        footShown = sensorRows
+        foot.removeAllViews()
+        val card = kit.section()
+        foot.addView(card, kit.block(12))
+        card.addView(kit.cardHeader("Sensors", Info.SENSORS))
+        sensorRows.forEachIndexed { n, (kind, text, missing) ->
+            if (n > 0) card.addView(kit.divider(), kit.dividerBlock(0))
+            card.addView(
+                kit.card(kind.label, text, detailColor = if (missing) ViewKit.ORANGE else ViewKit.MUTED, dot = if (missing) ViewKit.ORANGE else if (text.endsWith("connected")) ViewKit.GREEN else ViewKit.BADGE_GREY, plain = true, onClick = null),
+            )
+        }
+    }
+
+    /**
+     * Companion page, first card: the device with its state and "In use", its web interface (QR
+     * code) and "Change device". Takes the place of a status line (same information).
+     */
     private fun device() {
         val p = port as CompanionPort
         val host = Prefs.host(activity)
         val name = Prefs.name(activity)
-        val key = listOf(host, name, p.reachable, p.problem)
-        if (key == footShown) return
-        footShown = key
-        foot.removeAllViews()
-        foot.addView(kit.infoRow("Homewind Device", Info.DEVICE))
+        val use = inUse()
+        val key = listOf(host, name, p.reachable, p.problem, use)
+        if (key == midShown) return
+        midShown = key
+        mid.removeAllViews()
+        val card = kit.section()
+        mid.addView(card, kit.block(8))
+        card.addView(kit.cardHeader("Homewind device", Info.DEVICE))
         if (host == null) {
-            foot.addView(kit.warn("No device set up yet."))
-        } else {
-            foot.addView(
-                kit.card(name ?: "Homewind", if (p.reachable) host else "$host · ${p.problem}", detailColor = if (p.reachable) ViewKit.MUTED else ViewKit.ORANGE, dot = if (p.reachable) ViewKit.GREEN else ViewKit.ORANGE, onClick = null),
-                kit.block(6),
-            )
-            if (p.reachable) {
-                val size = kit.dp(QR_DP)
-                foot.addView(
-                    ImageView(activity).apply { setImageBitmap(Qr.bitmap(Qr.webUiUrl(host), size)) },
-                    LinearLayout.LayoutParams(size, size).apply { topMargin = kit.dp(6); gravity = Gravity.CENTER_HORIZONTAL },
-                )
-            }
+            card.addView(kit.warn("No device set up yet."), kit.block(6))
+            card.addView(kit.button("Set up Homewind", primary = true) { activity.startActivity(Intent(activity, ConnectActivity::class.java)) }, kit.block(10))
+            return
         }
-        foot.addView(kit.button("Setup", primary = host == null) { activity.startActivity(Intent(activity, ConnectActivity::class.java)) }, kit.block(10))
+        val checking = p.problem == "Checking…"
+        card.addView(
+            LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(
+                    kit.card(
+                        name ?: "Homewind",
+                        if (p.reachable) host else p.problem, // green dot = connected; one line on 240 dp
+                        detailColor = if (p.reachable || checking) ViewKit.MUTED else ViewKit.ORANGE,
+                        dot = if (p.reachable) ViewKit.GREEN else if (checking) ViewKit.BADGE_GREY else ViewKit.ORANGE,
+                        plain = true,
+                        onClick = null,
+                    ),
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
+                )
+                if (use) addView(kit.text("In use", 13f, bold = true, color = ViewKit.GREEN))
+            },
+            kit.block(4),
+        )
+        card.addView(kit.divider(), kit.dividerBlock(0))
+        // The QR code of the web interface opens full screen (was drawn on this page).
+        card.addView(kit.card("Web interface", "Show the QR code", plain = true) { activity.startActivity(Intent(activity, QrActivity::class.java)) })
+        card.addView(kit.divider(), kit.dividerBlock(0))
+        card.addView(kit.card("Change device", "Connect another Homewind", plain = true) { activity.startActivity(Intent(activity, ConnectActivity::class.java)) })
     }
 
     companion object {
         const val KAROO = "Homewind Karoo"
         const val COMPANION = "Homewind Companion"
-        private const val QR_DP = 160
     }
 }
 
-/** Page "Homewind Karoo": mode, cooldown, heart rate, FTP, the fans and their setup. */
+/** Page "Homewind Karoo": the fans, then mode, cooldown, heart rate and FTP, then the sensors. */
 class KarooActivity : Activity() {
     private lateinit var page: ModePage
 
@@ -316,7 +310,7 @@ class KarooActivity : Activity() {
     }
 }
 
-/** Page "Homewind Companion": the device's mode, cooldown, heart rate and FTP, its QR code and "Setup". */
+/** Page "Homewind Companion": the device, then its mode, cooldown, heart rate and FTP. */
 class CompanionActivity : Activity() {
     private lateinit var page: ModePage
 

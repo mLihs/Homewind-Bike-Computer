@@ -176,7 +176,7 @@ object LightRuntime {
         _karooConnected.value = connected
         if (connected) {
             synchronized(lock) {
-                // The rider profile is read in both modes: "Use from Karoo" also copies it into a Homewind Companion.
+                // The rider profile is read in both modes: "From Karoo" also copies it into a Homewind Companion.
                 profileConsumer?.let { id -> runCatching { service.removeConsumer(id) } }
                 profileConsumer = service.addConsumer<UserProfile> { p -> onProfile(RiderProfile(p.ftp, p.heartRateZones.map { it.min to it.max })) }
                 if (engine != null) subscribeLocked()

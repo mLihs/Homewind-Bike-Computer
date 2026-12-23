@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.widget.ScrollView
+import io.homewind.karoo.shift.ShiftRuntime
 
 /**
  * Explanations live in info overlays, not on the pages: a page shows values, status and what
@@ -31,7 +32,7 @@ class Info(val title: String, val paragraphs: List<String>) {
             listOf(
                 "Homewind Companion: a Homewind device on your Wi-Fi controls the fans. The Karoo shows and changes its settings.",
                 "Homewind Karoo: this Karoo controls your Xiaomi or Dyson fans itself, from the sensors paired on the Karoo. No device needed.",
-                "Tap a tile for its settings. The framed one controls your fans; you switch with \"Use this mode\" on the other tile's page.",
+                "The framed tile is the mode in use; tap it for its settings. Tap the other tile to switch: it asks first, and \"Open settings\" there opens its page without switching.",
                 TWO_CONTROLLERS,
                 "More about Homewind, setup and help: homewind.io",
             ),
@@ -40,12 +41,13 @@ class Info(val title: String, val paragraphs: List<String>) {
         val RIDE_CONTROL = Info(
             "Virtual Ride Control",
             listOf(
-                "Virtual Shifting and Steering work in both modes.",
-                "Virtual Shifting: for MyWhoosh and other OpenBikeControl apps. Enable OpenBikeControl in the app; in MyWhoosh, accept the controller \"Homewind Karoo\" (that is this Karoo, in both modes). Works with AXS bonus buttons and Blips, not with the plain shift paddles.",
-                "Zwift: choose Zwift below Virtual Shifting. The Karoo shows up as \"Homewind Karoo\" with 4 characters after it. After every Zwift start: pick it as trainer, then under Controls, then your normal trainer again (as trainer the Karoo sends 0 W). Restart Zwift if it does not appear.",
-                "Virtual Shifting runs during a recorded ride, and in these settings for pairing. To shift and steer without recording on the Karoo (the ride app records), turn on \"Control without recording (indoor)\". With it on, a connected app keeps it running until you close the app or turn Virtual Shifting off. Without it: start the ride on the Karoo first, then connect in the app.",
+                "One switch for Virtual Shifting; Steering has its own below it. Homewind Karoo: this Karoo is the controller for the ride app. Homewind Companion: the Homewind device is.",
+                "Virtual Shifting: for MyWhoosh and other OpenBikeControl apps. Enable OpenBikeControl in the app; in MyWhoosh, accept the controller \"Homewind Karoo\" (this Karoo, in Homewind Karoo mode). Works with AXS bonus buttons and Blips, not with the plain shift paddles.",
+                "Zwift: choose Zwift under Ride app (Homewind Karoo mode). The Karoo shows up as \"Homewind Karoo\" with 4 characters after it. After every Zwift start: pick it as trainer, then under Controls, then your normal trainer again (as trainer the Karoo sends 0 W). Restart Zwift if it does not appear.",
+                "Virtual Shifting runs during a recorded ride, and in these settings for pairing. To shift and steer without recording on the Karoo (the ride app records), turn on \"Control without recording\". With it on, a connected app keeps it running until you close the app or turn Virtual Ride Control off. Without it: start the ride on the Karoo first, then connect in the app.",
                 "In a ride: open the ride app, turn Wi-Fi on, then connect in the app.",
-                "Steering with the Karoo: turn the bar to steer left or right in MyWhoosh or Zwift. It starts at about 4°; in MyWhoosh the further you turn, the faster it steers, full from about 12° (Zwift steers at one speed). Straight is where the bar is when the app connects; it follows slowly while you ride straight. Needs Virtual Shifting and a connected app.",
+                "Homewind Companion: the Karoo shifts and steers through Homewind (needs Virtual Ride Control on Homewind); connect MyWhoosh or Zwift to Homewind, not to the Karoo. The app is chosen on Homewind. The Karoo is the controller itself only in Homewind Karoo mode.",
+                "Steering with the Karoo: turn the bar to steer left or right in MyWhoosh or Zwift. It starts at about 4°; in MyWhoosh the further you turn, the faster it steers, full from about 12° (Zwift steers at one speed). Straight is where the bar is when the app connects; it follows slowly while you ride straight. Needs Virtual Ride Control and a connected app.",
                 "Steering field: a tap on ◀ or ▶ gives 3 short steer presses; a new tap restarts in its direction.",
             ),
         )
@@ -55,7 +57,7 @@ class Info(val title: String, val paragraphs: List<String>) {
             listOf(
                 "Demo mode: all Homewind fields show a 10-minute ride with intervals and a sprint, for demos and photos. No fans, device or Wi-Fi needed. Plus, minus and mode work on it. While demo mode is on, no fans are controlled.",
                 "Live test (Homewind Companion): shows interface, mode, fan speed, HR range and fans for 12 s, or why the connection fails.",
-                "Shift log to file: writes the Virtual Shifting log to a file, for diagnosis.",
+                "Shift log to file: writes the Virtual Ride Control log to a file, for diagnosis.",
             ),
         )
 
@@ -86,8 +88,8 @@ class Info(val title: String, val paragraphs: List<String>) {
             "Heart rate",
             listOfNotNull(
                 "The fan starts at Min HR and reaches full speed at Max HR. 50 to 200 bpm, at least 10 apart; Hybrid needs 30.",
-                "Use from Karoo: from the heart rate zones of your Karoo profile, start of zone 2 to end of zone 4. Copied once; later changes in the profile are not followed. \"Take from profile again\" copies again.",
-                if (companion) "Use from Karoo copies into the device. A range set in its web UI or on its touch display is overwritten." else null,
+                "From Karoo: from the heart rate zones of your Karoo profile, start of zone 2 to end of zone 4. Copied once; later changes in the profile are not followed. \"Take from profile again\" copies again.",
+                if (companion) "From Karoo copies into the device. A range set in its web UI or on its touch display is overwritten." else null,
             ),
         )
 
@@ -95,8 +97,8 @@ class Info(val title: String, val paragraphs: List<String>) {
             "FTP",
             listOf(
                 "100 to 500 W. Hybrid uses it to judge your power; without an FTP Hybrid is not available.",
-                if (companion) "Use from Karoo copies the FTP of your Karoo profile into the device once. An FTP set in its web UI or on its touch display is overwritten."
-                else "Use from Karoo follows the FTP of your Karoo profile. Manual is used instead of it.",
+                if (companion) "From Karoo copies the FTP of your Karoo profile into the device once. An FTP set in its web UI or on its touch display is overwritten."
+                else "From Karoo follows the FTP of your Karoo profile. Manual is used instead of it.",
             ),
         )
 
@@ -128,7 +130,7 @@ class Info(val title: String, val paragraphs: List<String>) {
             listOf(
                 "Changes made here go to the device at once. Its web UI and touch display show them too.",
                 "Karoo and device must be on the same Wi-Fi. $WIFI",
-                "While Homewind Karoo is in use, the device's settings are shown only: \"Use this mode\" comes first.",
+                "While Homewind Karoo is in use, the device's settings are shown only: switch the mode on the start screen first.",
                 TWO_CONTROLLERS,
             ),
         )
@@ -136,8 +138,8 @@ class Info(val title: String, val paragraphs: List<String>) {
         val DEVICE = Info(
             "Homewind Device",
             listOf(
-                "Scan the QR code to open the device's web UI on your phone: sensors, fans, updates.",
-                "Setup: search for a device or type its address.",
+                "Web interface: shows a QR code; scan it to open the device's web UI on your phone (sensors, fans, updates).",
+                "Change device: search for a device or type its address.",
             ),
         )
 
@@ -179,7 +181,20 @@ class InfoActivity : Activity() {
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(root) })
     }
 
+    // Ride control stays up while its pairing steps are read, as on the settings screens.
+    override fun onStart() {
+        super.onStart()
+        ShiftRuntime.attach(this)
+        ShiftRuntime.acquire(SHIFT_KEY)
+    }
+
+    override fun onStop() {
+        ShiftRuntime.release(SHIFT_KEY)
+        super.onStop()
+    }
+
     companion object {
+        private const val SHIFT_KEY = "settings-info"
         const val EXTRA_TITLE = "title"
         const val EXTRA_TEXT = "text"
     }

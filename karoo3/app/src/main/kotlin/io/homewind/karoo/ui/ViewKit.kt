@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.homewind.karoo.core.SettingsRules.Tone
@@ -23,7 +24,7 @@ class ViewKit(private val context: Context) {
 
     /** The root of a page: black, padded. */
     fun root() = column().apply {
-        setPadding(dp(16), dp(8), dp(16), dp(16))
+        setPadding(dp(14), dp(8), dp(14), dp(16)) // the Karoo 3 screen is 240 x 400 dp
         setBackgroundColor(Color.BLACK)
     }
 
@@ -117,12 +118,13 @@ class ViewKit(private val context: Context) {
     /** One row of equal buttons, one selected (−1 = none). [disabled] ones are dimmed and do nothing. */
     fun segments(labels: List<String>, selected: Int, disabled: Set<Int> = emptySet(), onPick: (Int) -> Unit) = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
+        isBaselineAligned = false // a label with two lines must not push its button down
         labels.forEachIndexed { i, label ->
             addView(
                 TextView(context).apply {
                     text = label
-                    textSize = if (labels.size > 3) 15f else 16f
-                    setTextColor(Color.WHITE)
+                    textSize = 15f
+                    setTextColor(if (i == selected) Color.BLACK else Color.WHITE)
                     setTypeface(typeface, Typeface.BOLD)
                     gravity = Gravity.CENTER
                     background = rounded(if (i == selected) GREEN else CONTROL)
@@ -134,28 +136,36 @@ class ViewKit(private val context: Context) {
                         setOnClickListener { onPick(i) }
                     }
                 },
-                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = dp(6) },
+                LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { if (i > 0) marginStart = dp(6) },
             )
         }
     }
 
-    /** "Min HR   −  110 bpm  +". */
-    fun stepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        addView(text(label, 16f), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        addView(button("−") { onMinus() }, LinearLayout.LayoutParams(dp(64), WRAP_CONTENT))
-        addView(text(value, 17f, bold = true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(dp(96), WRAP_CONTENT))
-        addView(button("+") { onPlus() }, LinearLayout.LayoutParams(dp(64), WRAP_CONTENT))
+    /** Label on its own line, below it "−  110 bpm  +": beside each other they do not fit in a card on 240 dp. */
+    fun stepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) = column().apply {
+        addView(text(label, 15f, bold = true))
+        addView(
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(button("−") { onMinus() }, LinearLayout.LayoutParams(dp(56), WRAP_CONTENT))
+                addView(text(value, 17f, bold = true).apply { gravity = Gravity.CENTER; maxLines = 1 }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(button("+") { onPlus() }, LinearLayout.LayoutParams(dp(56), WRAP_CONTENT))
+            },
+            block(4),
+        )
     }
 
     /** A card that opens something: title, value line, "›" on the right. [dot]: a status dot before the title. */
-    fun card(title: String, detail: String, detailColor: Int = MUTED, dot: Int? = null, onClick: (() -> Unit)?) = LinearLayout(context).apply {
+    fun card(title: String, detail: String, detailColor: Int = MUTED, dot: Int? = null, plain: Boolean = false, onClick: (() -> Unit)?) = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        background = rounded(CONTROL)
-        setPadding(dp(12), dp(8), dp(12), dp(8))
-        minimumHeight = dp(60)
+        // plain: a row inside a section card (no background of its own).
+        if (plain) setPadding(0, dp(4), 0, dp(4)) else {
+            background = rounded(CONTROL)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        minimumHeight = dp(if (plain) 52 else 60)
         if (dot != null) {
             addView(
                 View(context).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(dot) } },
@@ -176,32 +186,121 @@ class ViewKit(private val context: Context) {
         }
     }
 
-    /** A big start tile: name and badge, what it is below; the mode in use is framed green. */
-    fun tile(title: String, detail: String, badge: Pair<String, Int>, inUse: Boolean, onClick: () -> Unit) = column().apply {
-        background = GradientDrawable().apply {
-            setColor(CONTROL)
-            cornerRadius = dp(10).toFloat()
-            if (inUse) setStroke(dp(3), GREEN)
+    /**
+     * A big start tile: the name, below it the status badge and, for the mode in use, "In use".
+     * [framed] false: no own card (the caller frames it together with what hangs below it).
+     */
+    fun tile(title: String, status: Pair<String, Int>, inUse: Boolean, framed: Boolean = true, icon: Int? = null, onClick: () -> Unit) = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        if (framed) background = rounded(SECTION, 10)
+        setPadding(dp(12), dp(12), dp(12), dp(14))
+        if (icon != null) {
+            addView(
+                ImageView(context).apply {
+                    setImageResource(icon)
+                    setColorFilter(if (inUse) GREEN else MUTED)
+                },
+                LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) },
+            )
         }
-        setPadding(dp(14), dp(12), dp(14), dp(12))
-        minimumHeight = dp(76)
         addView(
-            LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(text(title, 19f, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            column().apply {
+                addView(text(title, 16f, bold = true))
                 addView(
-                    text(badge.first, 13f, bold = true, color = Color.BLACK).apply {
-                        background = rounded(badge.second, 6)
-                        setPadding(dp(8), dp(3), dp(8), dp(3))
+                    LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        addView(badge().also { setBadge(it, status.first, status.second) })
+                        if (inUse) {
+                            addView(
+                                text("In use", 13f, bold = true, color = GREEN),
+                                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(10) },
+                            )
+                        }
                     },
+                    block(6),
                 )
             },
+            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f),
         )
-        if (detail.isNotEmpty()) addView(text(detail, 13f, color = MUTED))
-        if (inUse) addView(text("In use", 13f, bold = true, color = GREEN))
+        addView(text("›", 24f, bold = true, color = MUTED)) // opens the mode's page
         isClickable = true
         setOnClickListener { onClick() }
+    }
+
+    /** Small caps label at the top of a section card. */
+    fun sectionLabel(value: String) = text(value.uppercase(), 12f, bold = true, color = MUTED).apply { letterSpacing = 0.08f }
+
+    /** [sectionLabel] with one ⓘ for the whole card; the row opens [info]. Without [info]: the label alone. */
+    fun cardHeader(label: String, info: Info?): View {
+        if (info == null) return sectionLabel(label)
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(40)
+            addView(sectionLabel(label), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(
+                TextView(context).apply {
+                    text = "i"
+                    textSize = 15f
+                    setTextColor(MUTED)
+                    setTypeface(Typeface.SERIF, Typeface.BOLD_ITALIC)
+                    gravity = Gravity.CENTER
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(Color.TRANSPARENT)
+                        setStroke(dp(2), MUTED)
+                    }
+                },
+                LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginStart = dp(8) },
+            )
+            isClickable = true
+            contentDescription = "$label, info"
+            setOnClickListener { info.show(context) }
+        }
+    }
+
+    /** Status line of a page: coloured dot, text, and "In use" at the right for the mode in use. */
+    fun statusLine(value: String, color: Int, inUse: Boolean) = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(
+            View(context).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) } },
+            LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(8) },
+        )
+        addView(text(value, 15f, bold = true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        if (inUse) addView(text("In use", 13f, bold = true, color = GREEN))
+    }
+
+    /** Half-width value tile ("Heart rate · bpm" / "120–175"); two of them go in [pair]. */
+    fun halfTile(label: String, value: String, valueColor: Int = Color.WHITE, onClick: (() -> Unit)?) = column().apply {
+        background = rounded(CONTROL)
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(10), dp(8), dp(10), dp(8))
+        minimumHeight = dp(60)
+        addView(text(label, 13f, color = MUTED).apply { setPadding(0, 0, 0, 0); maxLines = 1 })
+        addView(text(value, 16f, bold = true, color = valueColor).apply { setPadding(0, 0, 0, 0); maxLines = 1 })
+        if (onClick != null) {
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+    }
+
+    /** Two views side by side, equal widths. */
+    fun pair(left: View, right: View) = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        isBaselineAligned = false
+        addView(left, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(right, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+    }
+
+    /** A thin line between the parts of a card; [top] / [bottom] dp around it. */
+    fun divider() = View(context).apply { setBackgroundColor(DIVIDER) }
+
+    fun dividerBlock(top: Int, bottom: Int = 0) = LinearLayout.LayoutParams(MATCH_PARENT, dp(1)).apply {
+        topMargin = dp(top)
+        bottomMargin = dp(bottom)
     }
 
     /** Status badge as on the start tiles: black text on a small coloured label, as wide as its text. */
@@ -229,9 +328,11 @@ class ViewKit(private val context: Context) {
         const val GREEN = 0xFF06BB60.toInt()
         const val ORANGE = 0xFFFC9300.toInt()
         const val PINK = 0xFFF00F66.toInt()
-        const val CONTROL = 0xFF1E1E2A.toInt()
+        const val CONTROL = 0xFF2A2A38.toInt() // buttons and tiles; must stand out from SECTION and DIALOG
+        const val DIALOG = 0xFF1E1E2A.toInt()
         const val SECTION = 0xFF16161A.toInt() // section card, a little lighter than the black page
         const val MUTED = 0xB3FFFFFF.toInt()
+        const val DIVIDER = 0x26FFFFFF
         const val BADGE_GREY = 0xFF9A9AA6.toInt()
         private const val DISABLED_ALPHA = 0.35f
     }

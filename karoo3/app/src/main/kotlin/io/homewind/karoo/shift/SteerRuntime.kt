@@ -103,6 +103,7 @@ object SteerRuntime : SensorEventListener {
     fun setStraight() {
         synchronized(lock) {
             logic.setStraight()
+            ShiftRuntime.setAngle(0.0)
             lastDir = SteerDir.NONE
             if (thread != null) _status.value = Status(true, 0.0, SteerDir.NONE)
             // Launched under the lock: bar changes reach apply() in the order lastDir took them.
@@ -121,6 +122,15 @@ object SteerRuntime : SensorEventListener {
      */
     fun tapSteer(dir: SteerDir) {
         if (dir == SteerDir.NONE) return
+        if (ShiftRuntime.viaHomewind) {
+            // Through Homewind a tap is one turn event; Homewind chooses how long it steers.
+            ShiftRuntime.scope.launch {
+                val r = ShiftRuntime.turn(dir, TAP_HOLD_MS)
+                ShiftLog.d("steer key $dir through Homewind: $r")
+                if (r == RideResult.NO_APP || r == RideResult.OFF) ShiftRuntime.notifySteer(r)
+            }
+            return
+        }
         synchronized(tapLock) {
             tapDir = dir
             tapLeft = TAP_COUNT
@@ -225,6 +235,7 @@ object SteerRuntime : SensorEventListener {
             session++
             lastDir = SteerDir.NONE
             _status.value = Status()
+            ShiftRuntime.setAngle(0.0)
             ShiftLog.d("steer: sensor off")
         }
         apply(SteerDir.NONE)
@@ -241,6 +252,7 @@ object SteerRuntime : SensorEventListener {
             // Sensor time (ns): correct spacing even when the sensor hub delivers in bursts.
             val dir = logic.update(heading, event.timestamp / 1_000_000)
             val angle = logic.angle
+            ShiftRuntime.setAngle(angle) // Companion through Homewind: the raw bar angle, Homewind steers
             val prev = _status.value
             if (prev.dir != dir || abs(prev.angle - angle) >= 0.5) _status.value = Status(true, angle, dir)
             val strength = if (dir == SteerDir.NONE) 0.0 else SteerTuning.strengthStep(angle)
