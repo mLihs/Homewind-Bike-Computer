@@ -41,7 +41,7 @@ Planned: Garmin (Connect IQ).
 **What you need**
 
 - Hammerhead Karoo 3. Older Karoo models are not supported.
-- Homewind Companion: Homewind firmware 2.2 or later (2.0/2.1 work, but use one of Homewind's two browser connections). Shifting and steering through Homewind need a firmware with Virtual Ride Control.
+- Homewind Companion: Homewind firmware 2.2 or later (2.0/2.1 work, but use one of Homewind's two browser connections). Shifting and steering through Homewind need firmware 3.1.0 or later (Virtual Ride Control).
 - Homewind Karoo: Xiaomi or Dyson fans on your Wi-Fi and a heart rate sensor paired on the Karoo (power meter or trainer for Hybrid).
 - Karoo on the same Wi-Fi. The Karoo turns Wi-Fi off when a ride starts: tap a field that says *Wi-Fi off* to turn it back on.
 
