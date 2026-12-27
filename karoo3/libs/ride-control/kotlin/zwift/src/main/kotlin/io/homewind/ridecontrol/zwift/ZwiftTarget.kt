@@ -136,7 +136,7 @@ class ZwiftTarget(
     /** The direction steer() holds (the target's view; re-applied after a reconnect). */
     val heldSteer: SteerDir get() = wanted
 
-    /** setBrake(0) got no answer from the transport; under steerLock. The re-apply poll sends it again. */
+    /** The brake was let go but the transport has not confirmed it; under steerLock. The re-apply poll sends it again. */
     private var releaseOpen = false
 
     /** The brake is held (the target's view; re-applied after a reconnect). */
@@ -338,7 +338,15 @@ class ZwiftTarget(
                 // Owned before the paddle is moved, so a cancel while it goes out still lets it go below.
                 wanted = dir
                 tapOwns = true
-                if (onTransport { controller.steer(dir) } != true) {
+                // Right after a brake its 0 entry goes out first (a few ms).
+                var ok: Boolean? = false
+                for (i in 0 until BRAKE_END_TRIES) {
+                    var busy = false   // read together with the steer, in one step on the transport thread
+                    ok = onTransport { busy = controller.braking; !busy && controller.steer(dir) }
+                    if (ok == null || !busy || epoch.get() != ep || stoppingNow) break
+                    delay(SETTLE_POLL_MS)
+                }
+                if (ok != true) {
                     if (wanted == dir) wanted = SteerDir.NONE
                     tapOwns = false
                     return@withLock RideResult.FAILED
@@ -384,7 +392,7 @@ class ZwiftTarget(
         val on = percent >= if (brakeOn) BRAKE_OFF_PERCENT else BRAKE_ON_PERCENT
         when (val pre = precheck()) {
             RideResult.OFF -> { brakeOn = false; return@withLock pre }
-            RideResult.NO_APP -> { brakeOn = on; return@withLock pre }   // applied when Zwift is ready
+            RideResult.NO_APP -> { if (brakeOn && !on) releaseOpen = true; brakeOn = on; return@withLock pre }   // applied when Zwift is ready
             else -> Unit
         }
         if (on == brakeOn) return@withLock RideResult.SENT
@@ -394,10 +402,11 @@ class ZwiftTarget(
             wanted = SteerDir.NONE
         }
         brakeOn = on
+        releaseOpen = !on   // stays set when the call gets no answer or is cancelled
         val ok = onTransport {
             if (brakeOn == on && epoch.get() == ep && !stoppingNow) controller.holdBrake(on) else false
         }
-        releaseOpen = !on && ok == null
+        if (ok != null) releaseOpen = false
         if (stoppingNow) return@withLock droppedByStop()
         if (epoch.get() != ep) { brakeOn = false; return@withLock RideResult.OFF }   // a whole stop() ran meanwhile
         if (ok != true) return@withLock RideResult.FAILED
@@ -425,8 +434,9 @@ class ZwiftTarget(
             tapOwns = false
             turnToken.set(null)   // the turn's paddle is let go here; a new turn may start at once (as C++)
             wanted = SteerDir.NONE
+            if (brakeOn) releaseOpen = true
             brakeOn = false
-            onTransport { controller.releaseAll() }
+            if (onTransport { controller.releaseAll() } != null) releaseOpen = false
         }
     }
 

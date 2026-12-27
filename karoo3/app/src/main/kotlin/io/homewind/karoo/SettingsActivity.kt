@@ -69,6 +69,7 @@ class SettingsActivity : Activity() {
     private lateinit var brakeHint: TextView
     private lateinit var brakeButton: TextView
     private var fromButton = false
+    private var rationaleBefore = false
     private lateinit var demoBanner: TextView
     private var useDialog: Dialog? = null
     private var liveTestRunning = false
@@ -586,13 +587,16 @@ class SettingsActivity : Activity() {
 
     /** Android 12 gives Bluetooth scan results only with this permission; the location itself is never read. */
     private fun askLocation() {
-        if (!locationGranted()) requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), REQUEST_LOCATION)
+        if (locationGranted()) return
+        rationaleBefore = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)
+        requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), REQUEST_LOCATION)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        // Refused twice: Android asks no more, only the app's own page can allow it.
-        if (requestCode == REQUEST_LOCATION && !locationGranted() && fromButton && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+        if (grantResults.isEmpty()) return // interrupted, or a second request while the first is open
+        // Refused twice before: Android shows no dialog any more, only the app's own page can allow it.
+        if (requestCode == REQUEST_LOCATION && !locationGranted() && fromButton && !rationaleBefore && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) {
             runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
         }
         fromButton = false

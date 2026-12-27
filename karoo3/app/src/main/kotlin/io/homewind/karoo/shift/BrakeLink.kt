@@ -92,6 +92,7 @@ class BrakeLink(private val ctx: Context, private val log: (String) -> Unit) {
                 }
                 if (connected) since = now() // was connected and got lost: search eagerly again
                 byAddress = connected || !byAddress
+                if (_status.value == Status.CONNECTING || _status.value == Status.CONNECTED) setStatus(Status.SEARCHING)
                 // Not found for a while (sensor off): search less often, saves battery.
                 delay(if (now() - since < EAGER_MS) PAUSE_MS else SLOW_PAUSE_MS)
             }
@@ -332,7 +333,7 @@ class BrakeLink(private val ctx: Context, private val log: (String) -> Unit) {
         const val SCAN_MS = 12_000L
         const val SCAN_EVERY_MS = 8_000L
         const val PAUSE_MS = 1_000L
-        const val SLOW_PAUSE_MS = 45_000L
+        const val SLOW_PAUSE_MS = 20_000L
         const val MAX_INCOMPLETE = 3
         const val EAGER_MS = 180_000L
     }
