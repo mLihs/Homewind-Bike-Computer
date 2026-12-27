@@ -82,7 +82,7 @@ class BrakeWatch(private val askMs: Long = 1_000, private val lostMs: Long = 1_5
         else -> Step.WAIT
     }
 
-    /** How long to wait for the next event before [step] is asked again. */
+    /** How long to wait for the next event before [step] is asked again (idle: the link is looked at every 5 s). */
     fun waitMs(now: Long, braking: Boolean): Long = when {
         !braking -> IDLE_MS
         askedAt >= 0 -> maxOf(askedAt, heardAt) + lostMs - now
@@ -90,6 +90,6 @@ class BrakeWatch(private val askMs: Long = 1_000, private val lostMs: Long = 1_5
     }.coerceIn(1, IDLE_MS)
 
     private companion object {
-        const val IDLE_MS = 60_000L
+        const val IDLE_MS = 5_000L
     }
 }

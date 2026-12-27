@@ -136,6 +136,9 @@ class ZwiftTarget(
     /** The direction steer() holds (the target's view; re-applied after a reconnect). */
     val heldSteer: SteerDir get() = wanted
 
+    /** setBrake(0) got no answer from the transport; under steerLock. The re-apply poll sends it again. */
+    private var releaseOpen = false
+
     /** The brake is held (the target's view; re-applied after a reconnect). */
     val heldBrake: Boolean get() = brakeOn
 
@@ -160,8 +163,9 @@ class ZwiftTarget(
                     val w = wanted
                     if (brakeOn) {
                         onTransport { if (brakeOn && controller.ready && !controller.heldBrake) controller.holdBrake(true) }
-                    } else if (onTransport { if (!brakeOn && controller.heldBrake) controller.holdBrake(false) else false } == true) {
-                        log("brake let go late")   // the transport did not take setBrake(0) in time
+                    } else if (releaseOpen) {
+                        // The transport did not take setBrake(0) in time; steering follows in the next round.
+                        if (onTransport { if (!brakeOn) controller.holdBrake(false) else false } != null) releaseOpen = false
                     } else if (w != SteerDir.NONE) {
                         // wanted is checked again on the transport thread: a stop() in between wins.
                         val m = shaper.wantedMag
@@ -256,10 +260,18 @@ class ZwiftTarget(
             }
             return@withLock RideResult.SENT
         }
-        val ok = onTransport { controller.steer(dir, mag) }
+        var afterBrake = false
+        val ok = onTransport {
+            // Just released: the brake's 0 entry is not out yet. The re-apply poll steers right after it.
+            if (dir != SteerDir.NONE && controller.braking) { afterBrake = true; true } else controller.steer(dir, mag)
+        }
         if (stoppingNow) return@withLock droppedByStop()
         if (epoch.get() != ep) return@withLock RideResult.OFF   // a whole stop() ran meanwhile
-        if (ok == true) {
+        if (ok == true && afterBrake) {
+            wanted = dir
+            shaper.want(mag)
+            RideResult.SENT
+        } else if (ok == true) {
             wanted = dir
             shaper.sent(mag, timer.nowMs())
             RideResult.SENT
@@ -382,7 +394,10 @@ class ZwiftTarget(
             wanted = SteerDir.NONE
         }
         brakeOn = on
-        val ok = onTransport { if (brakeOn == on) controller.holdBrake(on) else false }
+        val ok = onTransport {
+            if (brakeOn == on && epoch.get() == ep && !stoppingNow) controller.holdBrake(on) else false
+        }
+        releaseOpen = !on && ok == null
         if (stoppingNow) return@withLock droppedByStop()
         if (epoch.get() != ep) { brakeOn = false; return@withLock RideResult.OFF }   // a whole stop() ran meanwhile
         if (ok != true) return@withLock RideResult.FAILED
@@ -399,7 +414,8 @@ class ZwiftTarget(
         for (i in 0 until BRAKE_END_TRIES) {
             if (epoch.get() != ep || stoppingNow) return
             val done = onTransport { if (wanted == w && !brakeOn && !controller.braking) controller.steer(w, m) else false }
-            if (done == true) { shaper.sent(m, timer.nowMs()); return }
+            if (done == null) return
+            if (done) { shaper.sent(m, timer.nowMs()); return }
             delay(SETTLE_POLL_MS)
         }
     }

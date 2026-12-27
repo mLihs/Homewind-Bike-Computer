@@ -36,6 +36,11 @@ class ShiftDemand(
     private val _demand = MutableStateFlow(false)
     val demand: StateFlow<Boolean> = _demand.asStateFlow()
 
+    private val _needed = MutableStateFlow(false)
+
+    /** As [demand] but without the grace time: false at once when the last user goes (the brake must not outlive the ride). */
+    val needed: StateFlow<Boolean> = _needed.asStateFlow()
+
     fun acquire(key: String) = update { users += key }
 
     /** "Control without recording": fields and a connected app also keep direct mode running. */
@@ -54,12 +59,14 @@ class ShiftDemand(
             pendingStop?.cancel()
             pendingStop = null
             _demand.value = false
+            _needed.value = false
         }
     }
 
     private fun update(change: () -> Unit) {
         synchronized(lock) {
             change()
+            _needed.value = held()
             if (held()) {
                 pendingStop?.cancel()
                 pendingStop = null

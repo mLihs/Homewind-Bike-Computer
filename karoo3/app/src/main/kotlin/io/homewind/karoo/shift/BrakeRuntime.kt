@@ -34,14 +34,23 @@ object BrakeRuntime {
     fun setLease(sink: ((Boolean) -> Unit)?) {
         synchronized(lock) {
             lease = sink
-            if (wanted) sink?.invoke(true)
+            if (wanted) ask(true)
         }
     }
 
     private fun want(on: Boolean) = synchronized(lock) {
         if (wanted != on) {
             wanted = on
+            ask(on)
+        }
+    }
+
+    /** The Karoo service may be gone without a word yet; asked again when it is back ([setLease]). */
+    private fun ask(on: Boolean) {
+        try {
             lease?.invoke(on)
+        } catch (e: Exception) {
+            ShiftLog.e("brake sensor: Bluetooth request failed", e)
         }
     }
 
@@ -54,26 +63,35 @@ object BrakeRuntime {
         }
         // Own collector: a value is never held up by the connection. Conflated: only the latest counts.
         ShiftRuntime.scope.launch {
-            l.percent.collect { ShiftRuntime.brake(it) }
+            // The server runs a few seconds longer than the ride; the brake ends with it at once.
+            combine(l.percent, ShiftRuntime.needed) { p, needed -> if (needed) p else 0 }
+                .distinctUntilChanged()
+                .collect { ShiftRuntime.brake(it) }
+        }
+        ShiftRuntime.scope.launch {
+            combine(Prefs.brake(ctx), ShiftRuntime.direct) { on, direct -> on && direct }
+                .distinctUntilChanged()
+                .collect { want(it) }
         }
         ShiftRuntime.scope.launch {
             combine(Prefs.brake(ctx), ShiftRuntime.direct, searches) { on, direct, n -> if (on && direct) n else null }
                 .distinctUntilChanged()
                 .collectLatest { n ->
                     if (n == null) return@collectLatest
-                    want(true)
-                    try {
-                        l.run()
-                    } finally {
-                        want(false)
-                    }
+                    val scan = scanFirst
+                    scanFirst = false
+                    l.run(scan)
                 }
         }
     }
 
-    /** Settings: forget the sensor used last and search for one (also after the permission was given). */
-    fun searchAgain(context: Context, forget: Boolean) {
-        if (forget) Prefs.setBrakeSensor(context, null)
-        searches.value++
+    @Volatile private var scanFirst = false
+
+    /** Settings: search now (also after the permission was given); the known sensor stays saved until another one is connected. */
+    fun searchAgain() {
+        synchronized(lock) {
+            scanFirst = true
+            searches.value++
+        }
     }
 }

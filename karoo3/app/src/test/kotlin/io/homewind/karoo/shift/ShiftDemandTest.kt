@@ -142,4 +142,17 @@ class ShiftDemandTest {
         d.release("settings-page-1")
         eventually { !d.demand.value }
     }
+
+    /** The brake follows [ShiftDemand.needed]: it ends with the ride, not after the grace time. */
+    @Test fun neededHasNoGrace() {
+        d.setIndoor(false)
+        d.acquire(ShiftDemand.RIDE_KEY)
+        assertTrue(d.needed.value)
+        d.release(ShiftDemand.RIDE_KEY)
+        assertFalse(d.needed.value)
+        assertTrue(d.demand.value)
+        d.acquire(ShiftDemand.RIDE_KEY)
+        d.clear()
+        assertFalse(d.needed.value)
+    }
 }

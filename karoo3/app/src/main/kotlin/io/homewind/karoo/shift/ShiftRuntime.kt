@@ -120,6 +120,9 @@ object ShiftRuntime {
     /** The Karoo's own OBC / Zwift server is selected (Homewind Karoo mode); the brake runs only then. */
     val direct: Flow<Boolean> = selected.map { it != null && it !is CompanionTarget }.distinctUntilChanged()
 
+    /** Ride control is needed right now, without the grace time after a ride ([ShiftDemand.needed]). */
+    val needed: StateFlow<Boolean> get() = demand.needed
+
     private val clock = { SystemClock.elapsedRealtime() }
 
     private val STEER_TX = Regex("TX client \\d+: 01 (1[89] 0[01]|1A [0-6][0-9A-F])", RegexOption.IGNORE_CASE)

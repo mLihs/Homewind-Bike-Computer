@@ -155,7 +155,7 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
         LightRuntime.alertSink = null
         isolated { ShiftRuntime.shutdown() }
         isolated { BrakeRuntime.setLease(null) }
-        karoo.dispatch(ReleaseBluetooth(BRAKE_BLUETOOTH))
+        isolated { karoo.dispatch(ReleaseBluetooth(BRAKE_BLUETOOTH)) }
         rideConsumer?.let { karoo.removeConsumer(it) }
         karoo.disconnect()
         HomewindRuntime.releaseAll() // in Light: ends the engine, the fans are switched off at once

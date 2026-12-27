@@ -8,8 +8,10 @@ import android.view.Window
 import android.app.Dialog
 import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.StyleSpan
@@ -66,6 +68,7 @@ class SettingsActivity : Activity() {
     private lateinit var brakeStatus: TextView
     private lateinit var brakeHint: TextView
     private lateinit var brakeButton: TextView
+    private var fromButton = false
     private lateinit var demoBanner: TextView
     private var useDialog: Dialog? = null
     private var liveTestRunning = false
@@ -171,7 +174,10 @@ class SettingsActivity : Activity() {
             brakeStatus = kit.badge()
             brakeHint = kit.hint("")
             brakeButton = kit.button("Search again") {
-                if (locationGranted()) BrakeRuntime.searchAgain(this@SettingsActivity, forget = true) else askLocation()
+                if (locationGranted()) BrakeRuntime.searchAgain() else {
+                    fromButton = true
+                    askLocation()
+                }
             }
             brakeBody = kit.column().apply {
                 addView(brakeStatus, kit.badgeBlock(0))
@@ -569,6 +575,9 @@ class SettingsActivity : Activity() {
         kit.setBadge(brakeStatus, label, color)
         brakeHint.text = hint
         brakeHint.visibility = if (hint.isEmpty()) View.GONE else View.VISIBLE
+        // Only where a search helps, or the permission is missing.
+        val searching = BrakeRuntime.status.value == BrakeLink.Status.SEARCHING || BrakeRuntime.status.value == BrakeLink.Status.NEEDS_PERMISSION
+        brakeButton.visibility = if (searching) View.VISIBLE else View.GONE
         brakeButton.text = if (locationGranted()) "Search again" else "Allow"
     }
 
@@ -582,7 +591,12 @@ class SettingsActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_LOCATION && locationGranted()) BrakeRuntime.searchAgain(this, forget = false)
+        // Refused twice: Android asks no more, only the app's own page can allow it.
+        if (requestCode == REQUEST_LOCATION && !locationGranted() && fromButton && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+            runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
+        }
+        fromButton = false
+        if (requestCode == REQUEST_LOCATION && locationGranted()) BrakeRuntime.searchAgain()
     }
 
     private fun showSteerStatus() {
