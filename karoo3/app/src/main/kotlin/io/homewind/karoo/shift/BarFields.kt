@@ -239,7 +239,7 @@ class BrakeBarField(extension: String) : RideControlField(extension, TYPE_ID) {
 
 /**
  * "Steering bar": fills from the middle to the side the bar is turned to, full at
- * [SteerTuning.BAR_FULL_DEG]; green while it steers. Tap = the current position is straight, double
+ * [SteerTuning.BAR_SHOWN_DEG]; green while it steers. Tap = the current position is straight, double
  * tap = steering off, tap while off = on; the field flashes for each. Data fields know no long press.
  */
 class SteerBarField(extension: String) : RideControlField(extension, TYPE_ID) {
@@ -280,7 +280,7 @@ class SteerBarField(extension: String) : RideControlField(extension, TYPE_ID) {
     private fun Content(config: ViewConfig, v: View) {
         val density = LocalContext.current.resources.displayMetrics.density
         BarCard(
-            config, BarRenderer.fromMiddle(config, density, v.angle / SteerTuning.BAR_FULL_DEG, if (v.dir == SteerDir.NONE) BADGE_GREY else GREEN),
+            config, BarRenderer.fromMiddle(config, density, v.angle / SteerTuning.BAR_SHOWN_DEG, if (v.dir == SteerDir.NONE) BADGE_GREY else GREEN),
             R.drawable.ic_steer, "STEERING", v.text, if (v.live) Color.White else MUTED,
             GlanceModifier.tap(fieldKey(FieldKey.STEER_BAR)),
         )
