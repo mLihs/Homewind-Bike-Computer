@@ -258,8 +258,8 @@ class SteerBarField(extension: String) : RideControlField(extension, TYPE_ID) {
                 else -> View(0, "…", false, SteerDir.NONE)
             }
         }
-        combine(Prefs.steering(context), ShiftRuntime.state, SteerRuntime.status, SteerRuntime.flash) { _, _, _, flash -> view() to flash }
-            .distinctUntilChanged().conflate().collect { (_, flash) ->
+        combine(Prefs.steering(context), ShiftRuntime.state, SteerRuntime.status, SteerRuntime.flash) { _, _, _, flash -> flash }
+            .conflate().collect { flash ->
             if (flash != flashed) {
                 flashed = flash
                 shown = null
