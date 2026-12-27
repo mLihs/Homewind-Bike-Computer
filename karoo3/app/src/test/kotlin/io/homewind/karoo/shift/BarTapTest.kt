@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class BarTapTest {
-    private val t = BarTap(700)
+    private val t = BarTap(700) // times below fit this window
 
     @Test fun singleTapsSetStraight() {
         assertEquals(Action.STRAIGHT, t.tap(1_000, on = true))

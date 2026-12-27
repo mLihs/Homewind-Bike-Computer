@@ -139,18 +139,20 @@ abstract class RideControlField(extension: String, typeId: String) : DataTypeImp
                 Spacer(GlanceModifier.defaultWeight())
                 Row(GlanceModifier.fillMaxWidth()) {
                     Spacer(GlanceModifier.defaultWeight())
-                    Value(value, valueColor, config, max = 32)
+                    // Low cells: title line and value must both fit.
+                    val heightDp = config.viewSize.second / LocalContext.current.resources.displayMetrics.density
+                    Value(value, valueColor, config, max = ((heightDp - 34) / 1.35f).toInt().coerceIn(12, 32))
                 }
             }
         }
     }
 }
 
-/** Bars as bitmaps of the cell's size. */
+/** Bars as bitmaps of the cell's width and one pixel height, stretched by the field: tiny over binder. */
 internal object BarRenderer {
     private fun canvas(config: ViewConfig, draw: (Canvas, Paint, Float, Float, Float) -> Unit, density: Float): Bitmap {
         val w = config.viewSize.first.coerceAtLeast(1)
-        val h = config.viewSize.second.coerceAtLeast(1)
+        val h = 1
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
         val c = Canvas(bmp)
         c.drawColor(CONTROL.toArgb())
@@ -182,24 +184,26 @@ internal object BarRenderer {
 
 /** "Brake bar": fills from the left with the brake strength. */
 class BrakeBarField(extension: String) : RideControlField(extension, TYPE_ID) {
-    private data class View(val percent: Int, val text: String, val live: Boolean, val zwift: Boolean)
+    /** [goesOut]: the Karoo is the controller and an app is connected; otherwise the bar stays grey. */
+    private data class View(val percent: Int, val text: String, val live: Boolean, val zwift: Boolean, val goesOut: Boolean)
 
     override suspend fun run(context: Context, config: ViewConfig, draw: suspend (@Composable () -> Unit) -> Unit) {
         // One drawing per second: a short press in between shows with its highest value.
         val peak = AtomicInteger(0)
         fun view(p: Int): View {
+            val goesOut = Prefs.lightMode(context).value && ShiftRuntime.state.value.kind == RideState.Kind.APP && !ShiftRuntime.appWithoutBrake
             val zwift = Prefs.lightMode(context).value && Prefs.rideApp(context).value == Prefs.RideApp.ZWIFT
             return when {
-                !Prefs.brake(context).value -> View(0, "OFF", false, zwift)
-                BrakeRuntime.status.value == BrakeLink.Status.CONNECTED -> View(p, "$p %", true, zwift)
-                BrakeRuntime.status.value == BrakeLink.Status.NEEDS_PERMISSION -> View(0, "Open app", false, zwift)
-                else -> View(0, "No sensor", false, zwift)
+                !Prefs.brake(context).value -> View(0, "OFF", false, zwift, goesOut)
+                BrakeRuntime.status.value == BrakeLink.Status.CONNECTED -> View(p, "$p %", true, zwift, goesOut)
+                BrakeRuntime.status.value == BrakeLink.Status.NEEDS_PERMISSION -> View(0, "Open app", false, zwift, goesOut)
+                else -> View(0, "No sensor", false, zwift, goesOut)
             }
         }
         var shown: View? = null
         combine(
             BrakeRuntime.percent.onEach { p -> peak.updateAndGet { maxOf(it, p) } },
-            BrakeRuntime.status, Prefs.brake(context), Prefs.rideApp(context), Prefs.lightMode(context),
+            BrakeRuntime.status, Prefs.brake(context), Prefs.rideApp(context), ShiftRuntime.state,
         ) { p, _, _, _, _ -> p }.conflate().collect {
             while (true) {
                 val now = BrakeRuntime.percent.value
@@ -215,12 +219,12 @@ class BrakeBarField(extension: String) : RideControlField(extension, TYPE_ID) {
     }
 
     @Composable
-    override fun Preview(config: ViewConfig) = Content(config, View(60, "60 %", true, false))
+    override fun Preview(config: ViewConfig) = Content(config, View(60, "60 %", true, false, goesOut = true))
 
     @Composable
     private fun Content(config: ViewConfig, v: View) {
         val on = ZwiftTarget.BRAKE_ON_PERCENT
-        val color = if (v.zwift && v.percent < on) BADGE_GREY else HR_ON // Zwift does not brake yet
+        val color = if (!v.goesOut || v.zwift && v.percent < on) BADGE_GREY else HR_ON // grey: the app does not brake
         val density = LocalContext.current.resources.displayMetrics.density
         BarCard(
             config, BarRenderer.fromLeft(config, density, v.percent, color, if (v.zwift && v.live) on else null),
@@ -244,20 +248,24 @@ class SteerBarField(extension: String) : RideControlField(extension, TYPE_ID) {
     override suspend fun run(context: Context, config: ViewConfig, draw: suspend (@Composable () -> Unit) -> Unit) {
         var flashed = SteerRuntime.flash.value
         var shown: View? = null
-        combine(Prefs.steering(context), ShiftRuntime.state, SteerRuntime.status, SteerRuntime.flash) { on, shift, st, flash ->
+        fun view(): View {
+            val st = SteerRuntime.status.value
             val a = st.angle.roundToInt()
-            when {
-                !on -> View(0, "OFF", false, SteerDir.NONE)
+            return when {
+                !Prefs.steering(context).value -> View(0, "OFF", false, SteerDir.NONE)
                 st.running -> View(a, "${if (a > 0) "+" else ""}$a°", true, st.dir)
-                shift.kind != RideState.Kind.APP -> View(0, "No app", false, SteerDir.NONE)
+                ShiftRuntime.state.value.kind != RideState.Kind.APP -> View(0, "No app", false, SteerDir.NONE)
                 else -> View(0, "…", false, SteerDir.NONE)
-            } to flash
-        }.distinctUntilChanged().conflate().collect { (v, flash) ->
+            }
+        }
+        combine(Prefs.steering(context), ShiftRuntime.state, SteerRuntime.status, SteerRuntime.flash) { _, _, _, flash -> view() to flash }
+            .distinctUntilChanged().conflate().collect { (_, flash) ->
             if (flash != flashed) {
                 flashed = flash
                 shown = null
                 flash?.let { draw { Flash(config, it.kind) } }
             }
+            val v = view() // the newest, also after the flash
             if (v != shown) {
                 draw { Content(config, v) }
                 shown = v

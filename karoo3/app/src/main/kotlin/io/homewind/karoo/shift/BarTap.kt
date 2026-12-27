@@ -3,9 +3,10 @@ package io.homewind.karoo.shift
 /**
  * Taps on the steering bar field. Data fields report finished taps only, no long press: a tap sets
  * straight at once (no waiting for a second one), a second tap within [doubleMs] turns steering off,
- * and while it is off a tap turns it on. Not thread-safe.
+ * and while it is off a tap turns it on. The window is short: the field reacts up to a second late, and
+ * a rider who taps "straight" again must not turn steering off. Not thread-safe.
  */
-class BarTap(private val doubleMs: Long = 700) {
+class BarTap(private val doubleMs: Long = 400) {
     enum class Action { STRAIGHT, ON, OFF, IGNORED }
 
     private var straightAt: Long? = null

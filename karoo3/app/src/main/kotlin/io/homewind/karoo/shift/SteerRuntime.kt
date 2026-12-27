@@ -111,6 +111,8 @@ object SteerRuntime : SensorEventListener {
         val now = SystemClock.elapsedRealtime()
         val action = synchronized(barTap) {
             barTap.tap(now, Prefs.steering(context).value).also {
+                // First the flash, so the field does not draw the new state before it.
+                if (it != BarTap.Action.IGNORED) _flash.value = Flash(it, now)
                 if (it == BarTap.Action.ON) Prefs.setSteering(context, true)
                 if (it == BarTap.Action.OFF) Prefs.setSteering(context, false)
             }
@@ -118,7 +120,6 @@ object SteerRuntime : SensorEventListener {
         if (action == BarTap.Action.IGNORED) return
         if (action == BarTap.Action.STRAIGHT) setStraight()
         ShiftLog.d("steer bar field: ${action.name.lowercase()}")
-        _flash.value = Flash(action, now)
     }
 
     /** The current bar position becomes straight (settings button). */
