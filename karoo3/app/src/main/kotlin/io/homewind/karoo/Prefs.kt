@@ -117,6 +117,10 @@ object Prefs {
 
     fun brake(context: Context): StateFlow<Boolean> = brakeState(context).asStateFlow()
 
+    /** The switch was set once (by the rider or by adding a sensor in the Karoo's list). */
+    fun brakeChosen(context: Context): Boolean =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).contains(KEY_BRAKE)
+
     fun setBrake(context: Context, on: Boolean) {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_BRAKE, on).apply()
         brakeState(context).value = on

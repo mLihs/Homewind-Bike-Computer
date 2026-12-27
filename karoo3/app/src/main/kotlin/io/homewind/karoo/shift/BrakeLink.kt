@@ -44,7 +44,14 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Android gives results only with the location permission and location turned on.
  */
 @SuppressLint("MissingPermission") // checked in scan(); SecurityException is handled in run()
-class BrakeLink(private val ctx: Context, private val log: (String) -> Unit) {
+class BrakeLink(
+    private val ctx: Context,
+    /** The brake can be used now; otherwise only the Karoo's sensor list asks, and the search is rarer. */
+    private val urgent: () -> Boolean,
+    /** Addresses the Karoo's sensor list asks for; a search takes only these. Empty = any sensor. */
+    private val only: () -> Set<String>,
+    private val log: (String) -> Unit,
+) {
     enum class Status { OFF, NO_BLUETOOTH, BLUETOOTH_OFF, NEEDS_PERMISSION, SEARCHING, CONNECTING, CONNECTED }
 
     private val _status = MutableStateFlow(Status.OFF)
@@ -93,7 +100,15 @@ class BrakeLink(private val ctx: Context, private val log: (String) -> Unit) {
                 byAddress = connected || !byAddress
                 if (_status.value == Status.CONNECTING || _status.value == Status.CONNECTED) setStatus(Status.SEARCHING)
                 // Not found for a while (sensor off): search less often, saves battery.
-                delay(if (now() - since < EAGER_MS) PAUSE_MS else SLOW_PAUSE_MS)
+                if (now() - since < EAGER_MS) {
+                    delay(PAUSE_MS)
+                } else if (!urgent()) {
+                    val until = now() + IDLE_PAUSE_MS
+                    while (now() < until && !urgent()) delay(PAUSE_MS)
+                    if (urgent()) since = now() // ride control started: search eagerly
+                } else {
+                    delay(SLOW_PAUSE_MS)
+                }
             }
         } finally {
             _percent.value = 0
@@ -129,13 +144,14 @@ class BrakeLink(private val ctx: Context, private val log: (String) -> Unit) {
             return null
         }
         val scanner = adapter.bluetoothLeScanner ?: return null
+        setStatus(Status.SEARCHING)
         awaitScanSlot()
         if (!adapter.isEnabled) return null
-        setStatus(Status.SEARCHING)
         val found = CompletableDeferred<BluetoothDevice?>()
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val d = result.device ?: return
+                if (wanted.isNotEmpty() && d.address !in wanted) return
                 if (d.address !in skip && found.complete(d)) log("brake sensor: found by search")
             }
 
@@ -145,6 +161,7 @@ class BrakeLink(private val ctx: Context, private val log: (String) -> Unit) {
             }
 
             private val skip = others.toSet()
+            private val wanted = only()
         }
         val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(BrakeProtocol.SERVICE)).build()
         val settings = ScanSettings.Builder().setScanMode(if (eager) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_LOW_POWER).build()
@@ -326,13 +343,17 @@ class BrakeLink(private val ctx: Context, private val log: (String) -> Unit) {
 
         /** Android blocks an app that starts more than 5 scans in 30 s; counts for the Karoo's sensor list too. */
         suspend fun awaitScanSlot() {
-            val wait = synchronized(this) {
-                val now = SystemClock.elapsedRealtime()
-                val at = maxOf(now, nextScanAt)
-                nextScanAt = at + SCAN_EVERY_MS
-                at - now
+            while (true) {
+                // Taken only when it is due: a cancelled wait costs nothing.
+                val wait = synchronized(this) {
+                    val now = SystemClock.elapsedRealtime()
+                    val left = nextScanAt - now
+                    if (left <= 0) nextScanAt = now + SCAN_EVERY_MS
+                    left
+                }
+                if (wait <= 0) return
+                delay(wait)
             }
-            if (wait > 0) delay(wait)
         }
 
         private const val CONNECT_MS = 10_000L
@@ -341,6 +362,7 @@ class BrakeLink(private val ctx: Context, private val log: (String) -> Unit) {
         private const val SCAN_EVERY_MS = 8_000L
         private const val PAUSE_MS = 1_000L
         private const val SLOW_PAUSE_MS = 20_000L
+        private const val IDLE_PAUSE_MS = 90_000L
         private const val MAX_INCOMPLETE = 3
         private const val EAGER_MS = 180_000L
     }

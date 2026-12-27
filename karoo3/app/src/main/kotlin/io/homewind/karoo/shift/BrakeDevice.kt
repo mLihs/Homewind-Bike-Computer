@@ -23,9 +23,13 @@ import io.hammerhead.karooext.models.OnDataPoint
 import io.hammerhead.karooext.models.OnManufacturerInfo
 import io.homewind.karoo.Prefs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 /** "Brake": strength in percent as a plain Karoo number field; the values come from the sensor added under Sensors. */
 class BrakeField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
@@ -40,7 +44,20 @@ class BrakeField(extension: String) : DataTypeImpl(extension, TYPE_ID) {
  * (one connection, also when the settings show it); here only its status and value are passed on.
  */
 @SuppressLint("MissingPermission") // checked in scan()
-class BrakeDevice(private val ctx: Context, private val extension: String) {
+class BrakeDevice(private val ctx: Context, private val extension: String, private val onPermissionMissing: () -> Unit) {
+    /** Running searches and connections of the Karoo; it may go without cancelling them. */
+    private val jobs = ConcurrentHashMap.newKeySet<Job>()
+
+    /** Extension service destroyed. */
+    fun cancelAll() = jobs.forEach { it.cancel() }
+
+    private fun track(job: Job, onEnd: () -> Unit) {
+        jobs += job
+        job.invokeOnCompletion {
+            jobs -= job
+            onEnd()
+        }
+    }
 
     private fun device(address: String) =
         Device(extension, BrakeProtocol.uid(address), listOf(DataType.dataTypeId(extension, BrakeField.TYPE_ID)), BrakeProtocol.NAME)
@@ -50,14 +67,15 @@ class BrakeDevice(private val ctx: Context, private val extension: String) {
         val job = ShiftRuntime.scope.launch {
             try {
                 BrakeRuntime.hold(key, true)
-                search(emitter)
+                // Calls to the Karoo block until it answers: never on the shift thread, which also lets the brake go.
+                withContext(Dispatchers.IO) { search(emitter) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 ShiftLog.d("brake sensor: Karoo search ended: $e")
             }
         }
-        job.invokeOnCompletion { BrakeRuntime.hold(key, false) }
+        track(job) { BrakeRuntime.hold(key, false) }
         emitter.setCancellable { job.cancel() }
     }
 
@@ -66,6 +84,7 @@ class BrakeDevice(private val ctx: Context, private val extension: String) {
         Prefs.brakeSensor(ctx)?.let { if (BrakeRuntime.status.value == BrakeLink.Status.CONNECTED) emitter.onNext(device(it)) }
         if (!BrakeLink.mayScan(ctx)) {
             ShiftLog.d("brake sensor: Karoo search needs the permission, allow it in the Homewind settings")
+            onPermissionMissing()
             return
         }
         val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter ?: return
@@ -112,14 +131,14 @@ class BrakeDevice(private val ctx: Context, private val extension: String) {
         val job = ShiftRuntime.scope.launch {
             try {
                 BrakeRuntime.demand(ctx, key, address)
-                report(uid, address, emitter)
+                withContext(Dispatchers.IO) { report(uid, address, emitter) } // see scan()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 ShiftLog.d("brake sensor: Karoo gone: $e")
             }
         }
-        job.invokeOnCompletion { BrakeRuntime.release(key) }
+        track(job) { BrakeRuntime.release(key) }
         emitter.setCancellable { job.cancel() }
     }
 

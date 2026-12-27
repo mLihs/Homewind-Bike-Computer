@@ -32,8 +32,9 @@ object BrakeRuntime {
     private val holders = mutableSetOf<String>()
     private var lease: ((Boolean) -> Unit)? = null
 
-    /** The Karoo's sensor list wants the sensor connected: keys of the running requests. */
-    private val karoo = MutableStateFlow<Set<String>>(emptySet())
+    /** The Karoo's sensor list wants the sensor connected: running requests, key to address. */
+    private val karoo = MutableStateFlow<Map<String, String>>(emptyMap())
+    @Volatile private var directNow = false
 
     /** Set by the extension service once the Karoo system is connected: asks it to turn Bluetooth on for us. */
     fun setLease(sink: ((Boolean) -> Unit)?) {
@@ -52,18 +53,18 @@ object BrakeRuntime {
     }
 
     /**
-     * The Karoo connects the sensor at [address]. The first sensor added there also turns the switch
-     * on; later the switch in the Homewind settings decides. Another address than the saved one
+     * The Karoo connects the sensor at [address]. This also turns the switch on if the rider never
+     * touched it; otherwise the switch in the Homewind settings decides. Another address than the saved one
      * replaces it unless a sensor is connected.
      */
     fun demand(context: Context, key: String, address: String) {
         val saved = Prefs.brakeSensor(context)
-        if (saved == null) Prefs.setBrake(context, true)
+        if (!Prefs.brakeChosen(context)) Prefs.setBrake(context, true)
         if (saved != address && status.value != BrakeLink.Status.CONNECTED) {
             Prefs.setBrakeSensor(context, address)
             searches.value++
         }
-        karoo.update { it + key }
+        karoo.update { it + (key to address) }
     }
 
     fun release(key: String) = karoo.update { it - key }
@@ -82,7 +83,7 @@ object BrakeRuntime {
         val ctx = context.applicationContext
         val l = synchronized(lock) {
             if (link != null) return
-            BrakeLink(ctx) { ShiftLog.d(it) }.also { link = it }
+            BrakeLink(ctx, urgent = { directNow }, only = { karoo.value.values.toSet() }) { ShiftLog.d(it) }.also { link = it }
         }
         // Own collector: a value is never held up by the connection. Conflated: only the latest counts.
         ShiftRuntime.scope.launch {
@@ -91,6 +92,7 @@ object BrakeRuntime {
                 .distinctUntilChanged()
                 .collect { ShiftRuntime.brake(it) }
         }
+        ShiftRuntime.scope.launch { ShiftRuntime.direct.collect { directNow = it } }
         ShiftRuntime.scope.launch {
             combine(Prefs.brake(ctx), ShiftRuntime.direct, karoo) { on, direct, k -> on && (direct || k.isNotEmpty()) }
                 .distinctUntilChanged()

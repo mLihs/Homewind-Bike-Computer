@@ -10,6 +10,7 @@ import io.hammerhead.karooext.models.InRideAlert
 import io.hammerhead.karooext.models.ReleaseBluetooth
 import io.hammerhead.karooext.models.RequestBluetooth
 import io.hammerhead.karooext.models.RideState
+import io.hammerhead.karooext.models.SystemNotification
 import io.homewind.karoo.core.HrStep
 import io.homewind.karoo.fields.AppsField
 import io.homewind.karoo.fields.ControlField
@@ -160,6 +161,7 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
         ShiftRuntime.alertSink = null
         LightRuntime.alertSink = null
         isolated { ShiftRuntime.shutdown() }
+        isolated { brakeDevice.cancelAll() }
         isolated { BrakeRuntime.setLease(null) }
         isolated { karoo.dispatch(ReleaseBluetooth(BRAKE_BLUETOOTH)) }
         rideConsumer?.let { karoo.removeConsumer(it) }
@@ -169,7 +171,17 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
         super.onDestroy()
     }
 
-    private val brakeDevice by lazy { BrakeDevice(applicationContext, EXTENSION_ID) }
+    private val brakeDevice by lazy {
+        BrakeDevice(applicationContext, EXTENSION_ID) {
+            karoo.dispatch(
+                SystemNotification(
+                    id = "homewind-brake-permission",
+                    header = "Homewind brake sensor",
+                    message = "To find it, open Homewind, turn on \"Brake sensor\" and allow \"Nearby devices\".",
+                ),
+            )
+        }
+    }
 
     /** The Karoo's sensor list searches: offer the Homewind brake sensor. */
     override fun startScan(emitter: Emitter<Device>) = isolated { brakeDevice.scan(emitter) }
