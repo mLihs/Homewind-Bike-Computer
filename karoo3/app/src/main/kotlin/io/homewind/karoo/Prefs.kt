@@ -109,6 +109,33 @@ object Prefs {
     private fun steerFlow(context: Context): MutableStateFlow<Boolean> =
         steeringFlow ?: MutableStateFlow(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_STEERING, false)).also { steeringFlow = it }
 
+    // ---- Brake sensor over Bluetooth (beta): needs Virtual Ride Control in Homewind Karoo mode ----
+
+    private const val KEY_BRAKE = "brake_sensor"
+    private const val KEY_BRAKE_ADDRESS = "brake_sensor_address"
+    private var brakeFlow: MutableStateFlow<Boolean>? = null
+
+    fun brake(context: Context): StateFlow<Boolean> = brakeState(context).asStateFlow()
+
+    fun setBrake(context: Context, on: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY_BRAKE, on).apply()
+        brakeState(context).value = on
+    }
+
+    @Synchronized
+    private fun brakeState(context: Context): MutableStateFlow<Boolean> =
+        brakeFlow ?: MutableStateFlow(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY_BRAKE, false)).also { brakeFlow = it }
+
+    /** Bluetooth address of the sensor connected last, null = none yet. */
+    fun brakeSensor(context: Context): String? =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY_BRAKE_ADDRESS, null)
+
+    fun setBrakeSensor(context: Context, address: String?) {
+        if (brakeSensor(context) != address) {
+            context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY_BRAKE_ADDRESS, address).apply()
+        }
+    }
+
     // ---- Homewind Light: the Karoo controls the fans itself (no Homewind device) ---------------
 
     private const val KEY_LIGHT = "light_mode"

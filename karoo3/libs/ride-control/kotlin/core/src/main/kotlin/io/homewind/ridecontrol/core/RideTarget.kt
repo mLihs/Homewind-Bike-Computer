@@ -14,7 +14,7 @@ enum class SteerDir { NONE, LEFT, RIGHT }
 
 enum class NavDir { UP, DOWN, LEFT, RIGHT }
 
-enum class Command { SHIFT_UP, SHIFT_DOWN, STEER_LEFT, STEER_RIGHT, NAV_UP, NAV_DOWN, NAV_LEFT, NAV_RIGHT, SELECT, BACK }
+enum class Command { SHIFT_UP, SHIFT_DOWN, STEER_LEFT, STEER_RIGHT, NAV_UP, NAV_DOWN, NAV_LEFT, NAV_RIGHT, SELECT, BACK, BRAKE }
 
 enum class RideResult {
     /** Press (and release) went out to at least one app. */
@@ -114,11 +114,20 @@ interface RideTarget {
      */
     suspend fun turn(dir: SteerDir, holdMs: Long = TURN_HOLD_MS): RideResult
 
+    /**
+     * Held brake: 0 = released, 1..100 = strength in percent (clamped), until the next call. With no
+     * app connected the value is kept and applied when one connects. Zwift only knows on and off
+     * (two thresholds, see ZwiftTarget); braking has priority over steering there. OBC sends the
+     * strength to apps that list the brake button. releaseAll() and stop() release it.
+     * FAILED: not supported (this default), not sent, or no connected app takes the brake.
+     */
+    suspend fun setBrake(percent: Int): RideResult = RideResult.FAILED
+
     suspend fun nav(dir: NavDir): RideResult
     suspend fun select(): RideResult
     suspend fun back(): RideResult
 
-    /** Releases every held key or paddle. */
+    /** Releases every held key or paddle, the brake included. */
     suspend fun releaseAll()
 
     companion object {

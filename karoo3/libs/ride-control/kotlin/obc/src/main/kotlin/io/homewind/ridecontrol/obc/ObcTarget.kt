@@ -94,6 +94,10 @@ data class SteerPulse(val periodMs: Long = 400, val minDuty: Double = 0.25) {
  *   another direction, releaseAll() and stop() release a pressed key at once and end the pulsing.
  *   An app that connects while the key is up gets the press from the next period on.
  * - nav / select / back are taps of the spec's buttons 0x10-0x15 (not yet tried with an app).
+ * - setBrake() sends button 0x1A with the strength, only to apps that list it (unlike the other
+ *   commands not to an app without a list: a value other than 0 / 1 may mean nothing to it). An app
+ *   that connects while the brake is held gets the value once it sent its list. FAILED when no
+ *   connected app takes the brake. Independent of steering.
  * - supports(): every command while no app sent a button list; otherwise the command's button
  *   must be in the list of a connected app. shift() and steer() do not check it (as the Karoo app).
  */
@@ -114,6 +118,9 @@ class ObcTarget(
     override val label = "direct mode"
 
     private val steerLock = Mutex()
+    private val brakeLock = Mutex()
+    @Volatile private var brakePct = 0                 // the held brake; written under brakeLock (and by beforeStop)
+    @Volatile private var brakeTo = emptySet<Long>()   // clients that hold a brake value above 0
     private val tapLock = Mutex()           // one button tap (shift, nav, select, back) at a time
     @Volatile private var held = SteerDir.NONE        // the direction steered (bar or turn); written under steerLock (and by beforeStop)
     @Volatile private var keyDown = false             // the key of [held] is pressed now (false between pulses)
@@ -155,11 +162,13 @@ class ObcTarget(
         // The clients that got the held press are gone; the held direction stays and is
         // pressed for the apps that connect after the link is up again.
         heldTo = emptySet()
+        brakeTo = emptySet()
     }
 
     override fun launchExtras(scope: CoroutineScope) {
         runScope = scope
         scope.launch { server.status.collect { pressHeldForNewApps(it) } }
+        scope.launch { server.status.collect { brakeForNewApps(it) } }
     }
 
     override fun onStart() {
@@ -172,6 +181,8 @@ class ObcTarget(
         tapOwns = false
         pulsing = false
         strength = 1.0
+        brakePct = 0
+        brakeTo = emptySet()
     }
 
     override fun beforeStop() {
@@ -190,6 +201,10 @@ class ObcTarget(
             keyDown = false
             heldTo = emptySet()
             if (h != SteerDir.NONE && down && to.isNotEmpty()) server.sendLater(ObcFrames.steer(h, pressed = false), only = to)
+            val braked = brakeTo
+            brakePct = 0
+            brakeTo = emptySet()
+            if (braked.isNotEmpty()) server.sendLater(ObcFrames.brake(0), only = braked)
         }
     }
 
@@ -248,6 +263,8 @@ class ObcTarget(
         if (!turnToken.compareAndSet(null, me)) return RideResult.FAILED
         try {
             val r = steerLock.withLock {
+                // a releaseAll() that ran while this turn waited for the lock ended it already
+                if (turnToken.get() !== me) return@withLock RideResult.FAILED
                 precheck()?.let { return@withLock it }
                 if (held != SteerDir.NONE) {
                     log("turn $dir skipped: bar holds $held")
@@ -281,8 +298,59 @@ class ObcTarget(
     override suspend fun releaseAll() {
         steerLock.withLock {
             tapOwns = false
+            turnToken.set(null)   // the turn's key is let go here; a new turn may start at once (as C++)
             endPulsing()
             if (held != SteerDir.NONE) steerLocked(SteerDir.NONE)
+        }
+        brakeLock.withLock { setBrakeLocked(0) }
+    }
+
+    override suspend fun setBrake(percent: Int): RideResult = brakeLock.withLock { setBrakeLocked(percent.coerceIn(0, 100)) }
+
+    /** Clients whose button list has the brake. */
+    private fun brakeTakers(st: ObcServer.Status): Set<Long> =
+        st.clientIds.filter { c -> st.buttonsByClient[c]?.contains(ObcFrames.BUTTON_BRAKE) == true }.toSet()
+
+    private suspend fun setBrakeLocked(percent: Int): RideResult {
+        val ep = epoch.get()
+        when (val pre = precheck()) {
+            RideResult.OFF -> { brakePct = 0; brakeTo = emptySet(); return pre }
+            RideResult.NO_APP -> { brakePct = percent; brakeTo = emptySet(); return pre }   // sent when an app connects
+            else -> Unit
+        }
+        return sendBrakeLocked(percent, ep, null)
+    }
+
+    /**
+     * Records and queues in one step, checked against stop() in the same step (as [pressKeyLocked]):
+     * a stop() that runs later queues its release after this value. [only]: these clients (new
+     * apps), null = every app that takes the brake, for 0 the ones that hold a value.
+     */
+    private suspend fun sendBrakeLocked(percent: Int, ep: Int, only: Set<Long>?): RideResult {
+        val to: Set<Long>
+        val queued = synchronized(pressGate) {
+            if (epoch.get() != ep || stoppingNow) return RideResult.OFF
+            brakePct = percent
+            to = only ?: if (percent > 0) brakeTakers(server.status.value) else brakeTo
+            brakeTo = if (percent > 0) brakeTo + to else emptySet()
+            if (to.isEmpty()) return if (percent > 0) RideResult.FAILED else RideResult.SENT
+            server.sendQueued(ObcFrames.brake(percent), only = to)
+        }
+        val sent = queued?.await() ?: emptySet()
+        if (epoch.get() != ep || stoppingNow) return RideResult.OFF
+        return if (sent.isEmpty()) RideResult.FAILED else RideResult.SENT
+    }
+
+    /** An app that connects (or sends its button list) while the brake is held gets the value. */
+    private suspend fun brakeForNewApps(status: ObcServer.Status) {
+        if (!status.running) return
+        brakeLock.withLock {
+            val gone = brakeTo - status.clientIds
+            if (gone.isNotEmpty()) synchronized(pressGate) { brakeTo = brakeTo - gone }
+            if (brakePct == 0) return@withLock
+            val fresh = brakeTakers(status) - brakeTo
+            if (fresh.isEmpty()) return@withLock
+            if (sendBrakeLocked(brakePct, epoch.get(), fresh) == RideResult.SENT) log("brake: $brakePct % sent to a new app")
         }
     }
 
@@ -454,6 +522,7 @@ class ObcTarget(
         Command.NAV_RIGHT -> ObcFrames.BUTTON_NAV_RIGHT
         Command.SELECT -> ObcFrames.BUTTON_SELECT
         Command.BACK -> ObcFrames.BUTTON_BACK
+        Command.BRAKE -> ObcFrames.BUTTON_BRAKE
     }
 
     companion object {

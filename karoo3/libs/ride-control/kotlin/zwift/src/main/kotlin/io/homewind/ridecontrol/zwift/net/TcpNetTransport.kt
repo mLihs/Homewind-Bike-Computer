@@ -35,6 +35,8 @@ class TcpNetTransport(
     sendStallMs: Long = 2000,
     /** SO_SNDBUF for the client socket; null = system default (tests set a small one). */
     socketSendBufferBytes: Int? = null,
+    /** Which peers are accepted. Default: NetConfig.localOnly (tests pass their own). */
+    peerFilter: (java.net.InetAddress) -> Boolean = if (config.localOnly) TcpServer.Companion::localPeer else { _ -> true },
 ) {
     init {
         // One address source: the info answer and manufacturer data use controller.config.addr.
@@ -105,7 +107,11 @@ class TcpNetTransport(
         TcpServer.Config(
             port = config.port,
             maxClients = 1,
-            replaceOldest = true,
+            replaceOldest = true,   // a refused peer is closed before this applies
+            peerFilter = peerFilter,
+            acceptLimit = config.acceptLimit,
+            acceptWindowMs = config.acceptWindowMs,
+            countRefused = false,   // a Zwift that keeps retrying must get back in once the window has room
             socketSendBufferBytes = socketSendBufferBytes,
             sendCapBytes = sendCapBytes,
             sendStallMs = sendStallMs,

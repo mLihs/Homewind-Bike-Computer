@@ -1,0 +1,306 @@
+// Written from the OpenBikeControl specification (MIT) and Homewind captures; contains no third-party implementation code.
+package io.homewind.karoo.shift
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.os.ParcelUuid
+import android.os.SystemClock
+import io.homewind.karoo.Prefs
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
+
+/**
+ * Bluetooth LE connection to the Homewind brake sensor. [run] searches, connects and reconnects
+ * until it is cancelled; whatever ends a connection (sensor off, out of range, cancelled) sets
+ * [percent] to 0 first, so a brake is never left on.
+ *
+ * The sensor used last is connected by its address, without a scan (a scan in the background may
+ * return nothing); every other attempt is a scan for the service.
+ *
+ * Permissions: the app targets SDK 28, so BLUETOOTH / BLUETOOTH_ADMIN are enough to connect and
+ * Android gives scan results only with the location permission (asked for in the settings).
+ */
+@SuppressLint("MissingPermission") // checked in scan(); SecurityException is handled in run()
+class BrakeLink(private val ctx: Context, private val log: (String) -> Unit) {
+    enum class Status { OFF, NO_BLUETOOTH, BLUETOOTH_OFF, NEEDS_PERMISSION, LOCATION_OFF, SEARCHING, CONNECTING, CONNECTED }
+
+    private val _status = MutableStateFlow(Status.OFF)
+    val status: StateFlow<Status> = _status.asStateFlow()
+
+    private val _percent = MutableStateFlow(0)
+
+    /** Brake strength 0..100; 0 whenever no sensor is connected. */
+    val percent: StateFlow<Int> = _percent.asStateFlow()
+
+    /** Devices with the same service that are no brake sensor (other controllers), until a new search. */
+    private val others = mutableSetOf<String>()
+    private var lastScanAt = -SCAN_EVERY_MS
+
+    private fun now() = SystemClock.elapsedRealtime()
+
+    private fun setStatus(s: Status) {
+        if (_status.value != s) {
+            log("brake sensor: ${s.name.lowercase().replace('_', ' ')}")
+            _status.value = s
+        }
+    }
+
+    suspend fun run() {
+        others.clear()
+        var since = now()
+        var byAddress = true
+        try {
+            while (true) {
+                val connected = try {
+                    attempt(byAddress)
+                } catch (e: SecurityException) {
+                    log("brake sensor: not allowed: ${e.message}")
+                    setStatus(Status.NEEDS_PERMISSION)
+                    false
+                }
+                if (connected) since = now() // was connected and got lost: search eagerly again
+                byAddress = connected || !byAddress
+                // Not found for a while (sensor off): search less often, saves battery.
+                delay(if (now() - since < EAGER_MS) PAUSE_MS else SLOW_PAUSE_MS)
+            }
+        } finally {
+            _percent.value = 0
+            setStatus(Status.OFF)
+        }
+    }
+
+    /** One search or connection; returns when it ended. True if the sensor was connected. */
+    private suspend fun attempt(byAddress: Boolean): Boolean {
+        val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter
+        if (adapter == null) {
+            setStatus(Status.NO_BLUETOOTH)
+            return false
+        }
+        if (!adapter.isEnabled) {
+            setStatus(Status.BLUETOOTH_OFF)
+            return false
+        }
+        val saved = Prefs.brakeSensor(ctx)
+        if (byAddress && saved != null && BluetoothAdapter.checkBluetoothAddress(saved)) {
+            setStatus(Status.SEARCHING)
+            return session(adapter.getRemoteDevice(saved))
+        }
+        val found = scan(adapter) ?: return false
+        setStatus(Status.CONNECTING)
+        return session(found)
+    }
+
+    private suspend fun scan(adapter: BluetoothAdapter): BluetoothDevice? {
+        if (ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            // A known sensor still connects by its address.
+            setStatus(if (Prefs.brakeSensor(ctx) == null) Status.NEEDS_PERMISSION else Status.SEARCHING)
+            return null
+        }
+        if (ctx.getSystemService(LocationManager::class.java)?.isLocationEnabled == false) {
+            // Android gives no scan results then.
+            setStatus(Status.LOCATION_OFF)
+            return null
+        }
+        val scanner = adapter.bluetoothLeScanner ?: return null
+        // Android blocks an app that starts more than 5 scans in 30 s.
+        val wait = lastScanAt + SCAN_EVERY_MS - now()
+        if (wait > 0) delay(wait)
+        lastScanAt = now()
+        setStatus(Status.SEARCHING)
+        val found = CompletableDeferred<BluetoothDevice?>()
+        val callback = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val d = result.device ?: return
+                if (d.address !in skip) found.complete(d)
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                log("brake sensor: scan failed ($errorCode)")
+                found.complete(null)
+            }
+
+            private val skip = others.toSet()
+        }
+        val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(BrakeProtocol.SERVICE)).build()
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        try {
+            scanner.startScan(listOf(filter), settings, callback)
+            return withTimeoutOrNull(SCAN_MS) { found.await() }
+        } finally {
+            // Bluetooth may have been switched off meanwhile.
+            runCatching { scanner.stopScan(callback) }
+        }
+    }
+
+    private sealed class Event {
+        data class Link(val up: Boolean, val status: Int) : Event()
+        data class Services(val ok: Boolean) : Event()
+        data class Subscribed(val ok: Boolean) : Event()
+        class Read(val uuid: UUID, val value: ByteArray?) : Event()
+        class Notified(val value: ByteArray) : Event()
+    }
+
+    /** One connection from connect to close. Events arrive on Bluetooth threads and are handled here in order. */
+    private suspend fun session(device: BluetoothDevice): Boolean {
+        val events = Channel<Event>(Channel.UNLIMITED)
+        val callback = object : BluetoothGattCallback() {
+            override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
+                events.trySend(Event.Link(newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS, status))
+            }
+
+            override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
+                events.trySend(Event.Services(status == BluetoothGatt.GATT_SUCCESS))
+            }
+
+            override fun onDescriptorWrite(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) {
+                events.trySend(Event.Subscribed(status == BluetoothGatt.GATT_SUCCESS))
+            }
+
+            @Deprecated("The variant with the value needs Android 13; the Karoo has 12")
+            override fun onCharacteristicRead(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+                @Suppress("DEPRECATION")
+                val value = if (status == BluetoothGatt.GATT_SUCCESS) characteristic.value?.copyOf() else null
+                events.trySend(Event.Read(characteristic.uuid, value))
+            }
+
+            @Deprecated("The variant with the value needs Android 13; the Karoo has 12")
+            override fun onCharacteristicChanged(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic) {
+                @Suppress("DEPRECATION")
+                val value = characteristic.value?.copyOf() ?: return
+                if (characteristic.uuid == BrakeProtocol.BUTTONS) events.trySend(Event.Notified(value))
+            }
+        }
+        val gatt = device.connectGatt(ctx, false, callback, BluetoothDevice.TRANSPORT_LE) ?: return false
+        try {
+            val buttons = prepare(gatt, device, events) ?: return false
+            setStatus(Status.CONNECTED)
+            follow(gatt, buttons, events)
+            return true
+        } finally {
+            _percent.value = 0 // before anything else: the brake never outlives the connection
+            runCatching { gatt.disconnect() }
+            runCatching { gatt.close() }
+            events.close()
+        }
+    }
+
+    /** Waits for the first event of type [T]; null when the link ends or nothing comes in time. */
+    private suspend inline fun <reified T : Event> await(events: Channel<Event>, timeoutMs: Long): T? = withTimeoutOrNull(timeoutMs) {
+        var result: T? = null
+        while (result == null) {
+            val e = events.receive()
+            if (e is Event.Link && !e.up) break
+            if (e is Event.Notified) BrakeProtocol.percent(e.value)?.let { _percent.value = it }
+            if (e is T) result = e
+        }
+        result
+    }
+
+    /** Connects, checks that it is the brake sensor and subscribes; null when it did not work. */
+    private suspend fun prepare(gatt: BluetoothGatt, device: BluetoothDevice, events: Channel<Event>): BluetoothGattCharacteristic? {
+        await<Event.Link>(events, CONNECT_MS) ?: return null
+        setStatus(Status.CONNECTING)
+        if (!gatt.discoverServices() || await<Event.Services>(events, STEP_MS)?.ok != true) return failed("no services")
+        val buttons = gatt.getService(BrakeProtocol.SERVICE)?.getCharacteristic(BrakeProtocol.BUTTONS)
+        val model = gatt.getService(BrakeProtocol.DEVICE_INFO)?.getCharacteristic(BrakeProtocol.MODEL_NUMBER)
+        if (buttons == null || model == null) return other(device)
+        if (!gatt.readCharacteristic(model)) return failed("model not readable")
+        val read = await<Event.Read>(events, STEP_MS) ?: return failed("no model")
+        if (read.value == null) return failed("no model")
+        if (!BrakeProtocol.isBrakeSensor(read.value)) return other(device)
+        val config = buttons.getDescriptor(BrakeProtocol.NOTIFY_CONFIG) ?: return failed("no notifications")
+        gatt.setCharacteristicNotification(buttons, true)
+        @Suppress("DEPRECATION")
+        config.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        @Suppress("DEPRECATION")
+        if (!gatt.writeDescriptor(config) || await<Event.Subscribed>(events, STEP_MS)?.ok != true) return failed("subscribing failed")
+        Prefs.setBrakeSensor(ctx, device.address)
+        return buttons
+    }
+
+    private fun failed(why: String): BluetoothGattCharacteristic? {
+        log("brake sensor: $why")
+        return null
+    }
+
+    /** Another controller with the same service: not asked again in this search. */
+    private fun other(device: BluetoothDevice): BluetoothGattCharacteristic? {
+        others += device.address
+        if (Prefs.brakeSensor(ctx) == device.address) Prefs.setBrakeSensor(ctx, null)
+        return failed("another OpenBikeControl device, skipped")
+    }
+
+    /** Takes the values until the link ends or the sensor stays silent while braking ([BrakeWatch]). */
+    @Suppress("DEPRECATION")
+    private suspend fun follow(gatt: BluetoothGatt, buttons: BluetoothGattCharacteristic, events: Channel<Event>) {
+        val watch = BrakeWatch()
+        watch.heard(now())
+        while (true) {
+            val braking = _percent.value > 0
+            when (val e = withTimeoutOrNull(watch.waitMs(now(), braking)) { events.receive() }) {
+                is Event.Link -> if (!e.up) {
+                    log("brake sensor: disconnected (${e.status})")
+                    return
+                }
+                is Event.Notified -> {
+                    watch.heard(now())
+                    take(e.value)
+                }
+                is Event.Read -> {
+                    watch.answered(now())
+                    e.value?.let { take(it) }
+                }
+                else -> Unit
+            }
+            when (watch.step(now(), _percent.value > 0)) {
+                BrakeWatch.Step.WAIT -> Unit
+                // A refused read counts as asked: without an answer the sensor is given up as well.
+                BrakeWatch.Step.ASK -> {
+                    gatt.readCharacteristic(buttons)
+                    watch.asked(now())
+                }
+                BrakeWatch.Step.LOST -> {
+                    log("brake sensor: no answer while braking, brake released")
+                    return
+                }
+            }
+        }
+    }
+
+    private fun take(message: ByteArray) {
+        val p = BrakeProtocol.percent(message) ?: return
+        if ((p > 0) != (_percent.value > 0)) log(if (p > 0) "brake: on ($p %)" else "brake: released")
+        _percent.value = p
+    }
+
+    private companion object {
+        const val CONNECT_MS = 10_000L
+        const val STEP_MS = 5_000L
+        const val SCAN_MS = 12_000L
+        const val SCAN_EVERY_MS = 8_000L
+        const val PAUSE_MS = 1_000L
+        const val SLOW_PAUSE_MS = 20_000L
+        const val EAGER_MS = 180_000L
+    }
+}

@@ -4,6 +4,11 @@ One section per version, newest first. The release workflow puts the section of 
 version into the GitHub release and, as plain text, into the update manifest (`releaseNotes`,
 shown on the Karoo). Keep each section short; lines start with "- ".
 
+## 1.10.0
+
+- Brake sensor (beta, Homewind Karoo mode): brake in the ride app with the Homewind brake sensor over Bluetooth. Turn it on in the Homewind settings under Virtual Ride Control. Android asks for the location permission to find Bluetooth devices; Homewind does not use your location.
+- Zwift brakes on and off; other apps get the brake strength if they support an OpenBikeControl brake (MyWhoosh does not yet). If the sensor is lost, the brake is released.
+
 ## 1.9.0
 
 - You shift or steer in MyWhoosh or Zwift without a Homewind device? After this update open the Homewind settings, tap "Homewind Karoo" and choose "Use this mode". Otherwise shifting stays off.

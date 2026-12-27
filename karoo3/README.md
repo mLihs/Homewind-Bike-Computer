@@ -36,6 +36,16 @@ Karoo fields only take taps: the field gets the finished tap, not press and rele
 
 Up to 1.7.4, keys at the same place in two fields could run each other's action (Shift − ran Steering ◀ when both fields were on one page). Since 1.7.5 every field key has its own PendingIntent (`ui/FieldKeys.kt`).
 
+## Brake sensor (1.10.0, beta)
+
+The Homewind brake sensor (XIAO ESP32-S3, an OpenBikeControl button device with only the brake, `0x1A`) connects to the Karoo over Bluetooth LE. Switch **Brake sensor** in the settings under Virtual Ride Control, Homewind Karoo mode only.
+
+- Search by service UUID, checked by the model number `Brake Sensor`; the sensor used last is connected by its address. The Karoo is asked to turn Bluetooth on (`RequestBluetooth`).
+- Zwift: both paddles inward, on from 10 %, off below 6 %; the brake has priority over steering, a turned bar steers again afterwards. OpenBikeControl: strength 1..100 %, only to apps that list the button.
+- The sensor sends nothing while the brake is held steady, so its state is read every second then; without an answer for 1.5 s, or when the connection ends, the brake is released.
+- App targets SDK 28: scanning needs the location permission, connecting to a known sensor does not. The location is never read.
+- Files: `shift/BrakeProtocol.kt`, `BrakeLink.kt`, `BrakeRuntime.kt`; the held brake is `setBrake()` in the ride control library.
+
 ## Steering with the Karoo (1.4.0)
 
 The Karoo's motion sensor (gyroscope + accelerometer, no magnetometer) measures the bar angle and presses the OpenBikeControl steer key (0x18 left, 0x19 right). OBC steer keys are on/off only, so since 1.7.5 **a stronger angle steers faster**: the key is pressed part of every 400 ms period (pulse width).

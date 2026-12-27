@@ -19,7 +19,7 @@ import kotlinx.coroutines.sync.withLock
  *   selected and the exception is passed on.
  * - The last steer() state (direction and strength) is carried over: the old target releases its
  *   key, then the new target gets steer(last, lastStrength) once (after select() has started it).
- *   turn() is not.
+ *   turn() is not. A held brake ([setBrake]) is carried over the same way.
  * - Never call the switch (or a target) from a target's own internal thread, such as
  *   the Zwift transport thread (e.g. from a log callback).
  */
@@ -41,6 +41,13 @@ class RideControlSwitch(initial: RideTarget? = null) {
     @Volatile var lastStrength: Double = 1.0
         private set
 
+    /** Orders "set lastBrake + dispatch" against "read lastBrake + re-apply" (select). */
+    private val brakeLock = Mutex()
+
+    /** The last setBrake() percent given through the switch (0 after releaseAll()). */
+    @Volatile var lastBrake: Int = 0
+        private set
+
     suspend fun select(target: RideTarget?, stopOld: Boolean = false, startNew: Boolean = true) {
         selectLock.withLock {
             if (current === target) return
@@ -57,6 +64,10 @@ class RideControlSwitch(initial: RideTarget? = null) {
                 if (last != SteerDir.NONE) withCurrent(Unit) {
                     if (it === target) { if (strength >= 1.0) it.steer(last) else it.steer(last, strength) }
                 }
+            }
+            if (target != null) brakeLock.withLock {
+                val percent = lastBrake
+                if (percent > 0) withCurrent(Unit) { if (it === target) it.setBrake(percent) }
             }
         }
     }
@@ -91,12 +102,20 @@ class RideControlSwitch(initial: RideTarget? = null) {
         withCurrent(RideResult.OFF) { it.steer(dir, s) }
     }
     suspend fun turn(dir: SteerDir, holdMs: Long = RideTarget.TURN_HOLD_MS) = withCurrent(RideResult.OFF) { it.turn(dir, holdMs) }
+    suspend fun setBrake(percent: Int): RideResult = brakeLock.withLock {
+        val p = percent.coerceIn(0, 100)
+        lastBrake = p
+        withCurrent(RideResult.OFF) { it.setBrake(p) }
+    }
     suspend fun nav(dir: NavDir) = withCurrent(RideResult.OFF) { it.nav(dir) }
     suspend fun select() = withCurrent(RideResult.OFF) { it.select() }
     suspend fun back() = withCurrent(RideResult.OFF) { it.back() }
     suspend fun releaseAll() = steerLock.withLock {
-        lastSteer = SteerDir.NONE
-        lastStrength = 1.0
-        withCurrent(Unit) { it.releaseAll() }
+        brakeLock.withLock {
+            lastSteer = SteerDir.NONE
+            lastStrength = 1.0
+            lastBrake = 0
+            withCurrent(Unit) { it.releaseAll() }
+        }
     }
 }

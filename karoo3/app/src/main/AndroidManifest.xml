@@ -8,6 +8,13 @@
     <!-- Turn Wi-Fi back on after the Karoo switched it off at ride start (tap on a "Wi-Fi off" field). -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Brake sensor over Bluetooth LE. Location: Android gives scan results only with it (asked for when the
+         brake sensor is turned on); the location itself is never read. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
 
     <application
         android:allowBackup="false"

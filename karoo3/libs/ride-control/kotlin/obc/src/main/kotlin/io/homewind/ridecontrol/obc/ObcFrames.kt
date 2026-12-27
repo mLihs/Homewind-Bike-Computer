@@ -45,6 +45,9 @@ object ObcFrames {
     const val BUTTON_SELECT = 0x14
     const val BUTTON_BACK = 0x15
 
+    /** Spec: brake with strength: 0x00 released, 0x02..0x65 = 1..100 % (value - 1). MyWhoosh 5.7.0 does not list it. */
+    const val BUTTON_BRAKE = 0x1A
+
     private const val PRESSED = 0x01
     private const val RELEASED = 0x00
     private const val NO_BATTERY = 0xFF
@@ -75,6 +78,9 @@ object ObcFrames {
         },
         if (pressed) PRESSED else RELEASED,
     )
+
+    /** Brake strength 0..100 %; 0 = released. */
+    fun brake(percent: Int): ByteArray = button(BUTTON_BRAKE, percent.coerceIn(0, 100).let { if (it == 0) RELEASED else it + 1 })
 
     fun status(): ByteArray = byteArrayOf(TYPE_STATUS.toByte(), NO_BATTERY.toByte(), READY.toByte())
 

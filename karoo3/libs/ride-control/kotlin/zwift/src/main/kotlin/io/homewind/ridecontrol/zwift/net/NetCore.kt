@@ -48,10 +48,18 @@ import io.homewind.ridecontrol.zwift.wftnp.uuidFromString
  * @param hostname <hostname>.local (used by announcers that can set it; NsdManager cannot)
  * @param port TCP port; 0 = any free port (tests)
  * @param trainer FTMS + CPS door opener (needed by Zwift, NETWORK.md section 1)
+ * @param localOnly accept only peers on the local network (TcpServer.localPeer). A refused peer
+ *   never replaces the connected app. Default true: the port is open to the whole network
+ *   otherwise.
+ * @param acceptLimit at most this many accepted connections per [acceptWindowMs] (refused ones
+ *   do not count); 0 = no limit, at most 8
  */
 data class NetConfig(
     val instance: String = "Homewind Control",   // what Zwift shows; see NETWORK.md, "Names tested with Zwift"
     val instanceSuffix: Boolean = true,
+    val localOnly: Boolean = true,
+    val acceptLimit: Int = 5,
+    val acceptWindowMs: Long = 10_000,
     val hostname: String = "homewind-net",
     val port: Int = 36866,
     val trainer: Boolean = true,
@@ -147,7 +155,8 @@ class NetCore(
 
     /**
      * Values the door-opener trainer reports once a second (default 0 W, 0 rpm).
-     * Tested on the device: a varying 120 to 300 W ride; zeros and constants are untested.
+     * 0 W / 0 rpm is the decision (NETWORK.md section 4); with it Zwift still offers the
+     * controller (measured on a Karoo, 2026-12-20). Do not send made-up values.
      */
     fun setTrainerData(powerW: Int, cadenceRpm: Int) {
         this.powerW = powerW.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())

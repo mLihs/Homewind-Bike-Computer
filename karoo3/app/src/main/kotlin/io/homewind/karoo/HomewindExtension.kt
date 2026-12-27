@@ -4,6 +4,8 @@ import android.util.Log
 import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.extension.KarooExtension
 import io.hammerhead.karooext.models.InRideAlert
+import io.hammerhead.karooext.models.ReleaseBluetooth
+import io.hammerhead.karooext.models.RequestBluetooth
 import io.hammerhead.karooext.models.RideState
 import io.homewind.karoo.core.HrStep
 import io.homewind.karoo.fields.AppsField
@@ -23,6 +25,7 @@ import io.homewind.karoo.fields.powerField
 import io.homewind.karoo.fields.speedField
 import io.homewind.karoo.light.LightRuntime
 import io.homewind.ridecontrol.core.ShiftDir
+import io.homewind.karoo.shift.BrakeRuntime
 import io.homewind.karoo.shift.SteerField
 import io.homewind.karoo.shift.ShiftField
 import io.homewind.karoo.shift.ShiftRuntime
@@ -70,13 +73,23 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
         // Virtual Shifting: watches its switch only; nothing of it starts while the switch is off.
         isolated { ShiftRuntime.attach(this) }
         isolated { SteerRuntime.attach(this) }
+        isolated { BrakeRuntime.attach(this) }
         // Homewind Light: only notes the service start; nothing of it runs while Light is off.
         light { LightRuntime.onServiceStart(this) }
         karoo = KarooSystemService(this)
         karoo.connect { connected ->
             // One connection for the whole app: Light's engine reads its streams through this instance.
             light { LightRuntime.onKarooConnection(karoo, connected) }
-            if (!connected) return@connect
+            if (!connected) {
+                isolated { BrakeRuntime.setLease(null) }
+                return@connect
+            }
+            // Brake sensor: the Karoo turns Bluetooth on (and keeps it on) while it is needed.
+            isolated {
+                BrakeRuntime.setLease { on ->
+                    karoo.dispatch(if (on) RequestBluetooth(BRAKE_BLUETOOTH) else ReleaseBluetooth(BRAKE_BLUETOOTH))
+                }
+            }
             rideConsumer?.let { karoo.removeConsumer(it) }
             rideConsumer = karoo.addConsumer<RideState> { state ->
                 // Before acquire: after a process death the first ride state decides whether fans are switched off.
@@ -141,6 +154,8 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
         ShiftRuntime.alertSink = null
         LightRuntime.alertSink = null
         isolated { ShiftRuntime.shutdown() }
+        isolated { BrakeRuntime.setLease(null) }
+        karoo.dispatch(ReleaseBluetooth(BRAKE_BLUETOOTH))
         rideConsumer?.let { karoo.removeConsumer(it) }
         karoo.disconnect()
         HomewindRuntime.releaseAll() // in Light: ends the engine, the fans are switched off at once
@@ -192,5 +207,6 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
         const val ACTION_SHIFT_DOWN = "shift_down"
         private const val SHIFT_ALERT_ID = "homewind-shift"
         private const val LIGHT_ALERT_ID = "homewind-light"
+        private const val BRAKE_BLUETOOTH = "homewind-brake"
     }
 }

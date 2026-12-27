@@ -7,6 +7,7 @@ import io.homewind.karoo.Prefs
 import io.homewind.karoo.net.WifiWatcher
 import io.homewind.ridecontrol.android.NsdAnnouncer
 import io.homewind.ridecontrol.core.AnnouncerListener
+import io.homewind.ridecontrol.core.Command
 import io.homewind.ridecontrol.core.RideControlSwitch
 import io.homewind.ridecontrol.core.RideResult
 import io.homewind.ridecontrol.core.RideState
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executors
@@ -115,9 +117,12 @@ object ShiftRuntime {
     /** The target the switch has selected (null = stopped); the state follows it. */
     private val selected = MutableStateFlow<RideTarget?>(null)
 
+    /** The Karoo's own OBC / Zwift server is selected (Homewind Karoo mode); the brake runs only then. */
+    val direct: Flow<Boolean> = selected.map { it != null && it !is CompanionTarget }.distinctUntilChanged()
+
     private val clock = { SystemClock.elapsedRealtime() }
 
-    private val STEER_TX = Regex("TX client \\d+: 01 1[89] 0[01]")
+    private val STEER_TX = Regex("TX client \\d+: 01 (1[89] 0[01]|1A [0-6][0-9A-F])", RegexOption.IGNORE_CASE)
     private val alerts = ShiftAlerts(clock, ::showAlert)
 
     /** Set by the extension service; shows an in-ride alert with the shift alert id. */
@@ -288,6 +293,20 @@ object ShiftRuntime {
         val switch = synchronized(lock) { parts?.switch } ?: return RideResult.OFF
         return switch.turn(dir, holdMs)
     }
+
+    /**
+     * Held brake, 0..100 % (0 = released), until the next call. Only for the Karoo's own server: in
+     * Companion mode the brake goes nowhere (Homewind 3.1.0 has none).
+     */
+    suspend fun brake(percent: Int): RideResult {
+        val switch = synchronized(lock) { parts?.switch } ?: return RideResult.OFF
+        return switch.setBrake(percent)
+    }
+
+    /** A connected app takes no brake (its button list has none, e.g. MyWhoosh 5.7.0). */
+    val appWithoutBrake: Boolean
+        get() = _state.value.kind == RideState.Kind.APP && !viaHomewind &&
+            synchronized(lock) { parts?.switch }?.supports(Command.BRAKE) == false
 
     /** Ride control goes through Homewind now (Companion channel selected). */
     val viaHomewind: Boolean

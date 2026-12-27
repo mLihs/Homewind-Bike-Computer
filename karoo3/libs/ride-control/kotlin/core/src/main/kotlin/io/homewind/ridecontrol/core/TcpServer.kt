@@ -56,6 +56,8 @@ class TcpServer(
         /** At most acceptLimit connections (accepted or rejected) per acceptWindowMs; 0 = no limit. */
         val acceptLimit: Int = 0,
         val acceptWindowMs: Long = 10_000,
+        /** false: only accepted connections count, so a client that keeps retrying cannot keep itself locked out. */
+        val countRefused: Boolean = true,
         val tcpKeepAlive: Boolean = false,
         /** SO_SNDBUF for client sockets; null = system default (tests set a small one). */
         val socketSendBufferBytes: Int? = null,
@@ -416,16 +418,19 @@ class TcpServer(
         val now = clock()
         val address = (runCatching { ch.remoteAddress }.getOrNull() as? InetSocketAddress)?.address
         val peer = address?.hostAddress ?: "?"
-        if (config.acceptLimit > 0) {
+        val limit = minOf(config.acceptLimit, MAX_ACCEPT_LIMIT)   // as the C++ server
+        if (limit > 0) {
             while (run.acceptTimes.isNotEmpty() && now - run.acceptTimes.first() >= config.acceptWindowMs) run.acceptTimes.removeFirst()
-            run.acceptTimes.addLast(now)
         }
         val reject = when {
-            config.acceptLimit > 0 && run.acceptTimes.size > config.acceptLimit -> "too many connections (rate limit)"
-            address == null || !config.peerFilter(address) -> "peer not on the local network"
+            limit > 0 && run.acceptTimes.size >= limit -> "too many connections (rate limit)"
+            address == null -> "peer address unknown"
+            !config.peerFilter(address) -> "peer not on the local network"
             run.clients.size >= config.maxClients && !config.replaceOldest -> "all ${config.maxClients} slots taken"
             else -> null
         }
+        val slotsFull = reject != null && reject.startsWith("all ")
+        if (limit > 0 && (reject == null || slotsFull || config.countRefused) && run.acceptTimes.size < MAX_ACCEPT_LIMIT + 1) run.acceptTimes.addLast(now)
         if (reject != null) {
             logLine("rejected $peer: $reject")
             runCatching { ch.close() }
@@ -465,5 +470,18 @@ class TcpServer(
             return
         }
         if (n > 0) guarded("onBytes") { handler.onBytes(c, buf.array(), 0, n) }
+    }
+
+    companion object {
+        /** The accept limit's upper bound (the C++ server keeps this many times). */
+        const val MAX_ACCEPT_LIMIT = 8
+
+        /**
+         * A peer on the local network: site-local (10/8, 172.16/12, 192.168/16), link-local
+         * (169.254/16, fe80::/10), IPv6 unique local (fc00::/7) or loopback. For [Config.peerFilter].
+         */
+        fun localPeer(address: InetAddress): Boolean =
+            address.isSiteLocalAddress || address.isLinkLocalAddress || address.isLoopbackAddress ||
+                (address is java.net.Inet6Address && (address.address[0].toInt() and 0xFE) == 0xFC)
     }
 }

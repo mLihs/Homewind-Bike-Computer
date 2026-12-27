@@ -1,6 +1,8 @@
 package io.homewind.karoo
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.graphics.drawable.ColorDrawable
 import android.view.Window
 import android.app.Dialog
@@ -26,6 +28,8 @@ import io.homewind.karoo.light.LightRuntime
 import io.homewind.karoo.light.setup.FanStore
 import io.homewind.karoo.net.HomewindHttp
 import io.homewind.karoo.net.WifiWatcher
+import io.homewind.karoo.shift.BrakeLink
+import io.homewind.karoo.shift.BrakeRuntime
 import io.homewind.karoo.shift.CompanionProtocol
 import io.homewind.karoo.shift.ShiftRuntime
 import io.homewind.ridecontrol.core.RideState
@@ -57,6 +61,11 @@ class SettingsActivity : Activity() {
     private lateinit var ride: LinearLayout
     private lateinit var rideBody: LinearLayout
     private var steerStatus: TextView? = null
+    private lateinit var brakePart: LinearLayout
+    private lateinit var brakeBody: LinearLayout
+    private lateinit var brakeStatus: TextView
+    private lateinit var brakeHint: TextView
+    private lateinit var brakeButton: TextView
     private lateinit var demoBanner: TextView
     private var useDialog: Dialog? = null
     private var liveTestRunning = false
@@ -150,6 +159,28 @@ class SettingsActivity : Activity() {
             }
             rideBody.addView(steerBody)
         }
+
+        // Brake sensor over Bluetooth, Homewind Karoo only (Homewind has no brake yet).
+        brakePart = kit.column().apply {
+            addView(kit.divider(), kit.dividerBlock(12, 4))
+            addView(switch("Brake sensor (beta)", Prefs.brake(this@SettingsActivity).value) {
+                Prefs.setBrake(this@SettingsActivity, it)
+                if (it) askLocation()
+                showBrakeStatus()
+            })
+            brakeStatus = kit.badge()
+            brakeHint = kit.hint("")
+            brakeButton = kit.button("Search again") {
+                if (locationGranted()) BrakeRuntime.searchAgain(this@SettingsActivity, forget = true) else askLocation()
+            }
+            brakeBody = kit.column().apply {
+                addView(brakeStatus, kit.badgeBlock(0))
+                addView(brakeHint, kit.block(4))
+                addView(brakeButton, kit.block(10))
+            }
+            addView(brakeBody)
+        }
+        rideBody.addView(brakePart)
 
         // Off (default): only during a recorded ride. On: also without recording (ride app records).
         rideBody.addView(kit.divider(), kit.dividerBlock(12, 4))
@@ -439,6 +470,7 @@ class SettingsActivity : Activity() {
         HomewindRuntime.attach(this)
         ShiftRuntime.attach(this)
         SteerRuntime.attach(this)
+        BrakeRuntime.attach(this)
         ShiftRuntime.acquire(ShiftRuntime.SETTINGS)
         karooFans = FanStore.fanCount(this)
         steerSwitch?.isChecked = Prefs.steering(this).value // may have been changed from the field
@@ -449,7 +481,7 @@ class SettingsActivity : Activity() {
                 recheck()
                 showTiles()
                 showShiftStatus()
-                shiftStatus.postDelayed(this, if (Prefs.steering(this@SettingsActivity).value) 250 else 1_000)
+                shiftStatus.postDelayed(this, if (Prefs.steering(this@SettingsActivity).value || Prefs.brake(this@SettingsActivity).value) 250 else 1_000)
             }
         }
         shiftTick = tick
@@ -511,7 +543,46 @@ class SettingsActivity : Activity() {
         rideApps.visibility = if (companion) View.GONE else View.VISIBLE
         shiftDetail.text = detail
         shiftDetail.visibility = if (detail.isEmpty()) View.GONE else View.VISIBLE
+        brakePart.visibility = if (companion) View.GONE else View.VISIBLE
         showSteerStatus()
+        showBrakeStatus()
+    }
+
+    private fun showBrakeStatus() {
+        val on = Prefs.brake(this).value
+        brakeBody.visibility = if (on) View.VISIBLE else View.GONE
+        if (!on) return
+        val pct = BrakeRuntime.percent.value
+        val (label, color, hint) = when (BrakeRuntime.status.value) {
+            BrakeLink.Status.OFF -> Triple("Off", ViewKit.BADGE_GREY, "Runs with Virtual Ride Control.")
+            BrakeLink.Status.NO_BLUETOOTH -> Triple("No Bluetooth", ORANGE, "")
+            BrakeLink.Status.BLUETOOTH_OFF -> Triple("Bluetooth is off", ORANGE, "Turn Bluetooth on in the Karoo settings.")
+            BrakeLink.Status.NEEDS_PERMISSION -> Triple("Needs permission", ORANGE, "Android finds Bluetooth devices only with the location permission. Homewind does not use your location.")
+            BrakeLink.Status.LOCATION_OFF -> Triple("Location is off", ORANGE, "Android finds Bluetooth devices only with location turned on. Homewind does not use your location.")
+            BrakeLink.Status.SEARCHING -> Triple("Searching…", ViewKit.BADGE_GREY, "Turn the brake sensor on and keep it near the Karoo.")
+            BrakeLink.Status.CONNECTING -> Triple("Connecting…", ViewKit.BADGE_GREY, "")
+            BrakeLink.Status.CONNECTED -> Triple(
+                if (pct > 0) "Brake $pct %" else "Connected", GREEN,
+                if (ShiftRuntime.appWithoutBrake) "The connected app takes no brake." else "",
+            )
+        }
+        kit.setBadge(brakeStatus, label, color)
+        brakeHint.text = hint
+        brakeHint.visibility = if (hint.isEmpty()) View.GONE else View.VISIBLE
+        brakeButton.text = if (locationGranted()) "Search again" else "Allow"
+    }
+
+    private fun locationGranted() =
+        checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    /** Android 12 gives Bluetooth scan results only with this permission; the location itself is never read. */
+    private fun askLocation() {
+        if (!locationGranted()) requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), REQUEST_LOCATION)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_LOCATION && locationGranted()) BrakeRuntime.searchAgain(this, forget = false)
     }
 
     private fun showSteerStatus() {
@@ -538,6 +609,7 @@ class SettingsActivity : Activity() {
     }
 
     companion object {
+        private const val REQUEST_LOCATION = 1
         private const val LIVE_TEST = "settings-live-test"
         private const val ORANGE = ViewKit.ORANGE
         private const val GREEN = ViewKit.GREEN

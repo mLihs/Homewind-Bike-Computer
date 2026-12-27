@@ -116,6 +116,8 @@ fun networkSessionConfig(c: Config) = SessionConfig(
     batteryLevel = 100,
 )
 
+private const val BRAKE_PADDLES = (1 shl PADDLE_LEFT) or (1 shl PADDLE_RIGHT)
+
 class Controller(val config: Config = Config()) {
     /** The transport's send function; false = not sent (the controller retries). */
     fun interface Output {
@@ -133,6 +135,9 @@ class Controller(val config: Config = Config()) {
     private var releaseEnded = 0        // locations ended by releaseAll(), sent with 0 once
     private var analogStop = 0          // bit i: a held movement ends with the next loop()
     private var steerHeld = -1          // location held by steer(), -1 = none
+    private var brakeHeld = false       // holdBrake(true): both paddles inward
+    private var brakePending = false    // holdBrake(true) waits until both paddles are free
+    private var brakeEnding = false     // holdBrake(false): the paddles end with the next loop()
 
     private var pending: ByteArray? = null
     private var pendingRetryMs = 0L
@@ -230,7 +235,7 @@ class Controller(val config: Config = Config()) {
      * steer(NONE) or the other direction (then both changes go out in one frame).
      * Precedence: the held steer takes its paddle over from a timed movement, a brake or a hold
      * that is just ending on the same paddle (no 0 entry in between); the other paddle is not
-     * touched. Always true.
+     * touched. While [braking] a direction is refused (false); the brake has priority.
      */
     fun steer(dir: SteerDir): Boolean = steer(dir, ANALOG_FULL)
 
@@ -244,6 +249,7 @@ class Controller(val config: Config = Config()) {
             SteerDir.RIGHT -> PADDLE_RIGHT
             SteerDir.NONE -> -1
         }
+        if (loc >= 0 && braking) return false
         val value = if (loc < 0) 0 else magnitude.coerceIn(1, ANALOG_FULL) * (if (dir == SteerDir.LEFT) -1 else 1)
         if (loc == steerHeld) {
             if (loc >= 0 && analog[loc] != value) {
@@ -292,6 +298,38 @@ class Controller(val config: Config = Config()) {
         return true
     }
 
+    /** The brake is held, waits for its paddles, or its end is not sent yet: no steering now. */
+    val braking: Boolean get() = brakeHeld || brakeEnding
+
+    /** holdBrake(true) is in force. */
+    val heldBrake: Boolean get() = brakeHeld
+
+    /**
+     * Held brake: both paddles inward (left +100, right -100) until holdBrake(false). A paddle in
+     * use (steering, a timed movement) ends first with its own 0 entry, the brake follows in the next
+     * pass: the value never jumps from outward to inward. Ends a held steer; the caller steers again
+     * once [braking] is false.
+     */
+    fun holdBrake(on: Boolean): Boolean {
+        if (on == brakeHeld) return true
+        if (on) {
+            brakeHeld = true
+            brakePending = true
+            endAnalog(PADDLE_LEFT)
+            endAnalog(PADDLE_RIGHT)
+        } else {
+            brakeHeld = false
+            if (brakePending) {
+                brakePending = false   // never went out
+            } else {
+                endAnalog(PADDLE_LEFT)
+                endAnalog(PADDLE_RIGHT)
+            }
+            brakeEnding = analogActive and BRAKE_PADDLES != 0
+        }
+        return true
+    }
+
     /** Releases every button and paddle; while ready Zwift gets the release frame (0 entry per moving paddle). */
     fun releaseAll() {
         if (!ready) {
@@ -306,7 +344,14 @@ class Controller(val config: Config = Config()) {
         analogStartPending = 0
         analogStop = 0
         steerHeld = -1
+        clearBrake()
         analogChanged = true
+    }
+
+    private fun clearBrake() {
+        brakeHeld = false
+        brakePending = false
+        brakeEnding = false
     }
 
     private fun resetSilent() {
@@ -316,6 +361,7 @@ class Controller(val config: Config = Config()) {
         analogStartPending = 0
         analogStop = 0
         steerHeld = -1
+        clearBrake()
         analogChanged = false
         releaseEnded = 0
         pending = null
@@ -342,7 +388,7 @@ class Controller(val config: Config = Config()) {
     /** Every pass (a few ms apart). Sends frames through out. */
     fun loop(nowMs: Long, out: Output) {
         if (!ready) {
-            if (analogActive != 0 || analogStartPending != 0 || !buttons.idle || buttons.pressedMask != 0 || pending != null)
+            if (analogActive != 0 || analogStartPending != 0 || braking || !buttons.idle || buttons.pressedMask != 0 || pending != null)
                 resetSilent()   // holds too: nothing given before readiness survives
             idleArmed = false
             return
@@ -353,6 +399,12 @@ class Controller(val config: Config = Config()) {
 
         var ended = releaseEnded
         releaseEnded = 0
+
+        if (brakePending && analogActive and BRAKE_PADDLES == 0) {
+            brakePending = false
+            holdAnalog(PADDLE_LEFT, ANALOG_FULL)
+            holdAnalog(PADDLE_RIGHT, -ANALOG_FULL)
+        }
 
         for (loc in 0 until ANALOG_COUNT) {
             val bit = 1 shl loc
@@ -368,6 +420,8 @@ class Controller(val config: Config = Config()) {
                 analogChanged = true
             }
         }
+
+        if (brakeEnding && analogActive and BRAKE_PADDLES == 0) brakeEnding = false
 
         // Up to four changes per pass; a refused frame stops the pass and is repeated first next time.
         var i = 0
