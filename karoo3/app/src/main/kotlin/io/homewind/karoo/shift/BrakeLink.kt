@@ -63,6 +63,7 @@ class BrakeLink(
     val percent: StateFlow<Int> = _percent.asStateFlow()
 
     private var anySensor = false
+    private var lastConnected: String? = null
     private var brakeSince = 0L
     private var brakePeak = 0
 
@@ -87,6 +88,7 @@ class BrakeLink(
     /** [scanFirst]: asked for in the settings; then any brake sensor counts, not only those of the Karoo's list. */
     suspend fun run(scanFirst: Boolean) {
         anySensor = scanFirst
+        if (scanFirst) lastConnected = null
         var wasUrgent = urgent()
 
         /** Ride control started since the last look: search eagerly, the known sensor first. */
@@ -189,7 +191,8 @@ class BrakeLink(
             }
 
             private val skip = others.toSet()
-            private val wanted = if (anySensor) emptySet() else only()
+            // The one connected last counts too: an old entry in the Karoo's list must not lock it out.
+            private val wanted = (if (anySensor) emptySet() else only()).let { if (it.isEmpty()) it else it + listOfNotNull(lastConnected) }
         }
         val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(BrakeProtocol.SERVICE)).build()
         val settings = ScanSettings.Builder().setScanMode(if (eager) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_LOW_POWER).build()
@@ -247,6 +250,7 @@ class BrakeLink(
         try {
             val buttons = prepare(gatt, device, events) ?: return false
             connectedTo = device.address
+            lastConnected = device.address
             setStatus(Status.CONNECTED)
             follow(gatt, buttons, events) { down.get() || !adapter.isEnabled }
             return true

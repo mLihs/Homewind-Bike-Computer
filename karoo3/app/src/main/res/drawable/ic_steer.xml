@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Arrows from the middle to both sides: steering, own drawing; tinted like the other icons. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="32" android:viewportHeight="32">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3.6" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M16 8V24M10 16H4M7.5 12L3.5 16L7.5 20M22 16H28M24.5 12L28.5 16L24.5 20" />
+</vector>

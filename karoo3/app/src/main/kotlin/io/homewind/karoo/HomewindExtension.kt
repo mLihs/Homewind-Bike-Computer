@@ -29,10 +29,13 @@ import io.homewind.karoo.fields.powerField
 import io.homewind.karoo.fields.speedField
 import io.homewind.karoo.light.LightRuntime
 import io.homewind.ridecontrol.core.ShiftDir
+import io.homewind.karoo.shift.BrakeBarField
 import io.homewind.karoo.shift.BrakeDevice
 import io.homewind.karoo.shift.BrakeField
 import io.homewind.karoo.shift.BrakeRuntime
+import io.homewind.karoo.shift.SteerBarField
 import io.homewind.karoo.shift.SteerField
+import io.homewind.karoo.shift.TurnField
 import io.homewind.karoo.shift.ShiftField
 import io.homewind.karoo.shift.ShiftRuntime
 import io.homewind.karoo.shift.SteerRuntime
@@ -71,6 +74,9 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
             ShiftField(EXTENSION_ID),
             SteerField(EXTENSION_ID),
             BrakeField(EXTENSION_ID),
+            BrakeBarField(EXTENSION_ID),
+            SteerBarField(EXTENSION_ID),
+            TurnField(EXTENSION_ID),
         )
     }
 

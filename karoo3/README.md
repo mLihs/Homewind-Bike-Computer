@@ -47,6 +47,14 @@ The Homewind brake sensor (XIAO ESP32-S3, an OpenBikeControl button device with 
 - The Karoo's own sensor list (`scansDevices`): `BrakeDevice.scan()` offers sensors by name, `connect()` passes on status and value (data type `homewind-brake`). The connection stays with `BrakeLink`; the Karoo's request keeps it up too, but the brake goes out only in Homewind Karoo mode while ride control is needed. The first sensor added there turns the switch on.
 - Files: `shift/BrakeProtocol.kt`, `BrakeLink.kt`, `BrakeRuntime.kt`, `BrakeDevice.kt`; the held brake is `setBrake()` in the ride control library.
 
+### Bar and turn fields (1.10.0)
+
+`shift/BarFields.kt`. The Karoo takes one drawing per second from an extension, so the bars move in steps.
+
+- **Brake bar**: from the left, 0..100 %; a short press between two drawings shows with its highest value. With Zwift a line marks 10 %, below it the bar is grey (Zwift does not brake yet).
+- **Steering bar**: from the middle, full at 12°, green while it steers. Tap: set straight; second tap within 0.7 s: steering off; tap while off: on; the cell lights up for each (`BarTap`). Fields know no long press.
+- **Turn left / right**: Zwift: arrow buttons of a Zwift Ride (`nav`); OpenBikeControl and Companion: as the steer key, MyWhoosh takes no junctions.
+
 ## Steering with the Karoo (1.4.0)
 
 The Karoo's motion sensor (gyroscope + accelerometer, no magnetometer) measures the bar angle and presses the OpenBikeControl steer key (0x18 left, 0x19 right). OBC steer keys are on/off only, so since 1.7.5 **a stronger angle steers faster**: the key is pressed part of every 400 ms period (pulse width).

@@ -8,6 +8,7 @@ import io.homewind.karoo.net.WifiWatcher
 import io.homewind.ridecontrol.android.NsdAnnouncer
 import io.homewind.ridecontrol.core.AnnouncerListener
 import io.homewind.ridecontrol.core.Command
+import io.homewind.ridecontrol.core.NavDir
 import io.homewind.ridecontrol.core.RideControlSwitch
 import io.homewind.ridecontrol.core.RideResult
 import io.homewind.ridecontrol.core.RideState
@@ -295,6 +296,25 @@ object ShiftRuntime {
     suspend fun turn(dir: SteerDir, holdMs: Long): RideResult {
         val switch = synchronized(lock) { parts?.switch } ?: return RideResult.OFF
         return switch.turn(dir, holdMs)
+    }
+
+    /**
+     * Turn field: take the next junction left or right. Zwift: the arrow buttons of a Zwift Ride.
+     * OpenBikeControl has no such command (MyWhoosh 5.7.0 takes no junction with any button), so there
+     * and through Homewind it is the same as the steer key.
+     */
+    fun junction(dir: SteerDir) {
+        val zwift = !viaHomewind && appContext?.let { Prefs.rideApp(it).value } == Prefs.RideApp.ZWIFT
+        if (!zwift) {
+            SteerRuntime.tapSteer(dir)
+            return
+        }
+        scope.launch {
+            val switch = synchronized(lock) { parts?.switch }
+            val r = switch?.nav(if (dir == SteerDir.LEFT) NavDir.LEFT else NavDir.RIGHT) ?: RideResult.OFF
+            ShiftLog.d("turn $dir: $r")
+            notifySteer(r)
+        }
     }
 
     /**

@@ -114,11 +114,16 @@ class BrakeDevice(private val ctx: Context, private val extension: String, priva
             }
         }
         try {
-            scanner.startScan(
-                listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(BrakeProtocol.SERVICE)).build()),
-                ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
-                callback,
-            )
+            try {
+                scanner.startScan(
+                    listOf(ScanFilter.Builder().setServiceUuid(ParcelUuid(BrakeProtocol.SERVICE)).build()),
+                    ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
+                    callback,
+                )
+            } catch (e: Exception) {
+                ShiftLog.d("brake sensor: Karoo search failed: $e") // Bluetooth just went off: again later
+                return
+            }
             for (address in found) {
                 if (!seen.add(address)) continue
                 ShiftLog.d("brake sensor: offered in the Karoo's sensor list")
