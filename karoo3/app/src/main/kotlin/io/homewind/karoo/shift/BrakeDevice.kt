@@ -3,6 +3,7 @@ package io.homewind.karoo.shift
 
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
+import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
@@ -81,16 +82,25 @@ class BrakeDevice(private val ctx: Context, private val extension: String, priva
 
     private suspend fun search(emitter: Emitter<Device>) {
         // Connected already: it may not advertise then.
-        Prefs.brakeSensor(ctx)?.let { if (BrakeRuntime.status.value == BrakeLink.Status.CONNECTED) emitter.onNext(device(it)) }
+        BrakeRuntime.connectedTo?.let { emitter.onNext(device(it)) }
         if (!BrakeLink.mayScan(ctx)) {
             ShiftLog.d("brake sensor: Karoo search needs the permission, allow it in the Homewind settings")
             onPermissionMissing()
             return
         }
         val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter ?: return
-        while (!adapter.isEnabled) delay(500) // the Karoo turns it on for us
-        BrakeLink.awaitScanSlot()
-        val scanner = adapter.bluetoothLeScanner ?: return
+        val seen = mutableSetOf<String>()
+        // Again after a failed scan; ends when the Karoo closes its search.
+        while (true) {
+            while (!adapter.isEnabled) delay(500) // the Karoo turns it on for us
+            BrakeLink.awaitScanSlot()
+            adapter.bluetoothLeScanner?.let { scanOnce(it, seen, emitter) }
+            delay(1_000)
+        }
+    }
+
+    /** Returns only when Android ends the scan with an error. */
+    private suspend fun scanOnce(scanner: BluetoothLeScanner, seen: MutableSet<String>, emitter: Emitter<Device>) {
         val found = Channel<String>(Channel.UNLIMITED)
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -109,7 +119,6 @@ class BrakeDevice(private val ctx: Context, private val extension: String, priva
                 ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
                 callback,
             )
-            val seen = mutableSetOf<String>()
             for (address in found) {
                 if (!seen.add(address)) continue
                 ShiftLog.d("brake sensor: offered in the Karoo's sensor list")
@@ -150,7 +159,7 @@ class BrakeDevice(private val ctx: Context, private val extension: String, priva
         while (true) {
             val status = when {
                 !Prefs.brake(ctx).value -> ConnectionStatus.DISABLED
-                BrakeRuntime.status.value == BrakeLink.Status.CONNECTED && Prefs.brakeSensor(ctx) == address -> ConnectionStatus.CONNECTED
+                BrakeRuntime.connectedTo == address -> ConnectionStatus.CONNECTED
                 else -> ConnectionStatus.SEARCHING
             }
             if (status != shown) {

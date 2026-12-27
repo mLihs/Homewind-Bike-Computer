@@ -68,6 +68,7 @@ class SettingsActivity : Activity() {
     private lateinit var brakeStatus: TextView
     private lateinit var brakeHint: TextView
     private lateinit var brakeButton: TextView
+    private lateinit var brakeForget: TextView
     private var fromButton = false
     private var rationaleBefore = false
     private lateinit var demoBanner: TextView
@@ -180,10 +181,15 @@ class SettingsActivity : Activity() {
                     askNearby()
                 }
             }
+            brakeForget = kit.button("Forget sensor") {
+                BrakeRuntime.forget(this@SettingsActivity)
+                showBrakeStatus()
+            }
             brakeBody = kit.column().apply {
                 addView(brakeStatus, kit.badgeBlock(0))
                 addView(brakeHint, kit.block(4))
                 addView(brakeButton, kit.block(10))
+                addView(brakeForget, kit.block(8))
             }
             addView(brakeBody)
         }
@@ -575,6 +581,7 @@ class SettingsActivity : Activity() {
         kit.setBadge(brakeStatus, label, color)
         brakeHint.text = hint
         brakeHint.visibility = if (hint.isEmpty()) View.GONE else View.VISIBLE
+        brakeForget.visibility = if (Prefs.brakeSensor(this) != null) View.VISIBLE else View.GONE
         // Only where a search helps, or the permission is missing.
         val searching = BrakeRuntime.status.value == BrakeLink.Status.SEARCHING || BrakeRuntime.status.value == BrakeLink.Status.NEEDS_PERMISSION
         brakeButton.visibility = if (searching) View.VISIBLE else View.GONE

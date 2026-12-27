@@ -3,6 +3,7 @@ package io.homewind.karoo.shift
 
 import android.content.Context
 import io.homewind.karoo.Prefs
+import io.homewind.ridecontrol.core.RideResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -26,6 +27,8 @@ object BrakeRuntime {
     private val none = MutableStateFlow(0)
 
     val status: StateFlow<BrakeLink.Status> get() = link?.status ?: idle
+    /** Address of the sensor connected now, null = none. */
+    val connectedTo: String? get() = link?.connectedTo
     val percent: StateFlow<Int> get() = link?.percent ?: none
 
     /** Who needs Bluetooth (the link, a search in the Karoo's sensor list); guarded by lock. */
@@ -55,15 +58,15 @@ object BrakeRuntime {
     /**
      * The Karoo connects the sensor at [address]. This also turns the switch on if the rider never
      * touched it; otherwise the switch in the Homewind settings decides. Another address than the saved one
-     * replaces it unless a sensor is connected.
+     * replaces it, unless the Karoo asks for the saved one too. A sensor connected now stays until its
+     * connection ends.
      */
     fun demand(context: Context, key: String, address: String) {
         val saved = Prefs.brakeSensor(context)
         if (!Prefs.brakeChosen(context)) Prefs.setBrake(context, true)
-        if (saved != address && status.value != BrakeLink.Status.CONNECTED) {
-            Prefs.setBrakeSensor(context, address)
-            searches.value++
-        }
+        if (saved != address && saved !in karoo.value.values) Prefs.setBrakeSensor(context, address)
+        // Searching or in a long pause: try at once, the rider may just have turned the sensor on.
+        if (status.value != BrakeLink.Status.CONNECTED && status.value != BrakeLink.Status.CONNECTING) searches.update { it + 1 }
         karoo.update { it + (key to address) }
     }
 
@@ -85,12 +88,20 @@ object BrakeRuntime {
             if (link != null) return
             BrakeLink(ctx, urgent = { directNow }, only = { karoo.value.values.toSet() }) { ShiftLog.d(it) }.also { link = it }
         }
+        var refused: RideResult? = null
         // Own collector: a value is never held up by the connection. Conflated: only the latest counts.
         ShiftRuntime.scope.launch {
             // The server runs a few seconds longer than the ride; the brake ends with it at once.
             combine(l.percent, ShiftRuntime.needed, ShiftRuntime.direct) { p, needed, direct -> if (needed && direct) p else 0 }
                 .distinctUntilChanged()
-                .collect { ShiftRuntime.brake(it) }
+                .collect { p ->
+                    val r = ShiftRuntime.brake(p)
+                    // Once per press: why the app does not get it (no app connected, app without a brake).
+                    if (p == 0) refused = null else if (r != RideResult.SENT && r != refused) {
+                        refused = r
+                        ShiftLog.d("brake: not sent ($r)")
+                    }
+                }
         }
         ShiftRuntime.scope.launch { ShiftRuntime.direct.collect { directNow = it } }
         ShiftRuntime.scope.launch {
@@ -116,7 +127,14 @@ object BrakeRuntime {
     fun searchAgain() {
         synchronized(lock) {
             scanFirst = true
-            searches.value++
+            searches.update { it + 1 }
         }
+    }
+
+    /** Settings: ends the connection, forgets the sensor and searches as on the first use. */
+    fun forget(context: Context) {
+        Prefs.setBrakeSensor(context, null)
+        ShiftLog.d("brake sensor: forgotten")
+        searchAgain()
     }
 }

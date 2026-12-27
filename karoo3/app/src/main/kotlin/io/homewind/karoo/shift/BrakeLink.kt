@@ -62,6 +62,10 @@ class BrakeLink(
     /** Brake strength 0..100; 0 whenever no sensor is connected. */
     val percent: StateFlow<Int> = _percent.asStateFlow()
 
+    private var anySensor = false
+    private var brakeSince = 0L
+    private var brakePeak = 0
+
     /** Devices with the same service that are no brake sensor (other controllers), until a new search. */
     private val others = mutableSetOf<String>()
     /** Connections to an unknown device that did not show the sensor's services, by address. */
@@ -76,7 +80,22 @@ class BrakeLink(
         }
     }
 
+    /** Address of the sensor connected now, null = none. */
+    @Volatile var connectedTo: String? = null
+        private set
+
+    /** [scanFirst]: asked for in the settings; then any brake sensor counts, not only those of the Karoo's list. */
     suspend fun run(scanFirst: Boolean) {
+        anySensor = scanFirst
+        var wasUrgent = urgent()
+
+        /** Ride control started since the last look: search eagerly, the known sensor first. */
+        fun woke(): Boolean {
+            val u = urgent()
+            val woke = u && !wasUrgent
+            wasUrgent = u
+            return woke
+        }
         others.clear()
         incomplete.clear()
         var since = now()
@@ -98,16 +117,25 @@ class BrakeLink(
                 }
                 if (connected) since = now() // was connected and got lost: search eagerly again
                 byAddress = connected || !byAddress
+                if (connected) anySensor = false
+                if (woke()) {
+                    since = now()
+                    byAddress = true
+                }
                 if (_status.value == Status.CONNECTING || _status.value == Status.CONNECTED) setStatus(Status.SEARCHING)
                 // Not found for a while (sensor off): search less often, saves battery.
                 if (now() - since < EAGER_MS) {
                     delay(PAUSE_MS)
-                } else if (!urgent()) {
-                    val until = now() + IDLE_PAUSE_MS
-                    while (now() < until && !urgent()) delay(PAUSE_MS)
-                    if (urgent()) since = now() // ride control started: search eagerly
                 } else {
-                    delay(SLOW_PAUSE_MS)
+                    val until = now() + if (urgent()) SLOW_PAUSE_MS else IDLE_PAUSE_MS
+                    while (now() < until) {
+                        delay(PAUSE_MS)
+                        if (woke()) {
+                            since = now()
+                            byAddress = true
+                            break
+                        }
+                    }
                 }
             }
         } finally {
@@ -161,7 +189,7 @@ class BrakeLink(
             }
 
             private val skip = others.toSet()
-            private val wanted = only()
+            private val wanted = if (anySensor) emptySet() else only()
         }
         val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(BrakeProtocol.SERVICE)).build()
         val settings = ScanSettings.Builder().setScanMode(if (eager) ScanSettings.SCAN_MODE_LOW_LATENCY else ScanSettings.SCAN_MODE_LOW_POWER).build()
@@ -218,11 +246,16 @@ class BrakeLink(
         val gatt = device.connectGatt(ctx, false, callback, BluetoothDevice.TRANSPORT_LE) ?: return false
         try {
             val buttons = prepare(gatt, device, events) ?: return false
+            connectedTo = device.address
             setStatus(Status.CONNECTED)
             follow(gatt, buttons, events) { down.get() || !adapter.isEnabled }
             return true
         } finally {
-            _percent.value = 0 // before anything else: the brake never outlives the connection
+            // Before anything else: the brake never outlives the connection.
+            val wasBraking = _percent.value > 0
+            _percent.value = 0
+            connectedTo = null
+            if (wasBraking) logBrakeEnd("connection ended")
             runCatching { gatt.disconnect() }
             runCatching { gatt.close() }
             events.close()
@@ -235,7 +268,7 @@ class BrakeLink(
         while (result == null) {
             val e = events.receive()
             if (e is Event.Link && !e.up) break
-            if (e is Event.Notified) BrakeProtocol.percent(e.value)?.let { _percent.value = it }
+            if (e is Event.Notified) take(e.value)
             if (e is T) result = e
         }
         result
@@ -331,9 +364,19 @@ class BrakeLink(
 
     private fun take(message: ByteArray) {
         val p = BrakeProtocol.percent(message) ?: return
-        if ((p > 0) != (_percent.value > 0)) log(if (p > 0) "brake: on ($p %)" else "brake: released")
+        val before = _percent.value
         _percent.value = p
+        if (p > 0 && before == 0) {
+            brakeSince = now()
+            brakePeak = 0
+            log("brake: on ($p %)")
+        }
+        brakePeak = maxOf(brakePeak, p)
+        if (p == 0 && before > 0) logBrakeEnd("released")
     }
+
+    /** For tests on the bike: how long and how hard, without a line per value. */
+    private fun logBrakeEnd(why: String) = log("brake: $why after ${now() - brakeSince} ms, peak $brakePeak %")
 
     companion object {
         fun mayScan(ctx: Context) =
