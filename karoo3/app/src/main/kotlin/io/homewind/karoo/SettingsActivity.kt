@@ -169,15 +169,15 @@ class SettingsActivity : Activity() {
             addView(kit.divider(), kit.dividerBlock(12, 4))
             addView(switch("Brake sensor (beta)", Prefs.brake(this@SettingsActivity).value) {
                 Prefs.setBrake(this@SettingsActivity, it)
-                if (it) askLocation()
+                if (it) askNearby()
                 showBrakeStatus()
             })
             brakeStatus = kit.badge()
             brakeHint = kit.hint("")
             brakeButton = kit.button("Search again") {
-                if (locationGranted()) BrakeRuntime.searchAgain() else {
+                if (nearbyGranted()) BrakeRuntime.searchAgain() else {
                     fromButton = true
-                    askLocation()
+                    askNearby()
                 }
             }
             brakeBody = kit.column().apply {
@@ -564,9 +564,8 @@ class SettingsActivity : Activity() {
             BrakeLink.Status.OFF -> Triple("Off", ViewKit.BADGE_GREY, "Runs with Virtual Ride Control.")
             BrakeLink.Status.NO_BLUETOOTH -> Triple("No Bluetooth", ORANGE, "")
             BrakeLink.Status.BLUETOOTH_OFF -> Triple("Bluetooth is off", ORANGE, "Turn Bluetooth on in the Karoo settings.")
-            BrakeLink.Status.NEEDS_PERMISSION -> Triple("Needs permission", ORANGE, "Android finds Bluetooth devices only with the location permission. Homewind does not use your location.")
-            BrakeLink.Status.LOCATION_OFF -> Triple("Location is off", ORANGE, "Android finds Bluetooth devices only with location turned on. Homewind does not use your location.")
-            BrakeLink.Status.SEARCHING -> Triple("Searching…", ViewKit.BADGE_GREY, "Turn the brake sensor on and keep it near the Karoo.")
+            BrakeLink.Status.NEEDS_PERMISSION -> Triple("Needs permission", ORANGE, "Allow \"Nearby devices\" so that Homewind can find the sensor.")
+            BrakeLink.Status.SEARCHING -> Triple("Searching…", ViewKit.BADGE_GREY, "Turn the brake sensor on. You can also add it in the Karoo's own Sensors list.")
             BrakeLink.Status.CONNECTING -> Triple("Connecting…", ViewKit.BADGE_GREY, "")
             BrakeLink.Status.CONNECTED -> Triple(
                 if (pct > 0) "Brake $pct %" else "Connected", GREEN,
@@ -579,28 +578,28 @@ class SettingsActivity : Activity() {
         // Only where a search helps, or the permission is missing.
         val searching = BrakeRuntime.status.value == BrakeLink.Status.SEARCHING || BrakeRuntime.status.value == BrakeLink.Status.NEEDS_PERMISSION
         brakeButton.visibility = if (searching) View.VISIBLE else View.GONE
-        brakeButton.text = if (locationGranted()) "Search again" else "Allow"
+        brakeButton.text = if (nearbyGranted()) "Search again" else "Allow"
     }
 
-    private fun locationGranted() =
-        checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    private fun nearbyGranted() =
+        checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
 
-    /** Android 12 gives Bluetooth scan results only with this permission; the location itself is never read. */
-    private fun askLocation() {
-        if (locationGranted()) return
-        rationaleBefore = shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)
-        requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), REQUEST_LOCATION)
+    /** Android 12 lets an app search for Bluetooth devices only with this permission ("Nearby devices"). */
+    private fun askNearby() {
+        if (nearbyGranted()) return
+        rationaleBefore = shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_SCAN)
+        requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_SCAN), REQUEST_NEARBY)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (grantResults.isEmpty()) return // interrupted, or a second request while the first is open
         // Refused twice before: Android shows no dialog any more, only the app's own page can allow it.
-        if (requestCode == REQUEST_LOCATION && !locationGranted() && fromButton && !rationaleBefore && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+        if (requestCode == REQUEST_NEARBY && !nearbyGranted() && fromButton && !rationaleBefore && !shouldShowRequestPermissionRationale(Manifest.permission.BLUETOOTH_SCAN)) {
             runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
         }
         fromButton = false
-        if (requestCode == REQUEST_LOCATION && locationGranted()) BrakeRuntime.searchAgain()
+        if (requestCode == REQUEST_NEARBY && nearbyGranted()) BrakeRuntime.searchAgain()
     }
 
     private fun showSteerStatus() {
@@ -627,7 +626,7 @@ class SettingsActivity : Activity() {
     }
 
     companion object {
-        private const val REQUEST_LOCATION = 1
+        private const val REQUEST_NEARBY = 1
         private const val LIVE_TEST = "settings-live-test"
         private const val ORANGE = ViewKit.ORANGE
         private const val GREEN = ViewKit.GREEN

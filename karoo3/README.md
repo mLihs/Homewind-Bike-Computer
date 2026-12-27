@@ -43,8 +43,9 @@ The Homewind brake sensor (XIAO ESP32-S3, an OpenBikeControl button device with 
 - Search by service UUID, checked by the model number `Brake Sensor`; the sensor used last is connected by its address. The Karoo is asked to turn Bluetooth on (`RequestBluetooth`).
 - Zwift: both paddles inward, on from 10 %, off below 6 %; the brake has priority over steering, a turned bar steers again afterwards. OpenBikeControl: strength 1..100 %, only to apps that list the button.
 - The sensor sends nothing while the brake is held steady, so its state is read every second then; without an answer for 1.5 s, or when the connection ends, the brake is released.
-- App targets SDK 28: scanning needs the location permission, connecting to a known sensor does not. The location is never read.
-- Files: `shift/BrakeProtocol.kt`, `BrakeLink.kt`, `BrakeRuntime.kt`; the held brake is `setBrake()` in the ride control library.
+- App targets SDK 28: scanning needs `BLUETOOTH_SCAN` (runtime, "Nearby devices"), declared `neverForLocation`, so neither the location permission nor location turned on should be needed (to be confirmed on the Karoo). Connecting to a known sensor needs no question.
+- The Karoo's own sensor list (`scansDevices`): `BrakeDevice.scan()` offers sensors by name, `connect()` passes on status and value (data type `homewind-brake`). The connection stays with `BrakeLink`; the Karoo's request keeps it up too, but the brake goes out only in Homewind Karoo mode while ride control is needed. The first sensor added there turns the switch on.
+- Files: `shift/BrakeProtocol.kt`, `BrakeLink.kt`, `BrakeRuntime.kt`, `BrakeDevice.kt`; the held brake is `setBrake()` in the ride control library.
 
 ## Steering with the Karoo (1.4.0)
 

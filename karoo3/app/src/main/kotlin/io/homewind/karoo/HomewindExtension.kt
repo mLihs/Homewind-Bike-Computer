@@ -3,6 +3,9 @@ package io.homewind.karoo
 import android.util.Log
 import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.extension.KarooExtension
+import io.hammerhead.karooext.internal.Emitter
+import io.hammerhead.karooext.models.Device
+import io.hammerhead.karooext.models.DeviceEvent
 import io.hammerhead.karooext.models.InRideAlert
 import io.hammerhead.karooext.models.ReleaseBluetooth
 import io.hammerhead.karooext.models.RequestBluetooth
@@ -25,6 +28,8 @@ import io.homewind.karoo.fields.powerField
 import io.homewind.karoo.fields.speedField
 import io.homewind.karoo.light.LightRuntime
 import io.homewind.ridecontrol.core.ShiftDir
+import io.homewind.karoo.shift.BrakeDevice
+import io.homewind.karoo.shift.BrakeField
 import io.homewind.karoo.shift.BrakeRuntime
 import io.homewind.karoo.shift.SteerField
 import io.homewind.karoo.shift.ShiftField
@@ -64,6 +69,7 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
             GraphField(EXTENSION_ID, "homewind-graph-zones", GraphRenderer.Style.ZONES),
             ShiftField(EXTENSION_ID),
             SteerField(EXTENSION_ID),
+            BrakeField(EXTENSION_ID),
         )
     }
 
@@ -162,6 +168,13 @@ class HomewindExtension : KarooExtension(EXTENSION_ID, BuildConfig.VERSION_NAME)
         light { LightRuntime.onKarooGone() }
         super.onDestroy()
     }
+
+    private val brakeDevice by lazy { BrakeDevice(applicationContext, EXTENSION_ID) }
+
+    /** The Karoo's sensor list searches: offer the Homewind brake sensor. */
+    override fun startScan(emitter: Emitter<Device>) = isolated { brakeDevice.scan(emitter) }
+
+    override fun connectDevice(uid: String, emitter: Emitter<DeviceEvent>) = isolated { brakeDevice.connect(uid, emitter) }
 
     override fun onBonusAction(actionId: String) {
         Log.d(TAG, "onBonusAction $actionId")

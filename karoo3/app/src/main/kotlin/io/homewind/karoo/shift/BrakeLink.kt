@@ -17,7 +17,6 @@ import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.pm.PackageManager
-import android.location.LocationManager
 import android.os.ParcelUuid
 import android.os.SystemClock
 import io.homewind.karoo.Prefs
@@ -40,12 +39,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The sensor used last is connected by its address, without a scan (a scan in the background may
  * return nothing); every other attempt is a scan for the service.
  *
- * Permissions: the app targets SDK 28, so BLUETOOTH / BLUETOOTH_ADMIN are enough to connect and
- * Android gives scan results only with the location permission (asked for in the settings).
+ * Permissions: the app targets SDK 28, so BLUETOOTH / BLUETOOTH_ADMIN are enough to connect. To scan
+ * it holds BLUETOOTH_SCAN declared "neverForLocation" (asked for in the settings): without that flag
+ * Android gives results only with the location permission and location turned on.
  */
 @SuppressLint("MissingPermission") // checked in scan(); SecurityException is handled in run()
 class BrakeLink(private val ctx: Context, private val log: (String) -> Unit) {
-    enum class Status { OFF, NO_BLUETOOTH, BLUETOOTH_OFF, NEEDS_PERMISSION, LOCATION_OFF, SEARCHING, CONNECTING, CONNECTED }
+    enum class Status { OFF, NO_BLUETOOTH, BLUETOOTH_OFF, NEEDS_PERMISSION, SEARCHING, CONNECTING, CONNECTED }
 
     private val _status = MutableStateFlow(Status.OFF)
     val status: StateFlow<Status> = _status.asStateFlow()
@@ -59,7 +59,6 @@ class BrakeLink(private val ctx: Context, private val log: (String) -> Unit) {
     private val others = mutableSetOf<String>()
     /** Connections to an unknown device that did not show the sensor's services, by address. */
     private val incomplete = mutableMapOf<String, Int>()
-    private var lastScanAt = -SCAN_EVERY_MS
 
     private fun now() = SystemClock.elapsedRealtime()
 
@@ -124,28 +123,20 @@ class BrakeLink(private val ctx: Context, private val log: (String) -> Unit) {
     }
 
     private suspend fun scan(adapter: BluetoothAdapter, eager: Boolean): BluetoothDevice? {
-        if (ctx.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+        if (!mayScan(ctx)) {
             // A known sensor still connects by its address.
             setStatus(if (Prefs.brakeSensor(ctx) == null) Status.NEEDS_PERMISSION else Status.SEARCHING)
             return null
         }
-        if (ctx.getSystemService(LocationManager::class.java)?.isLocationEnabled == false) {
-            // Android gives no scan results then.
-            setStatus(Status.LOCATION_OFF)
-            return null
-        }
         val scanner = adapter.bluetoothLeScanner ?: return null
-        // Android blocks an app that starts more than 5 scans in 30 s.
-        val wait = lastScanAt + SCAN_EVERY_MS - now()
-        if (wait > 0) delay(wait)
+        awaitScanSlot()
         if (!adapter.isEnabled) return null
-        lastScanAt = now()
         setStatus(Status.SEARCHING)
         val found = CompletableDeferred<BluetoothDevice?>()
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 val d = result.device ?: return
-                if (d.address !in skip) found.complete(d)
+                if (d.address !in skip && found.complete(d)) log("brake sensor: found by search")
             }
 
             override fun onScanFailed(errorCode: Int) {
@@ -327,14 +318,30 @@ class BrakeLink(private val ctx: Context, private val log: (String) -> Unit) {
         _percent.value = p
     }
 
-    private companion object {
-        const val CONNECT_MS = 10_000L
-        const val STEP_MS = 5_000L
-        const val SCAN_MS = 12_000L
-        const val SCAN_EVERY_MS = 8_000L
-        const val PAUSE_MS = 1_000L
-        const val SLOW_PAUSE_MS = 20_000L
-        const val MAX_INCOMPLETE = 3
-        const val EAGER_MS = 180_000L
+    companion object {
+        fun mayScan(ctx: Context) =
+            ctx.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED
+
+        private var nextScanAt = 0L
+
+        /** Android blocks an app that starts more than 5 scans in 30 s; counts for the Karoo's sensor list too. */
+        suspend fun awaitScanSlot() {
+            val wait = synchronized(this) {
+                val now = SystemClock.elapsedRealtime()
+                val at = maxOf(now, nextScanAt)
+                nextScanAt = at + SCAN_EVERY_MS
+                at - now
+            }
+            if (wait > 0) delay(wait)
+        }
+
+        private const val CONNECT_MS = 10_000L
+        private const val STEP_MS = 5_000L
+        private const val SCAN_MS = 12_000L
+        private const val SCAN_EVERY_MS = 8_000L
+        private const val PAUSE_MS = 1_000L
+        private const val SLOW_PAUSE_MS = 20_000L
+        private const val MAX_INCOMPLETE = 3
+        private const val EAGER_MS = 180_000L
     }
 }

@@ -3,7 +3,7 @@
     id="homewind"
     displayName="@string/app_name"
     icon="@mipmap/ic_launcher"
-    scansDevices="false">
+    scansDevices="true">
 
     <!-- Fans -->
     <DataType typeId="homewind" displayName="@string/field_status" description="@string/field_status_description" graphical="true" icon="@drawable/ic_homewind" />
@@ -32,6 +32,7 @@
     <!-- Virtual Shifting (direct OBC mode; works without Homewind) -->
     <DataType typeId="homewind-shift" displayName="@string/field_shift" description="@string/field_shift_description" graphical="true" icon="@drawable/ic_shift" />
     <DataType typeId="homewind-steer" displayName="@string/field_steer" description="@string/field_steer_description" graphical="true" icon="@drawable/ic_shift" />
+    <DataType typeId="homewind-brake" displayName="@string/field_brake" description="@string/field_brake_description" graphical="false" icon="@drawable/ic_homewind" />
 
     <BonusAction actionId="plus" displayName="@string/action_plus" />
     <BonusAction actionId="minus" displayName="@string/action_minus" />

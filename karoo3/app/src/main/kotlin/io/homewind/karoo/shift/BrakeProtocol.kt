@@ -19,6 +19,20 @@ object BrakeProtocol {
 
     const val MODEL = "Brake Sensor"
 
+    /** Bluetooth name of the sensor (in the scan response). */
+    const val NAME = "Homewind Brake"
+
+    private const val UID_PREFIX = "brake-"
+
+    /** Id of a sensor in the Karoo's sensor list. */
+    fun uid(address: String) = UID_PREFIX + address
+
+    /** Bluetooth address from [uid], null when it is not one of ours. */
+    fun address(uid: String): String? =
+        uid.takeIf { it.startsWith(UID_PREFIX) }?.removePrefix(UID_PREFIX)?.takeIf { ADDRESS.matches(it) }
+
+    private val ADDRESS = Regex("([0-9A-F]{2}:){5}[0-9A-F]{2}")
+
     private const val MSG_BUTTONS = 0x01
     private const val BUTTON_BRAKE = 0x1A
 

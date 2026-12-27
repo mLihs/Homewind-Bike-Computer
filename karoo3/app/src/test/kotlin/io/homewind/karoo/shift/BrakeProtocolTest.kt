@@ -58,4 +58,12 @@ class BrakeProtocolTest {
         assertEquals(BrakeWatch.Step.WAIT, w.step(2_500, braking = true))
         assertEquals(BrakeWatch.Step.ASK, w.step(3_000, braking = true))
     }
+
+    @Test fun uidInTheSensorList() {
+        val a = "AA:BB:CC:DD:EE:0F"
+        assertEquals(a, BrakeProtocol.address(BrakeProtocol.uid(a)))
+        assertNull(BrakeProtocol.address(a))
+        assertNull(BrakeProtocol.address("brake-"))
+        assertNull(BrakeProtocol.address("brake-AA:BB"))
+    }
 }
