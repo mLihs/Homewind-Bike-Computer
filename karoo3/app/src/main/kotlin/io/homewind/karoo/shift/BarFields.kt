@@ -60,7 +60,6 @@ import io.homewind.karoo.ui.fieldKey
 import io.homewind.karoo.ui.fitSp
 import io.homewind.karoo.ui.tap
 import io.homewind.ridecontrol.core.RideState
-import io.homewind.ridecontrol.core.SteerDir
 import io.homewind.ridecontrol.zwift.ZwiftTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -262,6 +261,9 @@ abstract class GlidingBarField(
                 val next = Shown(look, frames)
                 if (next != shown || frames.size > 1) {
                     draw { Content(config, next) }
+                    // The still picture after a movement goes out twice: if one got lost, the Karoo would
+                    // play the last movement again and again.
+                    if (frames.size <= 1 && (shown?.frames?.size ?: 1) > 1) draw { Content(config, next) }
                     shown = next
                 }
                 if (frames.size <= 1 && flash(context) == flashed && look(context) == look) break
@@ -286,16 +288,17 @@ abstract class GlidingBarField(
         // One size for every value, so the number does not jump.
         val sp = fitSp(context, "100 %", config.viewSize.first - 16 * density, valueSp(config, density))
         val bars = HashMap<Int, Bitmap>()
-        val flipper = RemoteViews(context.packageName, R.layout.field_bar)
-        flipper.removeAllViews(R.id.bar_frames)
-        for (f in shown.frames) {
-            val view = RemoteViews(context.packageName, R.layout.field_bar_frame)
-            view.setImageViewBitmap(R.id.bar_image, bars.getOrPut(f.bar) { bar(config, density, f.bar, shown.look) })
-            view.setTextViewText(R.id.bar_number, if (shown.look.live) number(f.number) else "")
-            view.setTextViewTextSize(R.id.bar_number, TypedValue.COMPLEX_UNIT_SP, sp.toFloat())
-            flipper.addView(R.id.bar_frames, view)
+        fun view(f: BarPlayback.Frame) = RemoteViews(context.packageName, R.layout.field_bar_frame).apply {
+            setImageViewBitmap(R.id.bar_image, bars.getOrPut(f.bar) { bar(config, density, f.bar, shown.look) })
+            setTextViewText(R.id.bar_number, if (shown.look.live) number(f.number) else "")
+            setTextViewTextSize(R.id.bar_number, TypedValue.COMPLEX_UNIT_SP, sp.toFloat())
         }
-        return flipper
+        // Still: no flipper, so nothing ticks on the Karoo.
+        shown.frames.singleOrNull()?.let { return view(it) }
+        return RemoteViews(context.packageName, R.layout.field_bar).apply {
+            removeAllViews(R.id.bar_frames)
+            shown.frames.forEach { addView(R.id.bar_frames, view(it)) }
+        }
     }
 
     @Composable

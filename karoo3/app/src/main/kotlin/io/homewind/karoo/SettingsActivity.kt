@@ -488,6 +488,7 @@ class SettingsActivity : Activity() {
     // The start screen keeps direct mode running while it is open (switch on), so the app can connect here.
     override fun onStart() {
         super.onStart()
+        showBarStep() // may have been changed on the brake bar field
         HomewindRuntime.attach(this)
         ShiftRuntime.attach(this)
         SteerRuntime.attach(this)
