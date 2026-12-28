@@ -185,7 +185,7 @@ Both draw Homewind's HR range (HR min/max, where the fan ramps from minimum to m
 
 | Field | Content |
 | --- | --- |
-| **Homewind apps** | *Homewind.io*, the mode and badges in Touch colours (green = connected/ready, orange = lost, grey = not yet). **Companion:** connected app (by name when ride control knows it, else the count) and trainer, badges **APP** and **Trainer** (hidden without a mirrored trainer), from 240 dp width the trainer speed; tap: full-screen QR code to the web UI. **Homewind Karoo:** the app connected to Virtual Ride Control, or why it is off; tap: Homewind settings. |
+| **Homewind apps** | *Homewind.io*, the mode and badges in Touch colours (green = connected/ready, orange = lost, grey = not yet). **Companion:** connected app (by name when ride control knows it, else the count) and trainer, badges **APP** and **Trainer** (hidden without a mirrored trainer), from 240 dp width the trainer speed; tap: full-screen QR code to the web UI. **Homewind Karoo:** the same look; the app connected to Virtual Ride Control (or why it is off), speed and trainer from the Karoo (trainer = an enabled Karoo sensor with power and speed); tap: Homewind settings. |
 
 **Sensors** (what Homewind relays; value in the sensor colour: HR pink, power violet, cadence blue, speed yellow; grey when disconnected)
 

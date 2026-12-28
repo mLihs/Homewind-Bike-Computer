@@ -49,7 +49,6 @@ import io.homewind.karoo.ui.HR_ON
 import io.homewind.karoo.ui.Icon
 import io.homewind.karoo.ui.MUTED
 import io.homewind.karoo.ui.Message
-import io.homewind.karoo.ui.ORANGE
 import io.homewind.karoo.ui.POWER_ON
 import io.homewind.karoo.ui.Rounded
 import io.homewind.karoo.ui.SPEED_ON
@@ -59,6 +58,7 @@ import io.homewind.karoo.ui.bold
 import io.homewind.karoo.ui.fitSp
 import io.homewind.karoo.ui.modeLine
 import io.homewind.karoo.ui.small
+import io.homewind.karoo.light.KarooRide
 import io.homewind.karoo.shift.ShiftRuntime
 import io.homewind.ridecontrol.core.RideState
 import kotlinx.coroutines.flow.Flow
@@ -167,9 +167,12 @@ private const val MODE_LINE_DP = 92
  * "Homewind apps": Homewind.io next to the icon, on the right the mode and what is connected, the
  * badges at the bottom (Touch colours).
  *
- * - Companion: apps (by name when ride control knows it) and trainer; wide cell: trainer speed on the
- *   left. Tap opens the QR code of the web UI.
- * - Homewind Karoo: the app connected to Virtual Ride Control. Tap opens the settings.
+ * Both modes look the same: app and trainer by name, wide cell: speed on the left.
+ *
+ * - Companion: all from Homewind; the app by name when ride control knows it, else the count. Tap
+ *   opens the QR code of the web UI.
+ * - Homewind Karoo: the app connected to Virtual Ride Control (or why it is off), speed and trainer
+ *   from the Karoo ([KarooRide]). Tap opens the settings.
  *
  * The wide layout has two layers, left and right, so that the lines on the right take no height from
  * the value on the left: both fit into the 73 dp of a row on the Karoo 3.
@@ -180,10 +183,14 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
     /** Why ride control is off ("Starts with the ride"); the same for every view of this field. */
     @Volatile private var offHint: String? = null
 
+    /** Speed and trainer in Homewind Karoo mode; the same for every view too. */
+    @Volatile private var karooRide = KarooRide()
+
     override fun extra(context: Context): Flow<Any> =
-        combine(ShiftRuntime.state, ShiftRuntime.offHints(context)) { ride, hint ->
+        combine(ShiftRuntime.state, ShiftRuntime.offHints(context), KarooRide.flow(context)) { ride, hint, karoo ->
             offHint = hint
-            ride to hint
+            karooRide = karoo
+            Triple(ride, hint, karoo)
         }
 
     override fun renderKey(state: HomewindRuntime.FieldState): Any =
@@ -204,13 +211,13 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
                     Brand(config, density)
                     Spacer(GlanceModifier.defaultWeight())
                     // No bottom padding: the line box of a large value already leaves about 8 dp.
-                    if (karoo) RideApp(config, density, ride) else Speed(state)
+                    Speed(if (karoo && !config.preview) karooSpeed() else Display.speed(state.hw))
                 }
-                Layer { Details(config, state, ride, karoo, roomForMode, wide = true) }
+                Layer { Details(config, state, ride, karoo, roomForMode) }
             } else {
                 Layer {
                     Brand(config, density)
-                    Details(config, state, ride, karoo, roomForMode, wide = false)
+                    Details(config, state, ride, karoo, roomForMode)
                 }
             }
         }
@@ -234,14 +241,14 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
 
     /** Right side: mode and what is connected; the badges at the bottom, 8 dp from the edge as on the right. */
     @Composable
-    private fun ColumnScope.Details(config: ViewConfig, state: HomewindRuntime.FieldState, ride: RideState, karoo: Boolean, mode: Boolean, wide: Boolean) {
+    private fun ColumnScope.Details(config: ViewConfig, state: HomewindRuntime.FieldState, ride: RideState, karoo: Boolean, mode: Boolean) {
         val line = GlanceModifier.fillMaxWidth()
         if (mode) modeLine()?.let { Text(it, style = small(TextAlign.End), maxLines = 1, modifier = line) }
+        val live = karoo && !config.preview
         val detail = when {
-            !karoo -> companionDetail(state, ride)
-            ride.kind == RideState.Kind.OFF && !config.preview -> offHint ?: if (wide) "Ride Control" else "Ride Control off"
-            wide -> "Ride Control" // its app stands large on the left
-            else -> ride.text
+            !live -> companionDetail(state, ride)
+            ride.kind == RideState.Kind.OFF -> offHint ?: "Ride Control off"
+            else -> listOfNotNull(ride.text, karooRide.trainer).joinToString(" · ")
         }
         val density = LocalContext.current.resources.displayMetrics.density
         val sp = fitSp(LocalContext.current, detail, config.viewSize.first - 16 * density, 12, minSp = 9)
@@ -249,8 +256,8 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
         Spacer(GlanceModifier.defaultWeight())
         Row(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 8.dp)) {
             Spacer(GlanceModifier.defaultWeight())
-            BadgeChip("APP", if (karoo || rideAppName(ride) != null) rideBadge(ride) else Display.appBadge(state.hw), dense = true)
-            val trainer = if (karoo) Badge.HIDDEN else Display.trainerBadge(state.hw)
+            BadgeChip("APP", if (live || rideAppName(ride) != null) rideBadge(ride) else Display.appBadge(state.hw), dense = true)
+            val trainer = if (live) karooTrainerBadge() else Display.trainerBadge(state.hw)
             if (trainer != Badge.HIDDEN) {
                 Spacer(GlanceModifier.width(4.dp))
                 BadgeChip("Trainer", trainer, dense = true)
@@ -279,27 +286,19 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
         else -> Badge.GREY
     }
 
-    /** Homewind Karoo: the connected app, or why there is none; as large as fits next to the badge. */
-    @Composable
-    private fun RideApp(config: ViewConfig, density: Float, ride: RideState) {
-        val sp = fitSp(LocalContext.current, ride.text, config.viewSize.first - (16 + 50) * density, 28)
-        val color = when (ride.kind) {
-            RideState.Kind.APP -> GREEN
-            RideState.Kind.LOST -> ORANGE
-            else -> MUTED
-        }
-        Text(
-            ride.text,
-            style = bold(sp, TextAlign.Start).copy(color = ColorProvider(color)),
-            maxLines = 1,
-            modifier = GlanceModifier.padding(bottom = 3.dp),
-        )
+    private fun karooSpeed(): SensorRow = karooRide.speedKmh10
+        ?.let { SensorRow(RowStatus.ACTIVE, null, it) } ?: SensorRow(RowStatus.DISCONNECTED, null, null)
+
+    /** Paired with the Karoo: green while there is speed. */
+    private fun karooTrainerBadge(): Badge = when {
+        karooRide.trainer == null -> Badge.HIDDEN
+        karooRide.speedKmh10 != null -> Badge.GREEN
+        else -> Badge.GREY
     }
 
-    /** Trainer speed: value large, unit small next to it. */
+    /** Speed: value large, unit small next to it. */
     @Composable
-    private fun Speed(state: HomewindRuntime.FieldState) {
-        val speed = Display.speed(state.hw)
+    private fun Speed(speed: SensorRow) {
         if (speed.status == RowStatus.NOT_CONFIGURED) return
         val active = speed.status == RowStatus.ACTIVE
         Row(verticalAlignment = Alignment.Bottom) {

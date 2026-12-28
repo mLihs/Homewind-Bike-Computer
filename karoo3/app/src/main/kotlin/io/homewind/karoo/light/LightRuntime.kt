@@ -99,6 +99,9 @@ object LightRuntime {
     val profile: StateFlow<RiderProfile?> = _profile.asStateFlow()
 
     @Volatile private var karoo: KarooSystemService? = null
+
+    /** The extension's Karoo connection, for [KarooRide]; null while there is none. */
+    internal val service: KarooSystemService? get() = karoo
     @Volatile private var appContext: Context? = null
     private var consumers: List<String> = emptyList()
     private var profileConsumer: String? = null
