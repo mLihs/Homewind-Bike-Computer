@@ -289,10 +289,10 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
     private fun karooSpeed(): SensorRow = karooRide.speedKmh10
         ?.let { SensorRow(RowStatus.ACTIVE, null, it) } ?: SensorRow(RowStatus.DISCONNECTED, null, null)
 
-    /** Paired with the Karoo: green while there is speed. */
+    /** Paired with the Karoo: green while it delivers the speed. */
     private fun karooTrainerBadge(): Badge = when {
         karooRide.trainer == null -> Badge.HIDDEN
-        karooRide.speedKmh10 != null -> Badge.GREEN
+        karooRide.trainerLive -> Badge.GREEN
         else -> Badge.GREY
     }
 

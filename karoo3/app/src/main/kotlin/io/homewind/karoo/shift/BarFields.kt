@@ -125,7 +125,7 @@ abstract class RideControlField(extension: String, typeId: String) : DataTypeImp
         true
     }
 
-    /** Full-cell bar with icon and title on top and the value at the bottom right. */
+    /** Full-cell bar with icon and title on top and the [value] at the bottom right (empty = none). */
     @Composable
     protected fun BarCard(config: ViewConfig, bar: Bitmap, icon: Int, title: String, value: String, valueColor: Color, modifier: GlanceModifier = GlanceModifier) {
         Rounded(BACKGROUND, modifier.fillMaxSize()) {
@@ -141,7 +141,7 @@ abstract class RideControlField(extension: String, typeId: String) : DataTypeImp
                     Spacer(GlanceModifier.defaultWeight())
                     // Low cells: title line and value must both fit.
                     val heightDp = config.viewSize.second / LocalContext.current.resources.displayMetrics.density
-                    Value(value, valueColor, config, max = ((heightDp - 34) / 1.35f).toInt().coerceIn(12, 32))
+                    if (value.isNotEmpty()) Value(value, valueColor, config, max = ((heightDp - 34) / 1.35f).toInt().coerceIn(12, 32))
                 }
             }
         }
@@ -253,7 +253,7 @@ class SteerBarField(extension: String) : RideControlField(extension, TYPE_ID) {
             val a = st.angle.roundToInt()
             return when {
                 !Prefs.steering(context).value -> View(0, "OFF", false, SteerDir.NONE)
-                st.running -> View(a, "${if (a > 0) "+" else ""}$a°", true, st.dir)
+                st.running -> View(a, "", true, st.dir) // the bar says it all, no number
                 ShiftRuntime.state.value.kind != RideState.Kind.APP -> View(0, "No app", false, SteerDir.NONE)
                 else -> View(0, "…", false, SteerDir.NONE)
             }
@@ -274,7 +274,7 @@ class SteerBarField(extension: String) : RideControlField(extension, TYPE_ID) {
     }
 
     @Composable
-    override fun Preview(config: ViewConfig) = Content(config, View(8, "+8°", true, SteerDir.RIGHT))
+    override fun Preview(config: ViewConfig) = Content(config, View(8, "", true, SteerDir.RIGHT))
 
     @Composable
     private fun Content(config: ViewConfig, v: View) {

@@ -20,4 +20,10 @@ class KarooRideTest {
         assertFalse(KarooRide.isTrainer(listOf(DataType.Source.POWER, DataType.Source.CADENCE)))
         assertFalse(KarooRide.isTrainer(listOf(DataType.Source.SPEED)))
     }
+
+    @Test fun speedOfAnotherSensorIsNotTheTrainers() {
+        assertTrue(KarooRide.fromTrainer("abc", "abc"))
+        assertTrue(KarooRide.fromTrainer(null, "abc"))
+        assertFalse(KarooRide.fromTrainer("gps", "abc"))
+    }
 }
