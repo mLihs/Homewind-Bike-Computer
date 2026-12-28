@@ -247,9 +247,11 @@ abstract class GlidingBarField(
                 val frames = if (look.live) {
                     var from = drawnTo
                     if ((shown?.frames?.size ?: 1) <= 1) {
-                        // Nothing moved until now: wait a moment for the first values, then follow.
-                        from = SystemClock.elapsedRealtime()
-                        delay(START_MS)
+                        // Nothing moved until now: wait a moment for the first values, then follow. A
+                        // movement that began during the last drawing has waited long enough.
+                        val now = SystemClock.elapsedRealtime()
+                        from = playback.waitingSince() ?: now
+                        delay((from + START_MS - now).coerceIn(0, START_MS))
                     }
                     playback.record(SystemClock.elapsedRealtime(), latest.get()) // came before the sensor counted as live
                     drawnTo = SystemClock.elapsedRealtime()
@@ -263,7 +265,7 @@ abstract class GlidingBarField(
                     draw { Content(config, next) }
                     // The still picture after a movement goes out twice: if one got lost, the Karoo would
                     // play the last movement again and again.
-                    if (frames.size <= 1 && (shown?.frames?.size ?: 1) > 1) draw { Content(config, next) }
+                    if (frames.size <= 1 && (shown?.frames?.size ?: 1) > 1 && playback.waitingSince() == null) draw { Content(config, next) }
                     shown = next
                 }
                 if (frames.size <= 1 && flash(context) == flashed && look(context) == look) break

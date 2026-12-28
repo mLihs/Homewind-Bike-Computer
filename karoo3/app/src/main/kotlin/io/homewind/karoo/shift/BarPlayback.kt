@@ -35,6 +35,10 @@ class BarPlayback(private val keepPeaks: Boolean) {
         if (events.size > MAX_EVENTS) events.removeAt(0)
     }
 
+    /** When the oldest value not drawn yet came in, null = none. */
+    @Synchronized
+    fun waitingSince(): Long? = events.firstOrNull()?.at
+
     /**
      * Frames for the time from [from] to [now]; the last one is held up to [HOLD_FRAMES], longer than
      * the gap to the next drawing, because the Karoo starts again at the first frame. One single frame

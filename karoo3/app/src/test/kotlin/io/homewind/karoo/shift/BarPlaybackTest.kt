@@ -62,4 +62,13 @@ class BarPlaybackTest {
             assertEquals(last, frames.single().bar)
         }
     }
+
+    @Test fun waitingSinceNamesTheOldestValueNotDrawn() {
+        assertEquals(null, p.waitingSince())
+        p.record(300, 10)
+        p.record(400, 20)
+        assertEquals(300L, p.waitingSince())
+        p.next(300, 500, 200)
+        assertEquals(null, p.waitingSince())
+    }
 }
