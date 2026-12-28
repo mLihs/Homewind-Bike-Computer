@@ -239,7 +239,7 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
         if (mode) modeLine()?.let { Text(it, style = small(TextAlign.End), maxLines = 1, modifier = line) }
         val detail = when {
             !karoo -> companionDetail(state, ride)
-            ride.kind == RideState.Kind.OFF && !config.preview -> offHint ?: "Ride Control"
+            ride.kind == RideState.Kind.OFF && !config.preview -> offHint ?: if (wide) "Ride Control" else "Ride Control off"
             wide -> "Ride Control" // its app stands large on the left
             else -> ride.text
         }
