@@ -140,6 +140,36 @@ object Prefs {
         }
     }
 
+    /** How finely the brake bar and the steering bar follow, in ms; one setting for both. */
+    val BAR_STEPS = listOf(200, 500, 1_000)
+    private const val KEY_BAR_STEP = "bar_step_ms"
+    private var barStepFlow: MutableStateFlow<Int>? = null
+
+    fun barStep(context: Context): StateFlow<Int> = barStepState(context).asStateFlow()
+
+    /** Tap on the brake bar field: 0.2 → 0.5 → 1 → 0.2 s. Returns the new value. */
+    @Synchronized
+    fun nextBarStep(context: Context): Int {
+        val flow = barStepState(context)
+        val next = BAR_STEPS[(BAR_STEPS.indexOf(flow.value) + 1) % BAR_STEPS.size]
+        setBarStep(context, next)
+        return next
+    }
+
+    @Synchronized
+    fun setBarStep(context: Context, ms: Int) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putInt(KEY_BAR_STEP, ms).apply()
+        barStepState(context).value = ms
+    }
+
+    fun barStepLabel(ms: Int): String = if (ms >= 1_000) "${ms / 1_000} s" else "0.${ms / 100} s"
+
+    @Synchronized
+    private fun barStepState(context: Context): MutableStateFlow<Int> =
+        barStepFlow ?: MutableStateFlow(
+            context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getInt(KEY_BAR_STEP, BAR_STEPS[0]).takeIf { it in BAR_STEPS } ?: BAR_STEPS[0],
+        ).also { barStepFlow = it }
+
     // ---- Homewind Light: the Karoo controls the fans itself (no Homewind device) ---------------
 
     private const val KEY_LIGHT = "light_mode"

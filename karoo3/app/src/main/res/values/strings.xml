@@ -43,7 +43,7 @@
     <string name="field_turn">Turn left / right</string>
     <string name="field_turn_description">Two arrows: turn at the next junction in Zwift; in MyWhoosh they steer (it takes no junctions)</string>
     <string name="field_brake_bar">Brake bar</string>
-    <string name="field_brake_bar_description">Brake strength of the Homewind brake sensor as a bar</string>
+    <string name="field_brake_bar_description">Brake strength of the Homewind brake sensor as a bar; tap: follow the lever every 0.2, 0.5 or 1 s</string>
     <string name="field_brake">Homewind brake · number</string>
     <string name="field_brake_description">Brake strength in percent from the Homewind brake sensor; add the sensor in the Karoo\'s Sensors list</string>
     <string name="action_plus">Homewind +</string>

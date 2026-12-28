@@ -49,10 +49,10 @@ The Homewind brake sensor (XIAO ESP32-S3, an OpenBikeControl button device with 
 
 ### Bar and turn fields (1.10.0)
 
-`shift/BarFields.kt`. The Karoo takes one drawing per second from an extension, so the bars move in steps.
+`shift/BarFields.kt`. The Karoo takes one drawing per second from an extension, so a drawing carries the frames in between.
 
-- **Brake bar**: from the left, 0..100 %; a short press between two drawings shows with its highest value. With Zwift the bar is grey below 10 % (Zwift does not brake yet); also grey without an app or in Companion mode.
-- **Steering bar**: from the middle, full at 25° (display only, steering itself is full at 12°), green while it steers. Tap: set straight; second tap within 0.4 s: steering off; tap while off: on; the cell lights up for each (`BarTap`). Fields know no long press.
+- **Brake bar**: from the left, 0..100 %; glides: each drawing carries the values since the last one as 100 ms frames the Karoo plays itself (`BarPlayback`, `ViewFlipper`), so it runs up to a second behind the lever; the app gets the brake at once. Tap: values every 0.2 (default) / 0.5 / 1 s, the highest within a step; the same setting is in the Homewind settings and counts for the steering bar too. With Zwift the bar is grey below 10 % (Zwift does not brake yet); also grey without an app or in Companion mode.
+- **Steering bar**: from the middle, full at 25° (display only, steering itself is full at 12°), green while it steers, glides like the brake bar. Tap: set straight; second tap within 0.4 s: steering off; tap while off: on; the cell lights up for each (`BarTap`). Fields know no long press.
 - **Turn left / right**: Zwift: arrow buttons of a Zwift Ride (`nav`); OpenBikeControl and Companion: as the steer key, MyWhoosh takes no junctions.
 
 ## Steering with the Karoo (1.4.0)
