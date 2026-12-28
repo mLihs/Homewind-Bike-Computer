@@ -31,8 +31,8 @@ import kotlinx.coroutines.withContext
  * steer(dir, strength) on Zwift: the paddle is held at
  * value = [minPaddle] + (100 - minPaddle) x strength (sign by side). Strength changes go out as a
  * new paddle value only when it moves by at least [paddleStep], or at the latest [maxDelayMs]
- * after the last value sent. Untested with Zwift: how Zwift steers with paddle values below 100
- * is unknown ([minPaddle] 30 is a guess).
+ * after the last value sent. Measured: Zwift steers the same with 51 as with 100; values below that
+ * are untested ([minPaddle] 30 is a guess).
  */
 data class ZwiftSteer(val minPaddle: Int = 30, val paddleStep: Int = 5, val maxDelayMs: Long = 200) {
     init {
@@ -94,8 +94,8 @@ class PaddleShaper(private val cfg: ZwiftSteer) {
  * - steer(dir, strength): the paddle held at a smaller value ([ZwiftSteer]); same ownership with
  *   turn() as steer(dir).
  * - turn(): one press of the turn key: the paddle held for holdMs, owned by the tap (see turn()).
- * - setBrake(): both paddles held inward. Zwift knows on and off only: on from [BRAKE_ON_PERCENT],
- *   off below [BRAKE_OFF_PERCENT]. The brake has priority: it ends a held steer and a turn; the bar's
+ * - setBrake(): both paddles held inward at the strength in percent (left +, right -). Whether Zwift
+ *   brakes softer at smaller values is not measured (steering does not: 51 steers like 100). The brake has priority: it ends a held steer and a turn; the bar's
  *   direction is remembered and held again after the brake. turn() is refused meanwhile. Applied
  *   again when Zwift reconnects. Not yet measured with Zwift: holds longer than 300 ms.
  * - nav(): the Ride's arrow buttons (measured: act once on the press).
@@ -128,7 +128,8 @@ class ZwiftTarget(
     // Bumped by start and stop: a steer / turn that waited on the transport while a whole stop()
     // ran sees it changed and leaves the state alone (stop already released and reset it).
     private val epoch = java.util.concurrent.atomic.AtomicInteger()
-    @Volatile private var brakeOn = false          // the held brake; written under steerLock (and by beforeStop)
+    @Volatile private var brakeValue = 0           // the held brake, percent; written under steerLock (and by beforeStop)
+    private val brakeOn: Boolean get() = brakeValue > 0
     private val shaper = PaddleShaper(steering)    // paddle magnitudes of [wanted]; under steerLock
     private var flushPending = false               // a delayed magnitude update is scheduled; under steerLock
     @Volatile private var runScope: CoroutineScope? = null
@@ -162,10 +163,10 @@ class ZwiftTarget(
                 steerLock.withLock {
                     val w = wanted
                     if (brakeOn) {
-                        onTransport { if (brakeOn && controller.ready && !controller.heldBrake) controller.holdBrake(true) }
+                        onTransport { if (brakeOn && controller.ready && controller.heldBrake != brakeValue) controller.holdBrake(brakeValue) }
                     } else if (releaseOpen) {
                         // The transport did not take setBrake(0) in time; steering follows in the next round.
-                        if (onTransport { if (!brakeOn) controller.holdBrake(false) else false } != null) releaseOpen = false
+                        if (onTransport { if (!brakeOn) controller.holdBrake(0) else false } != null) releaseOpen = false
                     } else if (w != SteerDir.NONE) {
                         // wanted is checked again on the transport thread: a stop() in between wins.
                         val m = shaper.wantedMag
@@ -183,7 +184,7 @@ class ZwiftTarget(
         epoch.incrementAndGet()
         turnToken.set(null)
         wanted = SteerDir.NONE
-        brakeOn = false
+        brakeValue = 0
         shaper.reset()
         flushPending = false
         tapOwns = false
@@ -196,7 +197,7 @@ class ZwiftTarget(
         // thread ahead of its stop task, whose last pass sends it. A re-apply queued later checks
         // wanted again and does nothing.
         wanted = SteerDir.NONE
-        brakeOn = false
+        brakeValue = 0
         transport.post { controller.releaseAll() }
     }
 
@@ -381,7 +382,7 @@ class ZwiftTarget(
     /** stop() raced a steer: drop the state; release on the transport if it still takes work. */
     private fun droppedByStop(): RideResult {
         wanted = SteerDir.NONE
-        brakeOn = false
+        brakeValue = 0
         tapOwns = false
         transport.post { controller.releaseAll() }
         return RideResult.OFF
@@ -389,26 +390,27 @@ class ZwiftTarget(
 
     override suspend fun setBrake(percent: Int): RideResult = steerLock.withLock {
         val ep = epoch.get()
-        val on = percent >= if (brakeOn) BRAKE_OFF_PERCENT else BRAKE_ON_PERCENT
+        val value = percent.coerceIn(0, 100)
+        val on = value > 0
         when (val pre = precheck()) {
-            RideResult.OFF -> { brakeOn = false; return@withLock pre }
-            RideResult.NO_APP -> { if (brakeOn && !on) releaseOpen = true; brakeOn = on; return@withLock pre }   // applied when Zwift is ready
+            RideResult.OFF -> { brakeValue = 0; return@withLock pre }
+            RideResult.NO_APP -> { if (brakeOn && !on) releaseOpen = true; brakeValue = value; return@withLock pre }   // applied when Zwift is ready
             else -> Unit
         }
-        if (on == brakeOn) return@withLock RideResult.SENT
+        if (value == brakeValue) return@withLock RideResult.SENT
         if (on && tapOwns) {   // a running turn ends here and lets nothing go later
             tapOwns = false
             turnToken.set(null)
             wanted = SteerDir.NONE
         }
-        brakeOn = on
+        brakeValue = value
         releaseOpen = !on   // stays set when the call gets no answer or is cancelled
         val ok = onTransport {
-            if (brakeOn == on && epoch.get() == ep && !stoppingNow) controller.holdBrake(on) else false
+            if (brakeValue == value && epoch.get() == ep && !stoppingNow) controller.holdBrake(value) else false
         }
         if (ok != null) releaseOpen = false
         if (stoppingNow) return@withLock droppedByStop()
-        if (epoch.get() != ep) { brakeOn = false; return@withLock RideResult.OFF }   // a whole stop() ran meanwhile
+        if (epoch.get() != ep) { brakeValue = 0; return@withLock RideResult.OFF }   // a whole stop() ran meanwhile
         if (ok != true) return@withLock RideResult.FAILED
         if (!on) steerAgainLocked(ep)
         RideResult.SENT
@@ -435,7 +437,7 @@ class ZwiftTarget(
             turnToken.set(null)   // the turn's paddle is let go here; a new turn may start at once (as C++)
             wanted = SteerDir.NONE
             if (brakeOn) releaseOpen = true
-            brakeOn = false
+            brakeValue = 0
             if (onTransport { controller.releaseAll() } != null) releaseOpen = false
         }
     }
@@ -482,9 +484,6 @@ class ZwiftTarget(
         private const val SETTLE_POLL_MS = 5L
         const val SETTLE_TIMEOUT_MS = 2_000L
         const val REAPPLY_POLL_MS = 100L
-        /** setBrake(): on from here, off below [BRAKE_OFF_PERCENT] (proposal of the brake sensor concept). */
-        const val BRAKE_ON_PERCENT = 10
-        const val BRAKE_OFF_PERCENT = 6
         private const val BRAKE_END_TRIES = 20
     }
 }
