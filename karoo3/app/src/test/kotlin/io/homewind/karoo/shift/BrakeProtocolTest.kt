@@ -59,6 +59,26 @@ class BrakeProtocolTest {
         assertEquals(BrakeWatch.Step.ASK, w.step(3_000, braking = true))
     }
 
+    @Test fun calibrationMessages() {
+        assertEquals(BrakeCalibration(BrakeCalibration.State.RUNNING, 8_000, 96, 5), BrakeCalibration.parse(b(1, 1, 80, 96), 5))
+        assertEquals(255, BrakeCalibration.parse(b(1, 2, 0, 0xFF), 5)?.level)
+        assertEquals(BrakeCalibration.State.NOT_STORED, BrakeCalibration.parse(b(1, 6, 0, 0), 5)?.state)
+        assertNull(BrakeCalibration.parse(b(1, 0, 0, 0), 5))
+        assertNull(BrakeCalibration.parse(b(1, 7, 0, 0), 5))
+        assertNull(BrakeCalibration.parse(b(2, 1, 0, 0), 5))
+        assertNull(BrakeCalibration.parse(b(1, 1, 0), 5))
+    }
+
+    @Test fun calibrationIsShownForAWhile() {
+        val done = BrakeCalibration(BrakeCalibration.State.DONE, at = 0)
+        assertEquals(done, done.shown(9_999))
+        assertNull(done.shown(10_000))
+        val running = BrakeCalibration(BrakeCalibration.State.RUNNING, 5_000, at = 0)
+        assertEquals(running, running.shown(2_999))
+        assertEquals(BrakeCalibration.State.NO_ANSWER, running.shown(3_000)?.state)
+        assertNull(running.shown(13_000))
+    }
+
     @Test fun uidInTheSensorList() {
         val a = "AA:BB:CC:DD:EE:0F"
         assertEquals(a, BrakeProtocol.address(BrakeProtocol.uid(a)))

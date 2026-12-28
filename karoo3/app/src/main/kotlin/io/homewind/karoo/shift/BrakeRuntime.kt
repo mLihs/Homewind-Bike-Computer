@@ -30,6 +30,13 @@ object BrakeRuntime {
     /** Address of the sensor connected now, null = none. */
     val connectedTo: String? get() = link?.connectedTo
     val percent: StateFlow<Int> get() = link?.percent ?: none
+    /** The connected sensor can be calibrated from here (sensor software 1.1.0 and later). */
+    val canCalibrate: Boolean get() = link?.canCalibrate == true
+    val calibration: BrakeCalibration? get() = link?.calibration?.value
+
+    fun calibrate() {
+        link?.calibrate()
+    }
 
     /** Who needs Bluetooth (the link, a search in the Karoo's sensor list); guarded by lock. */
     private val holders = mutableSetOf<String>()

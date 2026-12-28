@@ -62,6 +62,20 @@ class BrakeLink(
     /** Brake strength 0..100; 0 whenever no sensor is connected. */
     val percent: StateFlow<Int> = _percent.asStateFlow()
 
+    private val _calibration = MutableStateFlow<BrakeCalibration?>(null)
+
+    /** Running calibration or its result; null = none since the connection began. */
+    val calibration: StateFlow<BrakeCalibration?> = _calibration.asStateFlow()
+
+    /** Events of the connection that can calibrate now, null = none (not connected, or older sensor software). */
+    @Volatile private var calEvents: Channel<Event>? = null
+    val canCalibrate: Boolean get() = calEvents != null
+
+    /** Calibrates 100 %: the sensor takes the strongest pull of the next seconds ([calibration]). */
+    fun calibrate() {
+        calEvents?.trySend(Event.Calibrate)
+    }
+
     private var anySensor = false
     private var lastConnected: String? = null
     private var brakeSince = 0L
@@ -211,6 +225,9 @@ class BrakeLink(
         data class Subscribed(val ok: Boolean) : Event()
         class Read(val uuid: UUID, val value: ByteArray?) : Event()
         class Notified(val value: ByteArray) : Event()
+        class CalNotified(val value: ByteArray) : Event()
+        data class Written(val ok: Boolean) : Event()
+        data object Calibrate : Event()
     }
 
     /** One connection from connect to close. Events arrive on Bluetooth threads and are handled here in order. */
@@ -244,21 +261,33 @@ class BrakeLink(
                 @Suppress("DEPRECATION")
                 val value = characteristic.value?.copyOf() ?: return
                 if (characteristic.uuid == BrakeProtocol.BUTTONS) events.trySend(Event.Notified(value))
+                if (characteristic.uuid == BrakeProtocol.CALIBRATION) events.trySend(Event.CalNotified(value))
+            }
+
+            override fun onCharacteristicWrite(gatt: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+                events.trySend(Event.Written(status == BluetoothGatt.GATT_SUCCESS))
             }
         }
         val gatt = device.connectGatt(ctx, false, callback, BluetoothDevice.TRANSPORT_LE) ?: return false
         try {
-            val buttons = prepare(gatt, device, events) ?: return false
+            val (buttons, cal) = prepare(gatt, device, events) ?: return false
+            if (down.get()) return false
+            if (cal != null) calEvents = events
             connectedTo = device.address
             lastConnected = device.address
             setStatus(Status.CONNECTED)
-            follow(gatt, buttons, events) { down.get() || !adapter.isEnabled }
+            follow(gatt, buttons, cal, events) { down.get() || !adapter.isEnabled }
             return true
         } finally {
             // Before anything else: the brake never outlives the connection.
             val wasBraking = _percent.value > 0
             _percent.value = 0
             connectedTo = null
+            calEvents = null
+            // Lost while calibrating: say so once the sensor is back.
+            if (_calibration.value?.state == BrakeCalibration.State.RUNNING) {
+                _calibration.value = BrakeCalibration(BrakeCalibration.State.NO_ANSWER, at = now())
+            }
             if (wasBraking) logBrakeEnd("connection ended")
             runCatching { gatt.disconnect() }
             runCatching { gatt.close() }
@@ -273,13 +302,17 @@ class BrakeLink(
             val e = events.receive()
             if (e is Event.Link && !e.up) break
             if (e is Event.Notified) take(e.value)
+            if (e is Event.CalNotified) takeCalibration(e.value)
             if (e is T) result = e
         }
         result
     }
 
+    /** What a ready connection works with; [cal] = null: the sensor software knows no calibration. */
+    private data class Ready(val buttons: BluetoothGattCharacteristic, val cal: BluetoothGattCharacteristic?)
+
     /** Connects, checks that it is the brake sensor and subscribes; null when it did not work. */
-    private suspend fun prepare(gatt: BluetoothGatt, device: BluetoothDevice, events: Channel<Event>): BluetoothGattCharacteristic? {
+    private suspend fun prepare(gatt: BluetoothGatt, device: BluetoothDevice, events: Channel<Event>): Ready? {
         await<Event.Link>(events, CONNECT_MS) ?: return null
         setStatus(Status.CONNECTING)
         if (!gatt.discoverServices() || await<Event.Services>(events, STEP_MS)?.ok != true) return failed("no services")
@@ -290,17 +323,26 @@ class BrakeLink(
         val read = await<Event.Read>(events, STEP_MS) ?: return failed("no model")
         if (read.value == null) return failed("no model")
         if (!BrakeProtocol.isBrakeSensor(read.value)) return other(device)
-        val config = buttons.getDescriptor(BrakeProtocol.NOTIFY_CONFIG) ?: return failed("no notifications")
-        gatt.setCharacteristicNotification(buttons, true)
-        @Suppress("DEPRECATION")
-        config.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-        @Suppress("DEPRECATION")
-        if (!gatt.writeDescriptor(config) || await<Event.Subscribed>(events, STEP_MS)?.ok != true) return failed("subscribing failed")
+        // The calibration first: brake values come only when nothing is left to wait for.
+        var cal = gatt.getService(BrakeProtocol.CAL_SERVICE)?.getCharacteristic(BrakeProtocol.CALIBRATION)
+        if (cal != null && !(subscribe(gatt, cal, events) ?: return failed("no answer"))) cal = null
+        if (cal == null) log("brake sensor: no calibration over Bluetooth")
+        if (subscribe(gatt, buttons, events) != true) return failed("subscribing failed")
         Prefs.setBrakeSensor(ctx, device.address)
-        return buttons
+        return Ready(buttons, cal)
     }
 
-    private fun failed(why: String): BluetoothGattCharacteristic? {
+    /** False: refused; null: no answer or the link ended. */
+    @Suppress("DEPRECATION")
+    private suspend fun subscribe(gatt: BluetoothGatt, c: BluetoothGattCharacteristic, events: Channel<Event>): Boolean? {
+        val config = c.getDescriptor(BrakeProtocol.NOTIFY_CONFIG) ?: return false
+        gatt.setCharacteristicNotification(c, true)
+        config.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        if (!gatt.writeDescriptor(config)) return false
+        return await<Event.Subscribed>(events, STEP_MS)?.ok
+    }
+
+    private fun failed(why: String): Ready? {
         log("brake sensor: $why")
         return null
     }
@@ -309,7 +351,7 @@ class BrakeLink(
      * Services missing: a stale list or a link just dropping, so the known sensor stays saved. An
      * unknown device is skipped after a few tries.
      */
-    private fun incomplete(device: BluetoothDevice): BluetoothGattCharacteristic? {
+    private fun incomplete(device: BluetoothDevice): Ready? {
         if (Prefs.brakeSensor(ctx) != device.address) {
             val n = (incomplete[device.address] ?: 0) + 1
             incomplete[device.address] = n
@@ -319,7 +361,7 @@ class BrakeLink(
     }
 
     /** Another controller with the same service: not asked again in this search. */
-    private fun other(device: BluetoothDevice): BluetoothGattCharacteristic? {
+    private fun other(device: BluetoothDevice): Ready? {
         others += device.address
         if (Prefs.brakeSensor(ctx) == device.address) Prefs.setBrakeSensor(ctx, null)
         return failed("another OpenBikeControl device, skipped")
@@ -327,9 +369,10 @@ class BrakeLink(
 
     /** Takes the values until the link ends or the sensor stays silent while braking ([BrakeWatch]). */
     @Suppress("DEPRECATION")
-    private suspend fun follow(gatt: BluetoothGatt, buttons: BluetoothGattCharacteristic, events: Channel<Event>, gone: () -> Boolean) {
+    private suspend fun follow(gatt: BluetoothGatt, buttons: BluetoothGattCharacteristic, cal: BluetoothGattCharacteristic?, events: Channel<Event>, gone: () -> Boolean) {
         val watch = BrakeWatch()
         watch.heard(now())
+        var calibrate = false
         while (true) {
             val braking = _percent.value > 0
             when (val e = withTimeoutOrNull(watch.waitMs(now(), braking)) { events.receive() }) {
@@ -345,11 +388,27 @@ class BrakeLink(
                     watch.answered(now())
                     e.value?.let { take(it) }
                 }
+                is Event.CalNotified -> takeCalibration(e.value)
+                is Event.Calibrate -> calibrate = true
                 else -> Unit
             }
             if (gone()) {
                 log("brake sensor: connection gone")
                 return
+            }
+            // Released: a read refused earlier may still count as asked, do not wait for it.
+            if (calibrate && cal != null && (!watch.asking || _percent.value == 0)) {
+                calibrate = false
+                cal.value = BrakeProtocol.CAL_START
+                cal.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                log("brake sensor: calibrate")
+                val sent = if (gatt.writeCharacteristic(cal)) await<Event.Written>(events, WRITE_MS) else Event.Written(false)
+                if (sent == null) {
+                    log("brake sensor: no answer to the calibration")
+                    return
+                }
+                watch.heard(now())
+                if (!sent.ok) _calibration.value = BrakeCalibration(BrakeCalibration.State.NO_ANSWER, at = now())
             }
             when (watch.step(now(), _percent.value > 0)) {
                 BrakeWatch.Step.WAIT -> Unit
@@ -364,6 +423,12 @@ class BrakeLink(
                 }
             }
         }
+    }
+
+    private fun takeCalibration(message: ByteArray) {
+        val c = BrakeCalibration.parse(message, now()) ?: return
+        if (c.state != _calibration.value?.state) log("brake sensor: calibration ${c.state.name.lowercase()} (${c.level} % of before)")
+        _calibration.value = c
     }
 
     private fun take(message: ByteArray) {
@@ -405,6 +470,7 @@ class BrakeLink(
 
         private const val CONNECT_MS = 10_000L
         private const val STEP_MS = 5_000L
+        private const val WRITE_MS = 1_500L
         private const val SCAN_MS = 12_000L
         private const val SCAN_EVERY_MS = 8_000L
         private const val PAUSE_MS = 1_000L

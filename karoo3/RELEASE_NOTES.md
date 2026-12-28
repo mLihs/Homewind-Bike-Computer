@@ -9,6 +9,7 @@ shown on the Karoo). Keep each section short; lines start with "- ".
 - Brake sensor (beta, Homewind Karoo mode): brake in the ride app with the Homewind brake sensor over Bluetooth. Turn it on in the Homewind settings under Virtual Ride Control. Android asks once for "Nearby devices". You can also add the sensor in the Karoo's own Sensors list; the field "Brake" shows its value.
 - New field "Turn left / right" with two arrows for junctions in Zwift.
 - "Homewind apps" field: nothing is cut off any more in a full-width row; it names the connected app and works in Homewind Karoo mode too.
+- "Calibrate" in the settings: pull the brake once as hard as 100 % should be (needs brake sensor software 1.1.0).
 - "Forget sensor" in the settings to change to another brake sensor.
 - Zwift brakes on and off; other apps get the brake strength if they support an OpenBikeControl brake (MyWhoosh does not yet). If the sensor is lost, the brake is released.
 

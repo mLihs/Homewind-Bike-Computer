@@ -30,6 +30,7 @@ import io.homewind.karoo.light.LightRuntime
 import io.homewind.karoo.light.setup.FanStore
 import io.homewind.karoo.net.HomewindHttp
 import io.homewind.karoo.net.WifiWatcher
+import io.homewind.karoo.shift.BrakeCalibration
 import io.homewind.karoo.shift.BrakeLink
 import io.homewind.karoo.shift.BrakeRuntime
 import io.homewind.karoo.shift.CompanionProtocol
@@ -69,6 +70,7 @@ class SettingsActivity : Activity() {
     private lateinit var brakeHint: TextView
     private lateinit var brakeButton: TextView
     private lateinit var brakeForget: TextView
+    private lateinit var brakeCalibrate: TextView
     private var fromButton = false
     private var rationaleBefore = false
     private lateinit var demoBanner: TextView
@@ -181,6 +183,7 @@ class SettingsActivity : Activity() {
                     askNearby()
                 }
             }
+            brakeCalibrate = kit.button("Calibrate") { BrakeRuntime.calibrate() }
             brakeForget = kit.button("Forget sensor") {
                 BrakeRuntime.forget(this@SettingsActivity)
                 showBrakeStatus()
@@ -189,6 +192,7 @@ class SettingsActivity : Activity() {
                 addView(brakeStatus, kit.badgeBlock(0))
                 addView(brakeHint, kit.block(4))
                 addView(brakeButton, kit.block(10))
+                addView(brakeCalibrate, kit.block(10))
                 addView(brakeForget, kit.block(8))
             }
             addView(brakeBody)
@@ -566,7 +570,9 @@ class SettingsActivity : Activity() {
         brakeBody.visibility = if (on) View.VISIBLE else View.GONE
         if (!on) return
         val pct = BrakeRuntime.percent.value
-        val (label, color, hint) = when (BrakeRuntime.status.value) {
+        val status = BrakeRuntime.status.value
+        val cal = if (status == BrakeLink.Status.CONNECTED) BrakeRuntime.calibration?.shown(SystemClock.elapsedRealtime()) else null
+        val (label, color, hint) = if (cal != null) calibrationText(cal) else when (status) {
             BrakeLink.Status.OFF -> Triple("Off", ViewKit.BADGE_GREY, "Runs with Virtual Ride Control.")
             BrakeLink.Status.NO_BLUETOOTH -> Triple("No Bluetooth", ORANGE, "")
             BrakeLink.Status.BLUETOOTH_OFF -> Triple("Bluetooth is off", ORANGE, "Turn Bluetooth on in the Karoo settings.")
@@ -583,9 +589,21 @@ class SettingsActivity : Activity() {
         brakeHint.visibility = if (hint.isEmpty()) View.GONE else View.VISIBLE
         brakeForget.visibility = if (Prefs.brakeSensor(this) != null) View.VISIBLE else View.GONE
         // Only where a search helps, or the permission is missing.
-        val searching = BrakeRuntime.status.value == BrakeLink.Status.SEARCHING || BrakeRuntime.status.value == BrakeLink.Status.NEEDS_PERMISSION
+        val searching = status == BrakeLink.Status.SEARCHING || status == BrakeLink.Status.NEEDS_PERMISSION
+        brakeCalibrate.visibility =
+            if (status == BrakeLink.Status.CONNECTED && BrakeRuntime.canCalibrate && cal?.state != BrakeCalibration.State.RUNNING) View.VISIBLE else View.GONE
         brakeButton.visibility = if (searching) View.VISIBLE else View.GONE
         brakeButton.text = if (nearbyGranted()) "Search again" else "Allow"
+    }
+
+    private fun calibrationText(c: BrakeCalibration): Triple<String, Int, String> = when (c.state) {
+        BrakeCalibration.State.RUNNING -> Triple("Pull the brake · ${(c.leftMs + 999) / 1_000} s", ORANGE, "As hard as 100 % should be. Strongest pull: ${if (c.level > 250) "over 250" else "${c.level}"} % of before.")
+        BrakeCalibration.State.DONE -> Triple("Calibrated", GREEN, "Your pull is 100 % now.")
+        BrakeCalibration.State.DONE_HIGH -> Triple("Calibrated", GREEN, "Your pull is 100 % now. It is close to the sensor's limit.")
+        BrakeCalibration.State.TOO_WEAK -> Triple("Not calibrated", ORANGE, "The pull was too weak. The old value stays.")
+        BrakeCalibration.State.NO_ZERO -> Triple("Not calibrated", ORANGE, "Let go of the brake, then calibrate again.")
+        BrakeCalibration.State.NOT_STORED -> Triple("Calibrated until power off", ORANGE, "The sensor could not store the value.")
+        BrakeCalibration.State.NO_ANSWER -> Triple("Not calibrated", ORANGE, "The sensor did not answer. Try again.")
     }
 
     private fun nearbyGranted() =
