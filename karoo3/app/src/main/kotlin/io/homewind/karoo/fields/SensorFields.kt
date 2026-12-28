@@ -16,6 +16,7 @@ import io.homewind.karoo.ui.Taps
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.ColumnScope
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
@@ -36,6 +37,7 @@ import io.homewind.karoo.core.Display
 import io.homewind.karoo.core.HomewindState
 import io.homewind.karoo.core.RowStatus
 import io.homewind.karoo.core.SensorRow
+import io.homewind.karoo.ui.BACKGROUND
 import io.homewind.karoo.ui.BadgeChip
 import io.homewind.karoo.ui.CADENCE_ON
 import io.homewind.karoo.ui.Card
@@ -45,10 +47,12 @@ import io.homewind.karoo.ui.Icon
 import io.homewind.karoo.ui.MUTED
 import io.homewind.karoo.ui.Message
 import io.homewind.karoo.ui.POWER_ON
+import io.homewind.karoo.ui.Rounded
 import io.homewind.karoo.ui.SPEED_ON
 import io.homewind.karoo.ui.Value
 import io.homewind.karoo.ui.Waiting
 import io.homewind.karoo.ui.bold
+import io.homewind.karoo.ui.fitSp
 import io.homewind.karoo.ui.modeLine
 import io.homewind.karoo.ui.small
 
@@ -145,10 +149,18 @@ private fun sensorValue(kind: Kind, r: SensorRow, hw: HomewindState): String = w
     }
 }
 
-/** "Homewind apps": APPS card with the badges APP and Trainer (Touch colours); tap opens the QR code. */
 /** From this width the Apps field counts as wide (full-width cell on the Karoo 3). */
 private const val WIDE_DP = 240
 
+/** Below this height a narrow cell has no room for the mode line. */
+private const val MODE_LINE_DP = 92
+
+/**
+ * "Homewind apps": Homewind.io next to the icon, mode, apps and trainer on the right, the badges APP
+ * and Trainer at the bottom (Touch colours); tap opens the QR code. Wide cell: trainer speed on the
+ * left. The wide layout has two layers, left and right, so that the lines on the right take no height
+ * from the speed: both fit into the 73 dp of a row on the Karoo 3.
+ */
 class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-apps") {
     override val deviceOnly = true // apps and trainer exist with a Homewind device only
 
@@ -157,48 +169,84 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
 
     @Composable
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {
-        val app = Display.appBadge(state.hw)
-        val trainer = Display.trainerBadge(state.hw)
-        // Bottom padding 0: the line box of the 36 sp value already leaves about 8 dp under the digits,
-        // so the visible gap at the bottom matches left and right.
-        Card(R.drawable.ic_fan, GREEN, Display.BRAND, modifier = GlanceModifier.tap(actionStartActivity<QrActivity>()), bottom = 0.dp, config = config, subtitle = modeLine()) {
-            val detail = buildList {
-                state.hw.apps?.let { add(if (it == 1) "1 app" else "$it apps") }
-                state.hw.trainer?.takeIf { it.mirror }?.name?.ifBlank { null }?.let { add(it) }
-            }.joinToString(" · ")
-            Text(detail, style = small(TextAlign.End), maxLines = 1, modifier = GlanceModifier.fillMaxWidth())
-            Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                // Wide field only: trainer speed on the left, next to the badges.
-                val widthDp = config.viewSize.first / LocalContext.current.resources.displayMetrics.density
-                val speed = Display.speed(state.hw)
-                if (widthDp >= WIDE_DP && speed.status != RowStatus.NOT_CONFIGURED) {
-                    val active = speed.status == RowStatus.ACTIVE
-                    // Value large, unit small next to it.
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            if (active) Kind.SPEED.valueText(speed.value) else "–",
-                            style = bold(if (active) 36 else 16, TextAlign.Start)
-                                .copy(color = ColorProvider(if (active) Kind.SPEED.color else MUTED)),
-                            maxLines = 1,
-                        )
-                        if (active) Text(
-                            " km/h",
-                            style = bold(16, TextAlign.Start).copy(color = ColorProvider(Kind.SPEED.color)),
-                            maxLines = 1,
-                            modifier = GlanceModifier.padding(bottom = 5.dp),
-                        )
-                    }
+        val density = LocalContext.current.resources.displayMetrics.density
+        val wide = config.viewSize.first / density >= WIDE_DP
+        val roomForMode = wide || config.viewSize.second / density >= MODE_LINE_DP
+        Rounded(BACKGROUND, GlanceModifier.fillMaxSize().tap(actionStartActivity<QrActivity>())) {
+            if (wide) {
+                Layer {
+                    Brand(config, density)
+                    Spacer(GlanceModifier.defaultWeight())
+                    // No bottom padding: the line box of the 36 sp value already leaves about 8 dp.
+                    Speed(state)
                 }
-                Spacer(GlanceModifier.defaultWeight())
-                // Card bottom padding is 0 here: the badges keep 8 dp to the bottom, as to the right.
-                Row(modifier = GlanceModifier.padding(bottom = 8.dp)) {
-                    BadgeChip("APP", app)
-                    if (trainer != Badge.HIDDEN) {
-                        Spacer(GlanceModifier.width(6.dp))
-                        BadgeChip("Trainer", trainer)
-                    }
+                Layer { Details(state, roomForMode) }
+            } else {
+                Layer {
+                    Brand(config, density)
+                    Details(state, roomForMode)
                 }
             }
+        }
+    }
+
+    @Composable
+    private fun Layer(content: @Composable ColumnScope.() -> Unit) {
+        Column(modifier = GlanceModifier.fillMaxSize().padding(start = 8.dp, end = 8.dp, top = 4.dp), content = content)
+    }
+
+    @Composable
+    private fun Brand(config: ViewConfig, density: Float) {
+        val text = Display.BRAND.uppercase()
+        val sp = fitSp(LocalContext.current, text, config.viewSize.first - (16 + 18 + 6) * density, 15)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(R.drawable.ic_fan, GREEN)
+            Spacer(GlanceModifier.width(6.dp))
+            Text(text, style = bold(sp, TextAlign.Start), maxLines = 1)
+        }
+    }
+
+    /** Right side: mode, apps and trainer name; the badges at the bottom, 8 dp from the edge as on the right. */
+    @Composable
+    private fun ColumnScope.Details(state: HomewindRuntime.FieldState, mode: Boolean) {
+        val line = GlanceModifier.fillMaxWidth()
+        if (mode) modeLine()?.let { Text(it, style = small(TextAlign.End), maxLines = 1, modifier = line) }
+        val detail = buildList {
+            state.hw.apps?.let { add(if (it == 1) "1 app" else "$it apps") }
+            state.hw.trainer?.takeIf { it.mirror }?.name?.ifBlank { null }?.let { add(it) }
+        }.joinToString(" · ")
+        Text(detail, style = small(TextAlign.End), maxLines = 1, modifier = line)
+        Spacer(GlanceModifier.defaultWeight())
+        Row(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 8.dp)) {
+            Spacer(GlanceModifier.defaultWeight())
+            BadgeChip("APP", Display.appBadge(state.hw))
+            val trainer = Display.trainerBadge(state.hw)
+            if (trainer != Badge.HIDDEN) {
+                Spacer(GlanceModifier.width(6.dp))
+                BadgeChip("Trainer", trainer)
+            }
+        }
+    }
+
+    /** Trainer speed: value large, unit small next to it. */
+    @Composable
+    private fun Speed(state: HomewindRuntime.FieldState) {
+        val speed = Display.speed(state.hw)
+        if (speed.status == RowStatus.NOT_CONFIGURED) return
+        val active = speed.status == RowStatus.ACTIVE
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                if (active) Kind.SPEED.valueText(speed.value) else "–",
+                style = bold(if (active) 36 else 16, TextAlign.Start)
+                    .copy(color = ColorProvider(if (active) Kind.SPEED.color else MUTED)),
+                maxLines = 1,
+            )
+            if (active) Text(
+                " km/h",
+                style = bold(16, TextAlign.Start).copy(color = ColorProvider(Kind.SPEED.color)),
+                maxLines = 1,
+                modifier = GlanceModifier.padding(bottom = 5.dp),
+            )
         }
     }
 }

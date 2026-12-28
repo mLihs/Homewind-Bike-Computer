@@ -57,8 +57,6 @@ internal fun Card(
     modifier: GlanceModifier = GlanceModifier,
     bottom: Dp = 4.dp,
     config: ViewConfig? = null,
-    /** A regular (not bold) line right under the title, e.g. the mode in use. */
-    subtitle: String? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -74,9 +72,6 @@ internal fun Card(
                 Icon(icon, iconColor)
                 Spacer(GlanceModifier.defaultWeight())
                 Text(titleText, style = bold(titleSp, TextAlign.End).copy(color = ColorProvider(titleColor)), maxLines = 1)
-            }
-            if (subtitle != null) {
-                Text(subtitle, style = small(TextAlign.End), maxLines = 1, modifier = GlanceModifier.fillMaxWidth())
             }
             Spacer(GlanceModifier.defaultWeight())
             content()
