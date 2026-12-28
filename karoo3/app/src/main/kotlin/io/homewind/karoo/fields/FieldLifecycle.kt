@@ -101,7 +101,7 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
     protected open val contentInLight: Boolean = false
 
     /** State outside [HomewindRuntime] this field shows; it is redrawn when a new value arrives. */
-    protected open fun extra(): Flow<Any> = flowOf(Unit)
+    protected open fun extra(context: Context): Flow<Any> = flowOf(Unit)
 
     /** True for fields that draw their content in every link state (switches and openers, not values). */
     protected open val alwaysContent: Boolean = false
@@ -124,7 +124,7 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
                     delay(MIN_RENDER_MS + 100)
                 }
             } else {
-                combine(HomewindRuntime.field, extra()) { state, extra -> state to extra }
+                combine(HomewindRuntime.field, extra(context)) { state, extra -> state to extra }
                     .distinctUntilChangedBy { (state, extra) -> renderKey(state) to extra }
                     .conflate()
                     .collect { (state, _) ->

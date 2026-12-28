@@ -1,5 +1,6 @@
 package io.homewind.karoo.fields
 
+import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -48,6 +49,7 @@ import io.homewind.karoo.ui.HR_ON
 import io.homewind.karoo.ui.Icon
 import io.homewind.karoo.ui.MUTED
 import io.homewind.karoo.ui.Message
+import io.homewind.karoo.ui.ORANGE
 import io.homewind.karoo.ui.POWER_ON
 import io.homewind.karoo.ui.Rounded
 import io.homewind.karoo.ui.SPEED_ON
@@ -60,6 +62,7 @@ import io.homewind.karoo.ui.small
 import io.homewind.karoo.shift.ShiftRuntime
 import io.homewind.ridecontrol.core.RideState
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 
 internal enum class Kind(val icon: Int, val color: Color, val title: String, val unit: String) {
     HR(R.drawable.ic_heart, HR_ON, "HR", ""),
@@ -174,7 +177,14 @@ private const val MODE_LINE_DP = 92
 class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-apps") {
     override val contentInLight = true
 
-    override fun extra(): Flow<Any> = ShiftRuntime.state
+    /** Why ride control is off ("Starts with the ride"); the same for every view of this field. */
+    @Volatile private var offHint: String? = null
+
+    override fun extra(context: Context): Flow<Any> =
+        combine(ShiftRuntime.state, ShiftRuntime.offHints(context)) { ride, hint ->
+            offHint = hint
+            ride to hint
+        }
 
     override fun renderKey(state: HomewindRuntime.FieldState): Any =
         listOf(state.link, state.error, state.light, state.hw.apps, state.hw.trainer, Display.appBadge(state.hw), Display.trainerBadge(state.hw), Display.speed(state.hw))
@@ -185,7 +195,7 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
         val density = context.resources.displayMetrics.density
         val wide = config.viewSize.first / density >= WIDE_DP
         val roomForMode = wide || config.viewSize.second / density >= MODE_LINE_DP
-        val karoo = if (config.preview) Prefs.lightMode(context).value else state.light
+        val karoo = if (config.preview) Prefs.lightMode(context).value && !Prefs.demoMode(context).value else state.light
         val ride = if (config.preview) RideState(RideState.Kind.APP, "Zwift") else ShiftRuntime.state.value
         val open = if (karoo) actionStartActivity<SettingsActivity>() else actionStartActivity<QrActivity>()
         Rounded(BACKGROUND, GlanceModifier.fillMaxSize().tap(open)) {
@@ -196,11 +206,11 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
                     // No bottom padding: the line box of a large value already leaves about 8 dp.
                     if (karoo) RideApp(config, density, ride) else Speed(state)
                 }
-                Layer { Details(state, ride, karoo, roomForMode, wide = true) }
+                Layer { Details(config, state, ride, karoo, roomForMode, wide = true) }
             } else {
                 Layer {
                     Brand(config, density)
-                    Details(state, ride, karoo, roomForMode, wide = false)
+                    Details(config, state, ride, karoo, roomForMode, wide = false)
                 }
             }
         }
@@ -224,19 +234,22 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
 
     /** Right side: mode and what is connected; the badges at the bottom, 8 dp from the edge as on the right. */
     @Composable
-    private fun ColumnScope.Details(state: HomewindRuntime.FieldState, ride: RideState, karoo: Boolean, mode: Boolean, wide: Boolean) {
+    private fun ColumnScope.Details(config: ViewConfig, state: HomewindRuntime.FieldState, ride: RideState, karoo: Boolean, mode: Boolean, wide: Boolean) {
         val line = GlanceModifier.fillMaxWidth()
         if (mode) modeLine()?.let { Text(it, style = small(TextAlign.End), maxLines = 1, modifier = line) }
         val detail = when {
             !karoo -> companionDetail(state, ride)
+            ride.kind == RideState.Kind.OFF && !config.preview -> offHint ?: "Ride Control"
             wide -> "Ride Control" // its app stands large on the left
             else -> ride.text
         }
-        Text(detail, style = small(TextAlign.End), maxLines = 1, modifier = line)
+        val density = LocalContext.current.resources.displayMetrics.density
+        val sp = fitSp(LocalContext.current, detail, config.viewSize.first - 16 * density, 12, minSp = 9)
+        Text(detail, style = small(TextAlign.End).copy(fontSize = sp.sp), maxLines = 1, modifier = line)
         Spacer(GlanceModifier.defaultWeight())
         Row(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 8.dp)) {
             Spacer(GlanceModifier.defaultWeight())
-            BadgeChip("APP", if (karoo) rideBadge(ride) else Display.appBadge(state.hw), dense = true)
+            BadgeChip("APP", if (karoo || rideAppName(ride) != null) rideBadge(ride) else Display.appBadge(state.hw), dense = true)
             val trainer = if (karoo) Badge.HIDDEN else Display.trainerBadge(state.hw)
             if (trainer != Badge.HIDDEN) {
                 Spacer(GlanceModifier.width(4.dp))
@@ -247,7 +260,7 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
 
     /** "Zwift · Tacx NEO 2T"; without a name from ride control "1 app · …". */
     private fun companionDetail(state: HomewindRuntime.FieldState, ride: RideState): String = buildList {
-        val name = ride.app?.takeIf { ride.kind == RideState.Kind.APP && it != RideState.GENERIC_APP }
+        val name = rideAppName(ride)
         val apps = state.hw.apps ?: 0
         when {
             name != null && apps <= 1 -> add(name)
@@ -255,6 +268,10 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
         }
         state.hw.trainer?.takeIf { it.mirror }?.name?.ifBlank { null }?.let { add(it) }
     }.joinToString(" · ")
+
+    /** Name of the app connected to ride control, null without one. */
+    private fun rideAppName(ride: RideState): String? =
+        ride.app?.takeIf { ride.kind == RideState.Kind.APP && it != RideState.GENERIC_APP }
 
     private fun rideBadge(ride: RideState): Badge = when (ride.kind) {
         RideState.Kind.APP -> Badge.GREEN
@@ -266,9 +283,14 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
     @Composable
     private fun RideApp(config: ViewConfig, density: Float, ride: RideState) {
         val sp = fitSp(LocalContext.current, ride.text, config.viewSize.first - (16 + 50) * density, 28)
+        val color = when (ride.kind) {
+            RideState.Kind.APP -> GREEN
+            RideState.Kind.LOST -> ORANGE
+            else -> MUTED
+        }
         Text(
             ride.text,
-            style = bold(sp, TextAlign.Start).copy(color = ColorProvider(if (ride.kind == RideState.Kind.APP) GREEN else MUTED)),
+            style = bold(sp, TextAlign.Start).copy(color = ColorProvider(color)),
             maxLines = 1,
             modifier = GlanceModifier.padding(bottom = 3.dp),
         )
