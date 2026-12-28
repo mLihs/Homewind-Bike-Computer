@@ -160,15 +160,10 @@ internal object BarRenderer {
         return bmp
     }
 
-    /** From the left edge to [percent]; [mark]: thin line at the percent where the app starts to brake. */
-    fun fromLeft(config: ViewConfig, density: Float, percent: Int, color: Color, mark: Int?): Bitmap = canvas(config, { c, p, w, h, d ->
+    /** From the left edge to [percent]. */
+    fun fromLeft(config: ViewConfig, density: Float, percent: Int, color: Color): Bitmap = canvas(config, { c, p, w, h, _ ->
         p.color = color.toArgb()
         c.drawRect(0f, 0f, w * percent.coerceIn(0, 100) / 100f, h, p)
-        if (mark != null) {
-            p.color = MUTED.toArgb()
-            val x = w * mark / 100f
-            c.drawRect(x - d / 2, 0f, x + d / 2, h, p)
-        }
     }, density)
 
     /** From the middle to the side: [part] -1.0 (full left) .. 1.0 (full right). */
@@ -223,11 +218,10 @@ class BrakeBarField(extension: String) : RideControlField(extension, TYPE_ID) {
 
     @Composable
     private fun Content(config: ViewConfig, v: View) {
-        val on = ZwiftTarget.BRAKE_ON_PERCENT
-        val color = if (!v.goesOut || v.zwift && v.percent < on) BADGE_GREY else HR_ON // grey: the app does not brake
+        val color = if (!v.goesOut || v.zwift && v.percent < ZwiftTarget.BRAKE_ON_PERCENT) BADGE_GREY else HR_ON // grey: the app does not brake
         val density = LocalContext.current.resources.displayMetrics.density
         BarCard(
-            config, BarRenderer.fromLeft(config, density, v.percent, color, if (v.zwift && v.live) on else null),
+            config, BarRenderer.fromLeft(config, density, v.percent, color),
             R.drawable.ic_brake, "BRAKE", v.text, if (v.live) Color.White else MUTED,
         )
     }
@@ -254,8 +248,7 @@ class SteerBarField(extension: String) : RideControlField(extension, TYPE_ID) {
             return when {
                 !Prefs.steering(context).value -> View(0, "OFF", false, SteerDir.NONE)
                 st.running -> View(a, "", true, st.dir) // the bar says it all, no number
-                ShiftRuntime.state.value.kind != RideState.Kind.APP -> View(0, "No app", false, SteerDir.NONE)
-                else -> View(0, "…", false, SteerDir.NONE)
+                else -> View(0, "", false, SteerDir.NONE) // no app yet: other fields say so
             }
         }
         combine(Prefs.steering(context), ShiftRuntime.state, SteerRuntime.status, SteerRuntime.flash) { _, _, _, flash -> flash }
