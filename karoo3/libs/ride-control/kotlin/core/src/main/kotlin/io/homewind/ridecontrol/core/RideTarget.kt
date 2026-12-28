@@ -117,7 +117,7 @@ interface RideTarget {
     /**
      * Held brake: 0 = released, 1..100 = strength in percent (clamped), until the next call. With no
      * app connected the value is kept and applied when one connects. Zwift gets the strength as
-     * the value of both paddles; braking has priority over steering there. OBC sends the
+     * paddle value and pulses; braking has priority over steering there. OBC sends the
      * strength to apps that list the brake button. releaseAll() and stop() release it.
      * FAILED: not supported (this default), not sent, or no connected app takes the brake.
      */

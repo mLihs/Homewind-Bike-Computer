@@ -94,10 +94,11 @@ class PaddleShaper(private val cfg: ZwiftSteer) {
  * - steer(dir, strength): the paddle held at a smaller value ([ZwiftSteer]); same ownership with
  *   turn() as steer(dir).
  * - turn(): one press of the turn key: the paddle held for holdMs, owned by the tap (see turn()).
- * - setBrake(): both paddles held inward at the strength in percent (left +, right -). Whether Zwift
- *   brakes softer at smaller values is not measured (steering does not: 51 steers like 100). The brake has priority: it ends a held steer and a turn; the bar's
+ * - setBrake(): paddles inward until 0. Zwift knows a paddle only as on or off, so the strength
+ *   goes out as the paddle value (1..100) and as pulses on one paddle, then the second one (see BrakePulse).
+ *   The brake has priority: it ends a held steer and a turn; the bar's
  *   direction is remembered and held again after the brake. turn() is refused meanwhile. Applied
- *   again when Zwift reconnects. Not yet measured with Zwift: holds longer than 300 ms.
+ *   again when Zwift reconnects. Holds of 1 s are measured (2026-12-27), longer ones not.
  * - nav(): the Ride's arrow buttons (measured: act once on the press).
  * - select() / back(): not supported (no documented Zwift meaning for A / B); FAILED.
  * - Extras: [brake], [analog], [tap] for Y, Z, power-up, on/off, [setTrainerData].

@@ -135,7 +135,8 @@ class Controller(val config: Config = Config()) {
     private var releaseEnded = 0        // locations ended by releaseAll(), sent with 0 once
     private var analogStop = 0          // bit i: a held movement ends with the next loop()
     private var steerHeld = -1          // location held by steer(), -1 = none
-    private var brakeHeld = 0           // holdBrake(1..100): both paddles inward at this value
+    private var brakeHeld = 0           // holdBrake(1..100): the strength in percent, see BrakePulse
+    private val brakePulse = BrakePulse()
     private var brakePending = false    // holdBrake(1..100) waits until both paddles are free
     private var brakeEnding = false     // holdBrake(0): the paddles end with the next loop()
 
@@ -301,26 +302,21 @@ class Controller(val config: Config = Config()) {
     /** The brake is held, waits for its paddles, or its end is not sent yet: no steering now. */
     val braking: Boolean get() = brakeHeld > 0 || brakeEnding
 
-    /** The value of [holdBrake] in force, 0 = released. */
+    /** The strength of [holdBrake] in force, 0 = released. */
     val heldBrake: Int get() = brakeHeld
 
     /**
-     * Held brake: both paddles inward (left +[value], right -[value], 1..100) until holdBrake(0). A
-     * new value while held goes out in place: one frame with both paddles, no 0 entry. A paddle in
+     * Held brake with the strength [percent] (1..100) until holdBrake(0): paddles inward (left +[percent],
+     * right -[percent]), pulsed as [BrakePulse] says; a new strength counts from the next pass on. A paddle in
      * use (steering, a timed movement) ends first with its own 0 entry, the brake follows in the next
      * pass: the value never jumps from outward to inward. Ends a held steer; the caller steers again
      * once [braking] is false.
      */
-    fun holdBrake(value: Int): Boolean {
-        val v = value.coerceIn(0, ANALOG_FULL)
+    fun holdBrake(percent: Int): Boolean {
+        val v = percent.coerceIn(0, ANALOG_FULL)
         if (v == brakeHeld) return true
         if (v > 0 && brakeHeld > 0) {
             brakeHeld = v
-            if (!brakePending) {   // else the first frame carries it
-                analog[PADDLE_LEFT] = v
-                analog[PADDLE_RIGHT] = -v
-                analogChanged = true
-            }
         } else if (v > 0) {
             brakeHeld = v
             brakePending = true
@@ -355,6 +351,16 @@ class Controller(val config: Config = Config()) {
         steerHeld = -1
         clearBrake()
         analogChanged = true
+    }
+
+    /** Both paddles belong to the brake while it is held; one that pauses is sent with 0. True: a value changed. */
+    private fun setBrakePaddles(): Boolean {
+        val l = if (brakePulse.left) brakeHeld else 0
+        val r = if (brakePulse.right) -brakeHeld else 0
+        if (analog[PADDLE_LEFT] == l && analog[PADDLE_RIGHT] == r) return false
+        analog[PADDLE_LEFT] = l
+        analog[PADDLE_RIGHT] = r
+        return true
     }
 
     private fun clearBrake() {
@@ -413,6 +419,11 @@ class Controller(val config: Config = Config()) {
             brakePending = false
             holdAnalog(PADDLE_LEFT, brakeHeld)
             holdAnalog(PADDLE_RIGHT, -brakeHeld)
+            brakePulse.start(brakeHeld, nowMs)
+            setBrakePaddles()
+        } else if (brakeHeld > 0 && !brakePending) {
+            brakePulse.update(brakeHeld, nowMs)
+            if (setBrakePaddles()) analogChanged = true
         }
 
         for (loc in 0 until ANALOG_COUNT) {

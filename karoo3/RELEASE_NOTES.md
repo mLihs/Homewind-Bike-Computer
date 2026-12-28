@@ -11,7 +11,7 @@ shown on the Karoo). Keep each section short; lines start with "- ".
 - "Homewind apps" field: nothing is cut off any more in a full-width row; it names the connected app and works in Homewind Karoo mode too.
 - "Calibrate" in the settings: pull the brake once as hard as 100 % should be (needs brake sensor software 1.1.0).
 - "Forget sensor" in the settings to change to another brake sensor.
-- Zwift and other apps get the brake strength; other apps only if they support an OpenBikeControl brake (MyWhoosh does not yet). If the sensor is lost, the brake is released.
+- Zwift only knows brake on and off, so a light pull brakes in short pulses. How hard Zwift brakes is set there ("Braking Sensitivity"). Other apps get the brake strength if they support an OpenBikeControl brake (MyWhoosh does not yet). If the sensor is lost, the brake is released.
 
 ## 1.9.0
 
