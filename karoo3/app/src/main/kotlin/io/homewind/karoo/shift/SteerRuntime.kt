@@ -99,29 +99,6 @@ object SteerRuntime : SensorEventListener {
         }
     }
 
-    /** What the last tap on the steering bar field did; [at] makes every tap a new value. */
-    data class Flash(val kind: BarTap.Action, val at: Long)
-
-    private val barTap = BarTap()
-    private val _flash = MutableStateFlow<Flash?>(null)
-    val flash: StateFlow<Flash?> = _flash.asStateFlow()
-
-    /** Tap on the steering bar field ([BarTap]). */
-    fun tapBar(context: Context) {
-        val now = SystemClock.elapsedRealtime()
-        val action = synchronized(barTap) {
-            barTap.tap(now, Prefs.steering(context).value).also {
-                // First the flash, so the field does not draw the new state before it.
-                if (it != BarTap.Action.IGNORED) _flash.value = Flash(it, now)
-                if (it == BarTap.Action.ON) Prefs.setSteering(context, true)
-                if (it == BarTap.Action.OFF) Prefs.setSteering(context, false)
-            }
-        }
-        if (action == BarTap.Action.IGNORED) return
-        if (action == BarTap.Action.STRAIGHT) setStraight()
-        ShiftLog.d("steer bar field: ${action.name.lowercase()}")
-    }
-
     /** The current bar position becomes straight (settings button). */
     fun setStraight() {
         synchronized(lock) {

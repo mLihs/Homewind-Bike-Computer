@@ -38,13 +38,9 @@
     <string name="field_steer">Steering</string>
     <string name="field_steer_description">Steer left and right in MyWhoosh (OpenBikeControl, one tap = 3 short presses), and steering with the bar: on/off and set straight; needs Virtual Shifting</string>
     <string name="field_shift_description">Shift state and keys for MyWhoosh and other OpenBikeControl apps and Zwift; works without a device in Homewind Karoo mode</string>
-    <string name="field_steer_bar">Steering bar</string>
-    <string name="field_steer_bar_description">Bar from the middle to the side you steer; tap: set straight, double tap: off, tap while off: on</string>
     <string name="field_turn">Turn left / right</string>
     <string name="field_turn_description">Two arrows: turn at the next junction in Zwift; in MyWhoosh they steer (it takes no junctions)</string>
-    <string name="field_brake_bar">Brake bar</string>
-    <string name="field_brake_bar_description">Brake strength of the Homewind brake sensor as a bar</string>
-    <string name="field_brake">Homewind brake · number</string>
+    <string name="field_brake">Brake</string>
     <string name="field_brake_description">Brake strength in percent from the Homewind brake sensor; add the sensor in the Karoo\'s Sensors list</string>
     <string name="action_plus">Homewind +</string>
     <string name="action_minus">Homewind −</string>

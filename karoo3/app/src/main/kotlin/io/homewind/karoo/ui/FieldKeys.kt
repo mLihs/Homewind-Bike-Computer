@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 enum class FieldKey {
     FAN_PLUS, FAN_MINUS, FAN_MODE, FANS_SWITCH,
     SHIFT_UP, SHIFT_DOWN,
-    STEER_LEFT, STEER_RIGHT, STEER_TOGGLE, STEER_STRAIGHT, STEER_BAR,
+    STEER_LEFT, STEER_RIGHT, STEER_TOGGLE, STEER_STRAIGHT,
     TURN_LEFT, TURN_RIGHT;
 
     val uri: Uri get() = Uri.parse("$SCHEME:${name.lowercase()}")
@@ -85,10 +85,6 @@ class FieldKeyReceiver : BroadcastReceiver() {
             FieldKey.SHIFT_DOWN -> shift(ctx, ShiftDir.DOWN)
             FieldKey.STEER_LEFT -> steer(ctx, SteerDir.LEFT)
             FieldKey.STEER_RIGHT -> steer(ctx, SteerDir.RIGHT)
-            FieldKey.STEER_BAR -> {
-                SteerRuntime.attach(ctx)
-                SteerRuntime.tapBar(ctx)
-            }
             FieldKey.TURN_LEFT -> junction(ctx, SteerDir.LEFT)
             FieldKey.TURN_RIGHT -> junction(ctx, SteerDir.RIGHT)
             FieldKey.STEER_TOGGLE -> {

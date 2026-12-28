@@ -22,9 +22,6 @@ object SteerTuning {
     /** From this angle the key is held all the time (full steering). */
     const val BAR_FULL_DEG = 12.0
 
-    /** Steering bar field: the bar is full at this angle. Display only, steering itself is full at [BAR_FULL_DEG]. */
-    const val BAR_SHOWN_DEG = 25.0
-
     /** OBC: part of each period the key is pressed at strength 0 (0.25 = 100 of 400 ms). */
     const val PULSE_MIN_DUTY = 0.25
 
