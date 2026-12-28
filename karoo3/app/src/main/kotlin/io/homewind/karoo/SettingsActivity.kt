@@ -198,7 +198,7 @@ class SettingsActivity : Activity() {
 
         // Brake bar and steering bar fields; a tap on the brake bar changes it too.
         rideBody.addView(kit.divider(), kit.dividerBlock(12, 4))
-        rideBody.addView(kit.hint("Bar fields follow every"))
+        rideBody.addView(kit.hint("Bar fields glide for"))
         barStep = kit.column()
         rideBody.addView(barStep, kit.block(6))
         showBarStep()

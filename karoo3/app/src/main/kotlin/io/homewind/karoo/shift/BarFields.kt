@@ -194,8 +194,8 @@ internal object BarRenderer {
 }
 
 /**
- * A bar that glides although the Karoo takes one drawing per second ([BarPlayback]); how finely it
- * follows is one setting for all bars ([Prefs.barStep]).
+ * A bar that glides to the newest value although the Karoo takes one drawing per second
+ * ([BarPlayback]); how long it glides is one setting for all bars ([Prefs.barStep]).
  */
 abstract class GlidingBarField(
     extension: String,
@@ -228,7 +228,6 @@ abstract class GlidingBarField(
         val playback = BarPlayback(keepPeaks)
         var shown: Shown? = null
         var flashed = flash(context)
-        var drawnTo = 0L
         val latest = AtomicInteger(0)
         combine(
             values(context).onEach {
@@ -245,17 +244,11 @@ abstract class GlidingBarField(
                 }
                 val look = look(context)
                 val frames = if (look.live) {
-                    var from = drawnTo
-                    if ((shown?.frames?.size ?: 1) <= 1) {
-                        // Nothing moved until now: wait a moment for the first values, then follow. A
-                        // movement that began during the last drawing has waited long enough.
-                        val now = SystemClock.elapsedRealtime()
-                        from = playback.waitingSince() ?: now
-                        delay((from + START_MS - now).coerceIn(0, START_MS))
-                    }
                     playback.record(SystemClock.elapsedRealtime(), latest.get()) // came before the sensor counted as live
-                    drawnTo = SystemClock.elapsedRealtime()
-                    playback.next(from, drawnTo, Prefs.barStep(context).value.toLong())
+                    // The start of a movement: wait a moment, so the drawing has most of it and not only
+                    // the first percent; the next one is a second away.
+                    playback.waitingSince()?.let { delay((it + START_MS - SystemClock.elapsedRealtime()).coerceIn(0, START_MS)) }
+                    playback.next(Prefs.barStep(context).value.toLong())
                 } else {
                     playback.reset()
                     listOf(BarPlayback.Frame(0, 0))
@@ -316,7 +309,7 @@ abstract class GlidingBarField(
     }
 }
 
-/** "Brake bar": fills from the left with the brake strength. Tap: how finely the bars follow, 0.2 / 0.5 / 1 s. */
+/** "Brake bar": fills from the left with the brake strength. Tap: how long the bars glide, 0.2 / 0.5 / 1 s. */
 class BrakeBarField(extension: String) :
     GlidingBarField(extension, "homewind-brake-bar", R.drawable.ic_brake, "BRAKE", FieldKey.BAR_STEP, keepPeaks = true) {
     override val example = 60

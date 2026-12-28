@@ -140,7 +140,7 @@ object Prefs {
         }
     }
 
-    /** How finely the brake bar and the steering bar follow, in ms; one setting for both. */
+    /** How long the brake bar and the steering bar glide to a new value, in ms; one setting for both. */
     val BAR_STEPS = listOf(200, 500, 1_000)
     private const val KEY_BAR_STEP = "bar_step_ms"
     private var barStepFlow: MutableStateFlow<Int>? = null
