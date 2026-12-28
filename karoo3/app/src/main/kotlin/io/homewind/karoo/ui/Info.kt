@@ -122,7 +122,7 @@ class Info(val title: String, val paragraphs: List<String>) {
                 "$WIFI Without Wi-Fi the fans get no commands.",
                 "A fan that does not answer: is it plugged in and on the same Wi-Fi? Tap it to test or find it again.",
                 "If the Karoo ends the app during a ride, the fans keep their last speed until Homewind starts again.",
-                "The fields for sensors, apps and trainer need a Homewind Companion.",
+                "The fields for sensors and trainer need a Homewind Companion.",
                 TWO_CONTROLLERS,
             ),
         )

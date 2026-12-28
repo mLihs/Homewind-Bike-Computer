@@ -32,7 +32,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -94,6 +97,12 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
      */
     protected open val deviceOnly: Boolean = false
 
+    /** True for fields with something to show in Homewind Karoo mode even without fans or heart rate. */
+    protected open val contentInLight: Boolean = false
+
+    /** State outside [HomewindRuntime] this field shows; it is redrawn when a new value arrives. */
+    protected open fun extra(): Flow<Any> = flowOf(Unit)
+
     /** True for fields that draw their content in every link state (switches and openers, not values). */
     protected open val alwaysContent: Boolean = false
 
@@ -115,10 +124,10 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
                     delay(MIN_RENDER_MS + 100)
                 }
             } else {
-                HomewindRuntime.field
-                    .distinctUntilChangedBy { renderKey(it) }
+                combine(HomewindRuntime.field, extra()) { state, extra -> state to extra }
+                    .distinctUntilChangedBy { (state, extra) -> renderKey(state) to extra }
                     .conflate()
-                    .collect { state ->
+                    .collect { (state, _) ->
                         if (!render(context, config, emitter, state)) throw CancellationException("host gone")
                         delay(MIN_RENDER_MS)
                     }
@@ -147,6 +156,7 @@ abstract class HomewindGraphicField(extension: String, typeId: String) : DataTyp
                 Rounded(BACKGROUND, if (state.link == Link.WIFI_OFF) base.tap(actionStartActivity<WifiActivity>()) else base) {
                     when {
                         alwaysContent && state.link != Link.WIFI_OFF -> Content(config, state)
+                        state.light && contentInLight && state.link != Link.WIFI_OFF -> Content(config, state)
                         state.light && deviceOnly && state.link != Link.WIFI_OFF -> Message(Display.DEVICE_ONLY)
                         state.link != Link.CONNECTED -> LinkBlock(state)
                         else -> Content(config, state)

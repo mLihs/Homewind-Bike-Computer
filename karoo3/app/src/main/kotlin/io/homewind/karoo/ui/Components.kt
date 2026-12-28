@@ -208,7 +208,7 @@ internal fun Key(icon: Int, action: Action, modifier: GlanceModifier, enabled: B
 }
 
 @Composable
-internal fun BadgeChip(label: String, badge: Badge) {
+internal fun BadgeChip(label: String, badge: Badge, dense: Boolean = false) {
     val color = when (badge) {
         Badge.GREEN -> GREEN
         Badge.ORANGE -> ORANGE
@@ -216,8 +216,8 @@ internal fun BadgeChip(label: String, badge: Badge) {
     }
     Rounded(color, GlanceModifier, CONTROL_RADIUS) {
         // Touch concept: black text on the badge colour.
-        Box(modifier = GlanceModifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
-            Text(label, style = TextStyle(color = ColorProvider(Color.Black), fontSize = 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+        Box(modifier = GlanceModifier.padding(horizontal = if (dense) 6.dp else 8.dp, vertical = if (dense) 2.dp else 3.dp)) {
+            Text(label, style = TextStyle(color = ColorProvider(Color.Black), fontSize = if (dense) 12.sp else 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
         }
     }
 }

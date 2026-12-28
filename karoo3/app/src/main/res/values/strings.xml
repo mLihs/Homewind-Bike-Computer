@@ -23,7 +23,7 @@
     <string name="field_graph_zones">Homewind graph · zones</string>
     <string name="field_graph_zones_description">Fan speed in step colours (blue to pink) and heart rate (white) over the last 10 minutes</string>
     <string name="field_apps">Homewind apps</string>
-    <string name="field_apps_description">App and trainer connected to the Homewind Companion; trainer speed in the wide field</string>
+    <string name="field_apps_description">Companion: app, trainer and trainer speed (wide field); Homewind Karoo: the app connected to Ride Control</string>
     <string name="field_sensors">Homewind sensors</string>
     <string name="field_sensors_description">Heart rate, power and cadence through the Homewind Companion</string>
     <string name="field_hr">Homewind sensor · HR</string>

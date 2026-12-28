@@ -30,8 +30,10 @@ import androidx.glance.unit.ColorProvider
 import io.hammerhead.karooext.extension.DataTypeImpl
 import io.hammerhead.karooext.models.ViewConfig
 import io.homewind.karoo.HomewindRuntime
+import io.homewind.karoo.Prefs
 import io.homewind.karoo.QrActivity
 import io.homewind.karoo.R
+import io.homewind.karoo.SettingsActivity
 import io.homewind.karoo.core.Badge
 import io.homewind.karoo.core.Display
 import io.homewind.karoo.core.HomewindState
@@ -55,6 +57,9 @@ import io.homewind.karoo.ui.bold
 import io.homewind.karoo.ui.fitSp
 import io.homewind.karoo.ui.modeLine
 import io.homewind.karoo.ui.small
+import io.homewind.karoo.shift.ShiftRuntime
+import io.homewind.ridecontrol.core.RideState
+import kotlinx.coroutines.flow.Flow
 
 internal enum class Kind(val icon: Int, val color: Color, val title: String, val unit: String) {
     HR(R.drawable.ic_heart, HR_ON, "HR", ""),
@@ -156,35 +161,46 @@ private const val WIDE_DP = 240
 private const val MODE_LINE_DP = 92
 
 /**
- * "Homewind apps": Homewind.io next to the icon, mode, apps and trainer on the right, the badges APP
- * and Trainer at the bottom (Touch colours); tap opens the QR code. Wide cell: trainer speed on the
- * left. The wide layout has two layers, left and right, so that the lines on the right take no height
- * from the speed: both fit into the 73 dp of a row on the Karoo 3.
+ * "Homewind apps": Homewind.io next to the icon, on the right the mode and what is connected, the
+ * badges at the bottom (Touch colours).
+ *
+ * - Companion: apps (by name when ride control knows it) and trainer; wide cell: trainer speed on the
+ *   left. Tap opens the QR code of the web UI.
+ * - Homewind Karoo: the app connected to Virtual Ride Control. Tap opens the settings.
+ *
+ * The wide layout has two layers, left and right, so that the lines on the right take no height from
+ * the value on the left: both fit into the 73 dp of a row on the Karoo 3.
  */
 class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-apps") {
-    override val deviceOnly = true // apps and trainer exist with a Homewind device only
+    override val contentInLight = true
+
+    override fun extra(): Flow<Any> = ShiftRuntime.state
 
     override fun renderKey(state: HomewindRuntime.FieldState): Any =
         listOf(state.link, state.error, state.light, state.hw.apps, state.hw.trainer, Display.appBadge(state.hw), Display.trainerBadge(state.hw), Display.speed(state.hw))
 
     @Composable
     override fun Content(config: ViewConfig, state: HomewindRuntime.FieldState) {
-        val density = LocalContext.current.resources.displayMetrics.density
+        val context = LocalContext.current
+        val density = context.resources.displayMetrics.density
         val wide = config.viewSize.first / density >= WIDE_DP
         val roomForMode = wide || config.viewSize.second / density >= MODE_LINE_DP
-        Rounded(BACKGROUND, GlanceModifier.fillMaxSize().tap(actionStartActivity<QrActivity>())) {
+        val karoo = if (config.preview) Prefs.lightMode(context).value else state.light
+        val ride = if (config.preview) RideState(RideState.Kind.APP, "Zwift") else ShiftRuntime.state.value
+        val open = if (karoo) actionStartActivity<SettingsActivity>() else actionStartActivity<QrActivity>()
+        Rounded(BACKGROUND, GlanceModifier.fillMaxSize().tap(open)) {
             if (wide) {
                 Layer {
                     Brand(config, density)
                     Spacer(GlanceModifier.defaultWeight())
-                    // No bottom padding: the line box of the 36 sp value already leaves about 8 dp.
-                    Speed(state)
+                    // No bottom padding: the line box of a large value already leaves about 8 dp.
+                    if (karoo) RideApp(config, density, ride) else Speed(state)
                 }
-                Layer { Details(state, roomForMode) }
+                Layer { Details(state, ride, karoo, roomForMode, wide = true) }
             } else {
                 Layer {
                     Brand(config, density)
-                    Details(state, roomForMode)
+                    Details(state, ride, karoo, roomForMode, wide = false)
                 }
             }
         }
@@ -206,26 +222,56 @@ class AppsField(extension: String) : HomewindGraphicField(extension, "homewind-a
         }
     }
 
-    /** Right side: mode, apps and trainer name; the badges at the bottom, 8 dp from the edge as on the right. */
+    /** Right side: mode and what is connected; the badges at the bottom, 8 dp from the edge as on the right. */
     @Composable
-    private fun ColumnScope.Details(state: HomewindRuntime.FieldState, mode: Boolean) {
+    private fun ColumnScope.Details(state: HomewindRuntime.FieldState, ride: RideState, karoo: Boolean, mode: Boolean, wide: Boolean) {
         val line = GlanceModifier.fillMaxWidth()
         if (mode) modeLine()?.let { Text(it, style = small(TextAlign.End), maxLines = 1, modifier = line) }
-        val detail = buildList {
-            state.hw.apps?.let { add(if (it == 1) "1 app" else "$it apps") }
-            state.hw.trainer?.takeIf { it.mirror }?.name?.ifBlank { null }?.let { add(it) }
-        }.joinToString(" · ")
+        val detail = when {
+            !karoo -> companionDetail(state, ride)
+            wide -> "Ride Control" // its app stands large on the left
+            else -> ride.text
+        }
         Text(detail, style = small(TextAlign.End), maxLines = 1, modifier = line)
         Spacer(GlanceModifier.defaultWeight())
         Row(modifier = GlanceModifier.fillMaxWidth().padding(bottom = 8.dp)) {
             Spacer(GlanceModifier.defaultWeight())
-            BadgeChip("APP", Display.appBadge(state.hw))
-            val trainer = Display.trainerBadge(state.hw)
+            BadgeChip("APP", if (karoo) rideBadge(ride) else Display.appBadge(state.hw), dense = true)
+            val trainer = if (karoo) Badge.HIDDEN else Display.trainerBadge(state.hw)
             if (trainer != Badge.HIDDEN) {
-                Spacer(GlanceModifier.width(6.dp))
-                BadgeChip("Trainer", trainer)
+                Spacer(GlanceModifier.width(4.dp))
+                BadgeChip("Trainer", trainer, dense = true)
             }
         }
+    }
+
+    /** "Zwift · Tacx NEO 2T"; without a name from ride control "1 app · …". */
+    private fun companionDetail(state: HomewindRuntime.FieldState, ride: RideState): String = buildList {
+        val name = ride.app?.takeIf { ride.kind == RideState.Kind.APP && it != RideState.GENERIC_APP }
+        val apps = state.hw.apps ?: 0
+        when {
+            name != null && apps <= 1 -> add(name)
+            state.hw.apps != null -> add(if (apps == 1) "1 app" else "$apps apps")
+        }
+        state.hw.trainer?.takeIf { it.mirror }?.name?.ifBlank { null }?.let { add(it) }
+    }.joinToString(" · ")
+
+    private fun rideBadge(ride: RideState): Badge = when (ride.kind) {
+        RideState.Kind.APP -> Badge.GREEN
+        RideState.Kind.LOST -> Badge.ORANGE
+        else -> Badge.GREY
+    }
+
+    /** Homewind Karoo: the connected app, or why there is none; as large as fits next to the badge. */
+    @Composable
+    private fun RideApp(config: ViewConfig, density: Float, ride: RideState) {
+        val sp = fitSp(LocalContext.current, ride.text, config.viewSize.first - (16 + 50) * density, 28)
+        Text(
+            ride.text,
+            style = bold(sp, TextAlign.Start).copy(color = ColorProvider(if (ride.kind == RideState.Kind.APP) GREEN else MUTED)),
+            maxLines = 1,
+            modifier = GlanceModifier.padding(bottom = 3.dp),
+        )
     }
 
     /** Trainer speed: value large, unit small next to it. */
