@@ -18,13 +18,13 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlin.math.roundToInt
@@ -40,8 +40,10 @@ data class KarooRide(val speedKmh10: Int? = null, val trainer: String? = null, v
     private data class Trainer(val id: String, val name: String)
 
     companion object {
-        /** A stream that stops delivering counts as lost after this time. */
-        private const val STALE_MS = 5_000L
+        /** As in the fan logic: the Karoo may send nothing while the value does not change. */
+        private const val STALE_MS = LightEngine.STREAM_STALE_MS
+
+        private const val RETRY_MS = 2_000L
 
         /** Kept over a page change, so the new view starts with the values and not with "–". */
         private const val KEEP_MS = 10_000L
@@ -87,10 +89,11 @@ data class KarooRide(val speedKmh10: Int? = null, val trainer: String? = null, v
                 delay(STALE_MS)
                 emit(null)
             }
-        }.onStart { emit(null) }.catch { e ->
-            // The Karoo service went away in this moment; read again after the reconnect.
+        }.onStart { emit(null) }.retryWhen { e, _ ->
+            // The Karoo service went away in this moment: read again a little later.
             LightLog.d("karoo speed: $e")
-            emit(null)
+            delay(RETRY_MS)
+            true
         }
 
         /** The Karoo names no device type: an enabled sensor with power and speed is taken as the trainer. */
@@ -99,9 +102,11 @@ data class KarooRide(val speedKmh10: Int? = null, val trainer: String? = null, v
                 trySend(event.devices.firstOrNull { it.enabled && it.name.isNotBlank() && isTrainer(it.supportedDataTypes) }?.let { Trainer(it.id, it.name) })
             }
             awaitClose { runCatching { karoo.removeConsumer(id) } }
-        }.conflate().onStart { emit(null) }.catch { e ->
+        }.conflate().onStart { emit(null) }.retryWhen { e, _ ->
+            // The Karoo service went away in this moment: read again a little later.
             LightLog.d("karoo sensors: $e")
-            emit(null)
+            delay(RETRY_MS)
+            true
         }
 
         fun isTrainer(types: Collection<String>): Boolean =
