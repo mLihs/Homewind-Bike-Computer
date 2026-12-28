@@ -37,7 +37,7 @@ enum class FieldKey {
     FAN_PLUS, FAN_MINUS, FAN_MODE, FANS_SWITCH,
     SHIFT_UP, SHIFT_DOWN,
     STEER_LEFT, STEER_RIGHT, STEER_TOGGLE, STEER_STRAIGHT, STEER_BAR,
-    TURN_LEFT, TURN_RIGHT, BAR_STEP;
+    TURN_LEFT, TURN_RIGHT;
 
     val uri: Uri get() = Uri.parse("$SCHEME:${name.lowercase()}")
 
@@ -89,7 +89,6 @@ class FieldKeyReceiver : BroadcastReceiver() {
                 SteerRuntime.attach(ctx)
                 SteerRuntime.tapBar(ctx)
             }
-            FieldKey.BAR_STEP -> ShiftLog.d("bars: step ${Prefs.nextBarStep(ctx)} ms")
             FieldKey.TURN_LEFT -> junction(ctx, SteerDir.LEFT)
             FieldKey.TURN_RIGHT -> junction(ctx, SteerDir.RIGHT)
             FieldKey.STEER_TOGGLE -> {

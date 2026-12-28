@@ -6,9 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.RemoteException
-import android.os.SystemClock
-import android.util.TypedValue
-import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -19,12 +16,12 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
-import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
+import androidx.glance.layout.ContentScale
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxHeight
@@ -57,14 +54,13 @@ import io.homewind.karoo.ui.Taps
 import io.homewind.karoo.ui.Value
 import io.homewind.karoo.ui.bold
 import io.homewind.karoo.ui.fieldKey
-import io.homewind.karoo.ui.fitSp
 import io.homewind.karoo.ui.tap
 import io.homewind.ridecontrol.core.RideState
+import io.homewind.ridecontrol.core.SteerDir
 import io.homewind.ridecontrol.zwift.ZwiftTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -73,7 +69,6 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -130,23 +125,11 @@ abstract class RideControlField(extension: String, typeId: String) : DataTypeImp
         true
     }
 
-    /** Low cells: title line and value must both fit. */
-    protected fun valueSp(config: ViewConfig, density: Float): Int =
-        ((config.viewSize.second / density - 34) / 1.35f).toInt().coerceIn(12, 32)
-
     /** Full-cell bar with icon and title on top and the [value] at the bottom right (empty = none). */
     @Composable
-    protected fun BarCard(
-        config: ViewConfig,
-        icon: Int,
-        title: String,
-        value: String,
-        valueColor: Color,
-        modifier: GlanceModifier = GlanceModifier,
-        bar: @Composable () -> Unit,
-    ) {
+    protected fun BarCard(config: ViewConfig, bar: Bitmap, icon: Int, title: String, value: String, valueColor: Color, modifier: GlanceModifier = GlanceModifier) {
         Rounded(BACKGROUND, modifier.fillMaxSize()) {
-            bar()
+            Image(ImageProvider(bar), contentDescription = null, modifier = GlanceModifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
             Column(GlanceModifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon, Color.White)
@@ -156,8 +139,9 @@ abstract class RideControlField(extension: String, typeId: String) : DataTypeImp
                 Spacer(GlanceModifier.defaultWeight())
                 Row(GlanceModifier.fillMaxWidth()) {
                     Spacer(GlanceModifier.defaultWeight())
-                    val density = LocalContext.current.resources.displayMetrics.density
-                    if (value.isNotEmpty()) Value(value, valueColor, config, max = valueSp(config, density))
+                    // Low cells: title line and value must both fit.
+                    val heightDp = config.viewSize.second / LocalContext.current.resources.displayMetrics.density
+                    if (value.isNotEmpty()) Value(value, valueColor, config, max = ((heightDp - 34) / 1.35f).toInt().coerceIn(12, 32))
                 }
             }
         }
@@ -193,158 +177,58 @@ internal object BarRenderer {
     }, density)
 }
 
-/**
- * A bar that glides to the newest value although the Karoo takes one drawing per second
- * ([BarPlayback]); how long it glides is one setting for all bars ([Prefs.barStep]).
- */
-abstract class GlidingBarField(
-    extension: String,
-    typeId: String,
-    private val icon: Int,
-    private val title: String,
-    private val key: FieldKey,
-    private val keepPeaks: Boolean,
-) : RideControlField(extension, typeId) {
-    /** [text] replaces the bar while it is not [live]; [active]: the app gets the value (coloured bar), [zwift]: it is Zwift. */
-    protected data class Look(val text: String, val live: Boolean, val active: Boolean = true, val zwift: Boolean = false)
-
-    /** Light up the whole cell for one drawing; a new [id] is a new one. */
-    protected data class Flash(val id: Any, val color: Color, val text: String)
-
-    private data class Shown(val look: Look, val frames: List<BarPlayback.Frame>)
-
-    /** The value to show, in percent of the bar. */
-    protected abstract fun values(context: Context): Flow<Int>
-
-    /** Emits when [look] or [flash] may have changed. */
-    protected abstract fun changes(context: Context): Flow<Any?>
-    protected abstract fun look(context: Context): Look
-    protected abstract fun flash(context: Context): Flash?
-    protected abstract fun bar(config: ViewConfig, density: Float, value: Int, look: Look): Bitmap
-    protected open fun number(value: Int): String = ""
-    protected abstract val example: Int
+/** "Brake bar": fills from the left with the brake strength. */
+class BrakeBarField(extension: String) : RideControlField(extension, TYPE_ID) {
+    /** [goesOut]: the Karoo is the controller and an app is connected; otherwise the bar stays grey. */
+    private data class View(val percent: Int, val text: String, val live: Boolean, val zwift: Boolean, val goesOut: Boolean)
 
     override suspend fun run(context: Context, config: ViewConfig, draw: suspend (@Composable () -> Unit) -> Unit) {
-        val playback = BarPlayback(keepPeaks)
-        var shown: Shown? = null
-        var flashed = flash(context)
-        val latest = AtomicInteger(0)
+        // One drawing per second: a short press in between shows with its highest value.
+        val peak = AtomicInteger(0)
+        fun view(p: Int): View {
+            val goesOut = Prefs.lightMode(context).value && ShiftRuntime.state.value.kind == RideState.Kind.APP && !ShiftRuntime.appWithoutBrake
+            val zwift = Prefs.lightMode(context).value && Prefs.rideApp(context).value == Prefs.RideApp.ZWIFT
+            return when {
+                !Prefs.brake(context).value -> View(0, "OFF", false, zwift, goesOut)
+                BrakeRuntime.status.value == BrakeLink.Status.CONNECTED -> View(p, "$p %", true, zwift, goesOut)
+                BrakeRuntime.status.value == BrakeLink.Status.NEEDS_PERMISSION -> View(0, "Open app", false, zwift, goesOut)
+                else -> View(0, "No sensor", false, zwift, goesOut)
+            }
+        }
+        var shown: View? = null
         combine(
-            values(context).onEach {
-                latest.set(it)
-                playback.record(SystemClock.elapsedRealtime(), it)
-            }, changes(context),
-        ) { _, _ -> }.conflate().collect {
+            BrakeRuntime.percent.onEach { p -> peak.updateAndGet { maxOf(it, p) } },
+            BrakeRuntime.status, Prefs.brake(context), Prefs.rideApp(context), ShiftRuntime.state,
+        ) { p, _, _, _, _ -> p }.conflate().collect {
             while (true) {
-                val flash = flash(context)
-                if (flash != flashed) {
-                    flashed = flash
-                    shown = null
-                    flash?.let { draw { Lit(config, it) } }
+                val now = BrakeRuntime.percent.value
+                val v = view(maxOf(now, peak.getAndSet(0)))
+                if (v != shown) {
+                    draw { Content(config, v) }
+                    shown = v
                 }
-                val look = look(context)
-                val frames = if (look.live) {
-                    playback.record(SystemClock.elapsedRealtime(), latest.get()) // came before the sensor counted as live
-                    // The start of a movement: wait a moment, so the drawing has most of it and not only
-                    // the first percent; the next one is a second away.
-                    playback.waitingSince()?.let { delay((it + START_MS - SystemClock.elapsedRealtime()).coerceIn(0, START_MS)) }
-                    playback.next(Prefs.barStep(context).value.toLong())
-                } else {
-                    playback.reset()
-                    listOf(BarPlayback.Frame(0, 0))
-                }
-                val next = Shown(look, frames)
-                if (next != shown || frames.size > 1) {
-                    draw { Content(config, next) }
-                    // The still picture after a movement goes out twice: if one got lost, the Karoo would
-                    // play the last movement again and again.
-                    if (frames.size <= 1 && (shown?.frames?.size ?: 1) > 1 && playback.waitingSince() == null) draw { Content(config, next) }
-                    shown = next
-                }
-                if (frames.size <= 1 && flash(context) == flashed && look(context) == look) break
+                // The highest value was shown, the lever is elsewhere by now: draw that too.
+                if (view(BrakeRuntime.percent.value) == v) break
             }
         }
     }
 
     @Composable
-    override fun Preview(config: ViewConfig) =
-        Content(config, Shown(Look("", live = true), listOf(BarPlayback.Frame(example, example))))
+    override fun Preview(config: ViewConfig) = Content(config, View(60, "60 %", true, false, goesOut = true))
 
     @Composable
-    private fun Content(config: ViewConfig, shown: Shown) {
-        val context = LocalContext.current
-        val density = context.resources.displayMetrics.density
-        BarCard(config, icon, title, shown.look.text, MUTED, GlanceModifier.tap(fieldKey(key))) {
-            AndroidRemoteViews(frames(context, config, density, shown), GlanceModifier.fillMaxSize())
-        }
+    private fun Content(config: ViewConfig, v: View) {
+        val color = if (!v.goesOut || v.zwift && v.percent < ZwiftTarget.BRAKE_ON_PERCENT) BADGE_GREY else HR_ON // grey: the app does not brake
+        val density = LocalContext.current.resources.displayMetrics.density
+        BarCard(
+            config, BarRenderer.fromLeft(config, density, v.percent, color),
+            R.drawable.ic_brake, "BRAKE", v.text, if (v.live) Color.White else MUTED,
+        )
     }
 
-    private fun frames(context: Context, config: ViewConfig, density: Float, shown: Shown): RemoteViews {
-        // One size for every value, so the number does not jump.
-        val sp = fitSp(context, "100 %", config.viewSize.first - 16 * density, valueSp(config, density))
-        val bars = HashMap<Int, Bitmap>()
-        fun view(f: BarPlayback.Frame) = RemoteViews(context.packageName, R.layout.field_bar_frame).apply {
-            setImageViewBitmap(R.id.bar_image, bars.getOrPut(f.bar) { bar(config, density, f.bar, shown.look) })
-            setTextViewText(R.id.bar_number, if (shown.look.live) number(f.number) else "")
-            setTextViewTextSize(R.id.bar_number, TypedValue.COMPLEX_UNIT_SP, sp.toFloat())
-        }
-        // Still: no flipper, so nothing ticks on the Karoo.
-        shown.frames.singleOrNull()?.let { return view(it) }
-        return RemoteViews(context.packageName, R.layout.field_bar).apply {
-            removeAllViews(R.id.bar_frames)
-            shown.frames.forEach { addView(R.id.bar_frames, view(it)) }
-        }
+    companion object {
+        const val TYPE_ID = "homewind-brake-bar"
     }
-
-    @Composable
-    private fun Lit(config: ViewConfig, flash: Flash) {
-        Rounded(flash.color, GlanceModifier.fillMaxSize().tap(fieldKey(key))) {
-            Value(flash.text, Color.White, config, max = 32)
-        }
-    }
-
-    private companion object {
-        /** Time for the first values of a movement before it is drawn. */
-        const val START_MS = 200L
-    }
-}
-
-/** "Brake bar": fills from the left with the brake strength. Tap: how long the bars glide, 0.2 / 0.5 / 1 s. */
-class BrakeBarField(extension: String) :
-    GlidingBarField(extension, "homewind-brake-bar", R.drawable.ic_brake, "BRAKE", FieldKey.BAR_STEP, keepPeaks = true) {
-    override val example = 60
-
-    override fun values(context: Context): Flow<Int> = BrakeRuntime.percent
-
-    override fun changes(context: Context): Flow<Any?> =
-        combine(BrakeRuntime.status, Prefs.brake(context), Prefs.barStep(context), ShiftRuntime.state) { a, b, c, d -> listOf(a, b, c, d) }
-
-    override fun look(context: Context): Look {
-        val karoo = Prefs.lightMode(context).value
-        val status = BrakeRuntime.status.value
-        val live = Prefs.brake(context).value && status == BrakeLink.Status.CONNECTED
-        val text = when {
-            live -> ""
-            !Prefs.brake(context).value -> "OFF"
-            status == BrakeLink.Status.NEEDS_PERMISSION -> "Open app"
-            else -> "No sensor"
-        }
-        val active = karoo && ShiftRuntime.state.value.kind == RideState.Kind.APP && !ShiftRuntime.appWithoutBrake
-        return Look(text, live, active, zwift = karoo && Prefs.rideApp(context).value == Prefs.RideApp.ZWIFT)
-    }
-
-    override fun flash(context: Context): Flash {
-        val step = Prefs.barStep(context).value
-        return Flash(step, POWER_ON, Prefs.barStepLabel(step))
-    }
-
-    /** Grey: the app does not brake. */
-    override fun bar(config: ViewConfig, density: Float, value: Int, look: Look): Bitmap {
-        val grey = !look.active || look.zwift && value < ZwiftTarget.BRAKE_ON_PERCENT
-        return BarRenderer.fromLeft(config, density, value, if (grey) BADGE_GREY else HR_ON)
-    }
-
-    override fun number(value: Int) = "$value %"
 }
 
 /**
@@ -352,36 +236,65 @@ class BrakeBarField(extension: String) :
  * [SteerTuning.BAR_SHOWN_DEG]; green while it steers. Tap = the current position is straight, double
  * tap = steering off, tap while off = on; the field flashes for each. Data fields know no long press.
  */
-class SteerBarField(extension: String) :
-    GlidingBarField(extension, "homewind-steer-bar", R.drawable.ic_steer, "STEERING", FieldKey.STEER_BAR, keepPeaks = false) {
-    override val example = 32
+class SteerBarField(extension: String) : RideControlField(extension, TYPE_ID) {
+    private data class View(val angle: Int, val text: String, val live: Boolean, val dir: SteerDir)
 
-    /** Whole degrees: small noise does not draw again; the frames in between are finer. */
-    override fun values(context: Context): Flow<Int> =
-        SteerRuntime.status.map { percent(it.angle.roundToInt().toDouble()) }.distinctUntilChanged()
-
-    override fun changes(context: Context): Flow<Any?> =
-        combine(Prefs.steering(context), SteerRuntime.status.map { it.running }.distinctUntilChanged(), SteerRuntime.flash) { a, b, c -> Triple(a, b, c) }
-
-    override fun look(context: Context): Look = when {
-        !Prefs.steering(context).value -> Look("OFF", live = false)
-        else -> Look("", live = SteerRuntime.status.value.running) // no app yet: other fields say so
-    }
-
-    override fun flash(context: Context): Flash? = SteerRuntime.flash.value?.let {
-        when (it.kind) {
-            BarTap.Action.ON -> Flash(it, GREEN, "ON")
-            BarTap.Action.OFF -> Flash(it, HR_ON, "OFF")
-            else -> Flash(it, POWER_ON, "STRAIGHT")
+    override suspend fun run(context: Context, config: ViewConfig, draw: suspend (@Composable () -> Unit) -> Unit) {
+        var flashed = SteerRuntime.flash.value
+        var shown: View? = null
+        fun view(): View {
+            val st = SteerRuntime.status.value
+            val a = st.angle.roundToInt()
+            return when {
+                !Prefs.steering(context).value -> View(0, "OFF", false, SteerDir.NONE)
+                st.running -> View(a, "${if (a > 0) "+" else ""}$a°", true, st.dir)
+                else -> View(0, "", false, SteerDir.NONE) // no app yet: other fields say so
+            }
+        }
+        combine(Prefs.steering(context), ShiftRuntime.state, SteerRuntime.status, SteerRuntime.flash) { _, _, _, flash -> flash }
+            .conflate().collect { flash ->
+            if (flash != flashed) {
+                flashed = flash
+                shown = null
+                flash?.let { draw { Flash(config, it.kind) } }
+            }
+            val v = view() // the newest, also after the flash
+            if (v != shown) {
+                draw { Content(config, v) }
+                shown = v
+            }
         }
     }
 
-    override fun bar(config: ViewConfig, density: Float, value: Int, look: Look): Bitmap {
-        val steers = abs(value) >= percent(SteerTuning.BAR_PRESS_DEG)
-        return BarRenderer.fromMiddle(config, density, value / 100.0, if (steers) GREEN else BADGE_GREY)
+    @Composable
+    override fun Preview(config: ViewConfig) = Content(config, View(8, "+8°", true, SteerDir.RIGHT))
+
+    @Composable
+    private fun Content(config: ViewConfig, v: View) {
+        val density = LocalContext.current.resources.displayMetrics.density
+        BarCard(
+            config, BarRenderer.fromMiddle(config, density, v.angle / SteerTuning.BAR_SHOWN_DEG, if (v.dir == SteerDir.NONE) BADGE_GREY else GREEN),
+            R.drawable.ic_steer, "STEERING", v.text, if (v.live) Color.White else MUTED,
+            GlanceModifier.tap(fieldKey(FieldKey.STEER_BAR)),
+        )
     }
 
-    private fun percent(degrees: Double): Int = (degrees / SteerTuning.BAR_SHOWN_DEG * 100).roundToInt().coerceIn(-100, 100)
+    /** The whole cell lights up for one drawing. */
+    @Composable
+    private fun Flash(config: ViewConfig, kind: BarTap.Action) {
+        val (color, text) = when (kind) {
+            BarTap.Action.ON -> GREEN to "ON"
+            BarTap.Action.OFF -> HR_ON to "OFF"
+            else -> POWER_ON to "STRAIGHT"
+        }
+        Rounded(color, GlanceModifier.fillMaxSize().tap(fieldKey(FieldKey.STEER_BAR))) {
+            Value(text, Color.White, config, max = 32)
+        }
+    }
+
+    companion object {
+        const val TYPE_ID = "homewind-steer-bar"
+    }
 }
 
 /** "Turn left / right": two arrows only. What they do: [ShiftRuntime.junction]. */

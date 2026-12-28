@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Brake bar and steering bar: the Karoo plays the frames (field_bar_frame) by itself, 100 ms each; see BarPlayback. -->
-<ViewFlipper xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/bar_frames"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:animateFirstView="false"
-    android:autoStart="true"
-    android:flipInterval="100" />

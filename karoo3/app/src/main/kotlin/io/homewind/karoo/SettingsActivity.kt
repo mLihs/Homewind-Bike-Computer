@@ -64,7 +64,6 @@ class SettingsActivity : Activity() {
     private lateinit var rideBody: LinearLayout
     private var steerStatus: TextView? = null
     private lateinit var brakePart: LinearLayout
-    private lateinit var barStep: LinearLayout
     private lateinit var brakeBody: LinearLayout
     private lateinit var brakeStatus: TextView
     private lateinit var brakeHint: TextView
@@ -195,13 +194,6 @@ class SettingsActivity : Activity() {
             addView(brakeBody)
         }
         rideBody.addView(brakePart)
-
-        // Brake bar and steering bar fields; a tap on the brake bar changes it too.
-        rideBody.addView(kit.divider(), kit.dividerBlock(12, 4))
-        rideBody.addView(kit.hint("Bar fields glide for"))
-        barStep = kit.column()
-        rideBody.addView(barStep, kit.block(6))
-        showBarStep()
 
         // Off (default): only during a recorded ride. On: also without recording (ride app records).
         rideBody.addView(kit.divider(), kit.dividerBlock(12, 4))
@@ -488,7 +480,6 @@ class SettingsActivity : Activity() {
     // The start screen keeps direct mode running while it is open (switch on), so the app can connect here.
     override fun onStart() {
         super.onStart()
-        showBarStep() // may have been changed on the brake bar field
         HomewindRuntime.attach(this)
         ShiftRuntime.attach(this)
         SteerRuntime.attach(this)
@@ -595,16 +586,6 @@ class SettingsActivity : Activity() {
         val searching = BrakeRuntime.status.value == BrakeLink.Status.SEARCHING || BrakeRuntime.status.value == BrakeLink.Status.NEEDS_PERMISSION
         brakeButton.visibility = if (searching) View.VISIBLE else View.GONE
         brakeButton.text = if (nearbyGranted()) "Search again" else "Allow"
-    }
-
-    private fun showBarStep() {
-        barStep.removeAllViews()
-        barStep.addView(
-            kit.segments(Prefs.BAR_STEPS.map { Prefs.barStepLabel(it) }, Prefs.BAR_STEPS.indexOf(Prefs.barStep(this).value)) { i ->
-                Prefs.setBarStep(this, Prefs.BAR_STEPS[i])
-                showBarStep()
-            },
-        )
     }
 
     private fun nearbyGranted() =
